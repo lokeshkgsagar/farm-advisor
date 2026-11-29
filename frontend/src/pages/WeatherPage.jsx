@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import { weatherApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
+import { useLocationContext } from '../context/LocationContext'
 
 const WEATHER_ICONS = {
   Sun: Sun,
@@ -72,31 +73,64 @@ const ADVISORY_COLORS = {
 
 export default function WeatherPage() {
   const { lang, t } = useI18n()
+  const { location } = useLocationContext()
   const [locations, setLocations] = useState([])
   const [selectedLoc, setSelectedLoc] = useState(null)
   const [weatherData, setWeatherData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [viewMode, setViewMode] = useState('cards') // 'cards' or 'table'
 
+  const globalLocName = location?.location_name || location?.name || location?.district || ''
+  const globalState = location?.state || ''
+  const globalDistrict = location?.district || ''
+  const globalLat = location?.lat
+  const globalLon = location?.lon
+
   // Load locations on mount
   useEffect(() => {
     weatherApi.getLocations()
       .then(res => {
-        setLocations(res.data)
-        if (res.data.length > 0) {
-          // Default to Bengaluru or first location
-          const defaultLoc = res.data.find(l => l.id === 'bengaluru') || res.data[0]
+        const list = Array.isArray(res.data) ? res.data : []
+        setLocations(list)
+        if (!globalLocName && list.length > 0) {
+          const defaultLoc = list.find(l => l.id === 'bengaluru') || list[0]
           setSelectedLoc(defaultLoc)
         }
       })
       .catch(() => {})
   }, [])
 
+  // Sync active location whenever global LocationContext changes
+  useEffect(() => {
+    if (!globalLocName && globalLat == null) return
+    const targetLower = globalLocName.toLowerCase()
+    const districtLower = globalDistrict.toLowerCase()
+    const matched = locations.find(
+      l =>
+        (targetLower && (l.name?.toLowerCase() === targetLower || l.id?.toLowerCase() === targetLower)) ||
+        (districtLower && l.district?.toLowerCase() === districtLower)
+    )
+    if (matched) {
+      setSelectedLoc(matched)
+    } else {
+      setSelectedLoc({
+        id: (globalLocName || globalDistrict || 'custom').toLowerCase().replace(/\s+/g, '-'),
+        name: globalLocName || globalDistrict || 'Bengaluru',
+        district: globalDistrict,
+        state: globalState || 'Karnataka',
+        zone: globalState || 'India',
+        lat: globalLat ?? 12.9716,
+        lon: globalLon ?? 77.5946,
+      })
+    }
+  }, [globalLocName, globalState, globalDistrict, globalLat, globalLon, locations])
+
   // Fetch forecast whenever selectedLoc or language changes
   useEffect(() => {
     if (!selectedLoc) return
+    let cancelled = false
     setLoading(true)
-    const langCode = lang ? (lang.includes('-') ? lang : `${lang}-IN`) : 'kn-IN'
+    const langCode = lang ? (lang.includes('-') ? lang : `${lang}-IN`) : 'en-IN'
     weatherApi.getForecast(
       selectedLoc.lat,
       selectedLoc.lon,
@@ -105,12 +139,17 @@ export default function WeatherPage() {
       langCode
     )
       .then(res => {
-        setWeatherData(res.data)
-        setLoading(false)
+        if (!cancelled) {
+          setWeatherData(res.data)
+          setLoading(false)
+        }
       })
       .catch(() => {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       })
+    return () => {
+      cancelled = true
+    }
   }, [selectedLoc, lang])
 
   const renderWeatherIcon = (iconName, className = 'w-6 h-6') => {
@@ -158,8 +197,13 @@ export default function WeatherPage() {
             }}
             className="text-xs sm:text-sm bg-gray-50 border border-gray-300 rounded-xl px-3 py-2 font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
           >
+            {selectedLoc && !locations.some(l => l.id === selectedLoc.id) && (
+              <option value={selectedLoc.id}>
+                {selectedLoc.name} — {selectedLoc.state || selectedLoc.zone}
+              </option>
+            )}
             {locations.map(l => {
-              const nativeAlias = l.name_kannada ? ` (${l.name_kannada})` : ''
+              const nativeAlias = lang === 'kn' && l.name_kannada ? ` (${l.name_kannada})` : ''
               const region = l.zone || l.state || ''
               const regionLabel = l.state && l.zone && !l.zone.includes(l.state) ? `${region}, ${l.state}` : region
               return (

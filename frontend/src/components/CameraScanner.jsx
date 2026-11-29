@@ -14,14 +14,103 @@ const LANG_BCP47 = {
   ta: 'ta-IN',
   te: 'te-IN',
   mr: 'mr-IN',
+  ml: 'ml-IN',
+  bn: 'bn-IN',
+  gu: 'gu-IN',
+  pa: 'pa-IN',
   en: 'en-IN',
 }
 
+const SCANNER_SUBTITLES = {
+  kn: 'ಸ್ಮಾರ್ಟ್ ಕ್ಯಾಮೆರಾ ಸ್ಕ್ಯಾನರ್',
+  hi: 'स्मार्ट फसल व रोग स्कैनर',
+  te: 'స్మార్ట్ పంట & వ్యాధి స్కానర్',
+  ta: 'ஸ்மார்ட் பயிர் & நோய் ஸ்கேனர்',
+  mr: 'स्मार्ट पीक व रोग स्कॅनर',
+  ml: 'സ്മാർട്ട് വിള & രോഗ സ്കാനർ',
+  bn: 'স্মার্ট ফসল ও রোগ স্ক্যানার',
+  gu: 'સ્માર્ટ પાક અને રોગ સ્કેનર',
+  pa: 'ਸਮਾਰਟ ਫਸਲ ਅਤੇ ਰੋਗ ਸਕੈਨਰ',
+  en: 'AI Crop, Disease, Fertilizer & Soil Scanner',
+}
+
 const MODES = [
-  { id: 1, name: 'Crop Info',  nameKn: 'ಬೆಳೆ ಮಾಹಿತಿ',     icon: Sprout,       color: 'green', description: 'Identify crop & cultivation guide' },
-  { id: 2, name: 'Disease',    nameKn: 'ರೋಗ ಪತ್ತೆ',        icon: Bug,          color: 'red',   description: 'Diagnose disease & treatment' },
-  { id: 3, name: 'Fertilizer', nameKn: 'ರಸಗೊಬ್ಬರ / ಔಷಧಿ', icon: FlaskConical, color: 'blue',  description: 'Scan product label for dosage' },
-  { id: 4, name: 'Soil',       nameKn: 'ಮಣ್ಣು ವಿಶ್ಲೇಷಣೆ',  icon: Layers,       color: 'amber', description: 'Soil type & suitable crops' },
+  {
+    id: 1,
+    name: 'Crop Info',
+    icon: Sprout,
+    color: 'green',
+    description: 'Identify crop & cultivation guide',
+    subtitles: {
+      kn: 'ಬೆಳೆ ಮಾಹಿತಿ',
+      hi: 'फसल जानकारी',
+      te: 'పంట సమాచారం',
+      ta: 'பயிர் தகவல்',
+      mr: 'पीक माहिती',
+      ml: 'വിള വിവരം',
+      bn: 'ফসলের তথ্য',
+      gu: 'પાક માહિતી',
+      pa: 'ਫਸਲ ਜਾਣਕਾਰੀ',
+      en: 'Identify crop & guide',
+    },
+  },
+  {
+    id: 2,
+    name: 'Disease',
+    icon: Bug,
+    color: 'red',
+    description: 'Diagnose disease & treatment',
+    subtitles: {
+      kn: 'ರೋಗ ಪತ್ತೆ',
+      hi: 'रोग पहचान',
+      te: 'వ్యాధి నిర్ధారణ',
+      ta: 'நோய் கண்டறிதல்',
+      mr: 'रोग निदान',
+      ml: 'രോഗ നിർണയം',
+      bn: 'রোগ নির্ণয়',
+      gu: 'રોગ નિદાન',
+      pa: 'ਰੋਗ ਪਛਾਣ',
+      en: 'Diagnose disease & cure',
+    },
+  },
+  {
+    id: 3,
+    name: 'Fertilizer',
+    icon: FlaskConical,
+    color: 'blue',
+    description: 'Scan product label for dosage',
+    subtitles: {
+      kn: 'ರಸಗೊಬ್ಬರ / ಔಷಧಿ',
+      hi: 'उर्वरक / कीटनाशक',
+      te: 'ఎరువు / పురుగుమందు',
+      ta: 'உரம் / பூச்சிக்கொல்லி',
+      mr: 'खत / कीटकनाशक',
+      ml: 'വളം / കീടനാശിനി',
+      bn: 'সার / কীটনাশক',
+      gu: 'ખાતર / જંતુનાશક',
+      pa: 'ਖਾਦ / ਕੀਟਨਾਸ਼ਕ',
+      en: 'Label & dosage scan',
+    },
+  },
+  {
+    id: 4,
+    name: 'Soil',
+    icon: Layers,
+    color: 'amber',
+    description: 'Soil type & suitable crops',
+    subtitles: {
+      kn: 'ಮಣ್ಣು ವಿಶ್ಲೇಷಣೆ',
+      hi: 'मिट्टी विश्लेषण',
+      te: 'నేల విశ్లేషణ',
+      ta: 'மண் பரிசோதனை',
+      mr: 'माती परीक्षण',
+      ml: 'മണ്ണ് പരിശോധന',
+      bn: 'মাটি বিশ্লেষণ',
+      gu: 'માટી પરીક્ષણ',
+      pa: 'ਮਿੱਟੀ ਜਾਂਚ',
+      en: 'Soil & crop match',
+    },
+  },
 ]
 
 const COLOR_MAP = {
@@ -346,6 +435,7 @@ export default function CameraScanner() {
     setError(null)
   }
 
+  const shortLang = (lang || 'en').split('-')[0].toLowerCase()
   const activeMode = MODES.find(m => m.id === mode)
   const colors = COLOR_MAP[activeMode.color]
 
@@ -357,7 +447,9 @@ export default function CameraScanner() {
           <Camera className="w-5 h-5 text-white shrink-0" />
           <div className="min-w-0">
             <h2 className="text-white font-bold text-sm truncate">Smart Crop Scanner</h2>
-            <p className="text-green-200 text-xs truncate">ಸ್ಮಾರ್ಟ್ ಕ್ಯಾಮೆರಾ ಸ್ಕ್ಯಾನರ್</p>
+            <p className="text-green-200 text-xs truncate">
+              {SCANNER_SUBTITLES[shortLang] || SCANNER_SUBTITLES.en}
+            </p>
           </div>
         </div>
         <div className="flex items-center gap-1 text-[10px] text-green-100 bg-white/15 px-2 py-1 rounded-full max-w-[160px] truncate">
@@ -375,6 +467,7 @@ export default function CameraScanner() {
               const c = COLOR_MAP[m.color]
               const Icon = m.icon
               const isActive = mode === m.id
+              const modeSub = m.subtitles?.[shortLang] || m.subtitles?.en || m.description
               return (
                 <button
                   key={m.id}
@@ -388,7 +481,7 @@ export default function CameraScanner() {
                   <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : ''}`} />
                   <div className="min-w-0">
                     <p className={`text-xs font-bold truncate ${isActive ? 'text-white' : ''}`}>{m.name}</p>
-                    <p className={`text-[10px] leading-tight truncate ${isActive ? 'text-white/80' : 'opacity-70'}`}>{m.nameKn}</p>
+                    <p className={`text-[10px] leading-tight truncate ${isActive ? 'text-white/80' : 'opacity-70'}`}>{modeSub}</p>
                   </div>
                 </button>
               )

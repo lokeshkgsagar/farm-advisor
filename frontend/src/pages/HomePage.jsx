@@ -3,7 +3,7 @@ import CameraScanner from '../components/CameraScanner'
 import { Cloud, BarChart2, Sprout, Droplets, Sun, Thermometer, ArrowRight, ExternalLink, MessageSquare } from 'lucide-react'
 import { useI18n } from '../context/I18nContext'
 import { useLocationContext } from '../context/LocationContext'
-import { weatherApi } from '../api/client'
+import { commodityApi, weatherApi } from '../api/client'
 
 const GREETINGS = {
   kn: 'ನಮಸ್ಕಾರ · ಶುಭೋದಯ',
@@ -11,7 +11,37 @@ const GREETINGS = {
   te: 'నమస్కారం · శుభోదయం',
   ta: 'வணக்கம் · காலை வணக்கம்',
   mr: 'नमस्कार · शुभ प्रभात',
-  en: 'Namaskara · Good morning',
+  ml: 'നമസ്കാരം · ശുഭോദയം',
+  bn: 'নমস্কার · সুপ্রভাত',
+  gu: 'નમસ્તે · શુભ સવાર',
+  pa: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ · ਸ਼ੁਭ ਸਵੇਰ',
+  en: 'Namaste · Good morning',
+}
+
+const MANDI_TITLES = {
+  kn: (st) => `${st} APMC ಮಂಡಿ ದರಗಳು`,
+  hi: (st) => `${st} APMC मंडी भाव`,
+  te: (st) => `${st} APMC మార్కెట్ ధరలు`,
+  ta: (st) => `${st} APMC மண்டி விலைகள்`,
+  mr: (st) => `${st} APMC बाजारभाव`,
+  ml: (st) => `${st} APMC വിപണി നിരക്കുകൾ`,
+  bn: (st) => `${st} APMC মান্ডি দর`,
+  gu: (st) => `${st} APMC માર્કેટ ભાવ`,
+  pa: (st) => `${st} APMC ਮੰਡੀ ਭਾਅ`,
+  en: (st) => `${st} APMC Mandi Rates`,
+}
+
+const MANDI_SUBS = {
+  kn: (loc) => `${loc} · ಲೈವ್ ಮಾರುಕಟ್ಟೆ ದರಗಳು`,
+  hi: (loc) => `${loc} · लाइव बाजार भाव (अधिक देखें)`,
+  te: (loc) => `${loc} · లైవ్ మార్కెట్ ధరలు`,
+  ta: (loc) => `${loc} · நேரலை சந்தை விலைகள்`,
+  mr: (loc) => `${loc} · थेट बाजारभाव`,
+  ml: (loc) => `${loc} · തത്സമയ വിപണി വിലകൾ`,
+  bn: (loc) => `${loc} · লাইভ বাজার দর`,
+  gu: (loc) => `${loc} · લાઇવ બજાર ભાવ`,
+  pa: (loc) => `${loc} · ਲਾਈਵ ਮੰਡੀ ਭਾਅ`,
+  en: (loc) => `${loc} · Live commodity rates`,
 }
 
 function WeatherWidget({ onNavigate }) {
@@ -72,31 +102,83 @@ function WeatherWidget({ onNavigate }) {
 
 function QuickStats({ onSelectCommodity, onNavigate }) {
   const { t, getCommodityName } = useI18n()
-  const stats = [
-    { name: 'Areca Nut (Chali)', labelKey: 'areca_price', value: '₹44,500', sub: `+2.9% ${t('today_diff')}`,  color: 'text-emerald-600', bg: 'bg-emerald-50' },
-    { name: 'Paddy (Fine)',      labelKey: 'paddy_msp',   value: '₹2,183',  sub: t('per_quintal'),   color: 'text-blue-600',    bg: 'bg-blue-50' },
-    { name: 'Black Pepper',      labelKey: 'pepper',       value: '₹52,000', sub: `-3.7% ${t('today_diff')}`,  color: 'text-red-500',     bg: 'bg-red-50' },
-    { name: 'Ginger (Fresh)',    labelKey: 'ginger',       value: '₹3,200',  sub: `+8.5% ${t('today_diff')}`,  color: 'text-emerald-600', bg: 'bg-emerald-50' },
-  ]
+  const { location } = useLocationContext()
+  const [commodities, setCommodities] = useState([])
+  const [loading, setLoading] = useState(true)
+
+  const activeState = location?.state || 'Karnataka'
+  const activeDistrict = location?.district || ''
+  const activeLocationName = location?.location_name || location?.name || ''
+  const activeLat = location?.lat ?? 12.9716
+  const activeLon = location?.lon ?? 77.5946
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    commodityApi.getAll(
+      undefined,
+      activeState,
+      activeDistrict,
+      activeLocationName,
+      activeLat,
+      activeLon
+    )
+      .then((res) => {
+        if (!cancelled) {
+          setCommodities(Array.isArray(res?.data) ? res.data.slice(0, 4) : [])
+          setLoading(false)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [activeState, activeDistrict, activeLocationName, activeLat, activeLon])
+
+  if (loading && commodities.length === 0) {
+    return (
+      <div className="grid grid-cols-2 gap-2 sm:gap-3">
+        {[0, 1, 2, 3].map(idx => (
+          <div key={idx} className="bg-gray-100 animate-pulse rounded-xl p-3 h-20" />
+        ))}
+      </div>
+    )
+  }
+
   return (
     <div className="grid grid-cols-2 gap-2 sm:gap-3">
-      {stats.map(s => (
-        <button
-          key={s.name}
-          onClick={() => {
-            if (onSelectCommodity) onSelectCommodity(s.name)
-            else if (onNavigate) onNavigate('market')
-          }}
-          className={`${s.bg} rounded-xl p-3 text-left hover:ring-2 hover:ring-emerald-400 transition-all cursor-pointer min-w-0`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-1">
-            <p className="text-xs text-gray-700 font-semibold truncate">{getCommodityName(s.name)}</p>
-            <span className="text-[10px] text-gray-400 shrink-0">{t('analytics')} →</span>
-          </div>
-          <p className={`text-base sm:text-lg font-bold truncate ${s.color}`}>{s.value}</p>
-          <p className={`text-xs ${s.color} opacity-80 font-medium truncate`}>{s.sub}</p>
-        </button>
-      ))}
+      {commodities.map((c, idx) => {
+        const pct = Number(c.change_pct || 0)
+        const isUp = c.trend === 'up' || pct > 0
+        const isDown = c.trend === 'down' || pct < 0
+        const color = isUp ? 'text-emerald-600' : isDown ? 'text-red-500' : 'text-blue-600'
+        const bg = idx % 2 === 0 ? 'bg-emerald-50' : isDown ? 'bg-red-50' : 'bg-blue-50'
+        const sign = pct > 0 ? '+' : ''
+        const subText = pct !== 0
+          ? `${sign}${pct}% ${t('today_diff')}`
+          : `/${c.unit || t('per_quintal')}`
+        return (
+          <button
+            key={c.id || c.name}
+            onClick={() => {
+              if (onSelectCommodity) onSelectCommodity(c.name)
+              else if (onNavigate) onNavigate('market')
+            }}
+            className={`${bg} rounded-xl p-3 text-left hover:ring-2 hover:ring-emerald-400 transition-all cursor-pointer min-w-0`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <p className="text-xs text-gray-700 font-semibold truncate">{getCommodityName(c.name)}</p>
+              <span className="text-[10px] text-gray-400 shrink-0">{t('analytics')} →</span>
+            </div>
+            <p className={`text-base sm:text-lg font-bold truncate ${color}`}>
+              ₹{Number(c.current_price || 0).toLocaleString('en-IN')}
+            </p>
+            <p className={`text-xs ${color} opacity-80 font-medium truncate`}>{subText}</p>
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -192,14 +274,20 @@ function AgriTip({ onNavigate }) {
 
 export default function HomePage({ onSelectCommodity, onNavigate }) {
   const { lang, t } = useI18n()
-  const greeting = GREETINGS[lang] || GREETINGS['en']
+  const { location } = useLocationContext()
+  const shortLang = (lang || 'en').split('-')[0].toLowerCase()
+  const greeting = GREETINGS[shortLang] || GREETINGS['en']
+  const activeState = location?.state || 'Karnataka'
+  const activeLocLabel = location?.location_name || location?.district || activeState
+  const mandiTitle = (MANDI_TITLES[shortLang] || MANDI_TITLES.en)(activeState)
+  const mandiSub = (MANDI_SUBS[shortLang] || MANDI_SUBS.en)(activeLocLabel)
 
   return (
     <div className="px-3 sm:px-4 py-4 space-y-4 sm:space-y-5 max-w-2xl mx-auto min-w-0">
       {/* Greeting Banner & WhatsApp Simulator CTA */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="min-w-0">
-          <p className="text-xs text-emerald-700 font-medium">{greeting}</p>
+          <p className="text-xs text-emerald-700 font-medium">{greeting} · {activeLocLabel}</p>
           <h1 className="text-lg sm:text-xl font-bold text-gray-800 truncate">{t('app_title')}</h1>
           <p className="text-xs text-gray-500">November 2026 · Rabi Season 2026–27</p>
         </div>
@@ -221,8 +309,8 @@ export default function HomePage({ onSelectCommodity, onNavigate }) {
       {/* Quick market stats with click to open 6-year analytics modal */}
       <div className="min-w-0">
         <SectionHeader
-          title={t('mandi_rates_title')}
-          titleKn={t('mandi_rates_sub')}
+          title={mandiTitle}
+          titleKn={mandiSub}
           icon={BarChart2}
           onMore={() => onNavigate && onNavigate('market')}
           moreText={t('view_all')}
