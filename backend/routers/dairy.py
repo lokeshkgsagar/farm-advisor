@@ -281,7 +281,7 @@ def _cache_set(endpoint: str, state: str, language: str, data: Any, ttl_seconds:
                     "st": state,
                     "lg": language,
                     "dj": data_json,
-                    "exp": expires_at.isoformat(),
+                    "exp": expires_at if engine.dialect.name == "postgresql" else expires_at.isoformat(),
                 }
             )
     except Exception:
@@ -1738,6 +1738,11 @@ def _compute_rate_from_chart(
     return base_rate, incentive, total_amt
 
 
+def _get_frontend_url() -> str:
+    """Resolve the deployed frontend base URL from FRONTEND_URL with localhost fallback."""
+    return (os.getenv("FRONTEND_URL") or "http://localhost:5173").strip().rstrip("/")
+
+
 def _format_correction_dairy_sms(
     collection_date: str,
     shift: str,
@@ -1753,7 +1758,7 @@ def _format_correction_dairy_sms(
     Format a single-line GSM-7 correction SMS (<= 160 chars, using '->' and 'Rs.',
     never Unicode symbols) with {FRONTEND_URL}/dairy?tab=passbook.
     """
-    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+    frontend_url = _get_frontend_url()
     link = f"{frontend_url}/dairy?tab=passbook"
 
     try:
@@ -1802,8 +1807,7 @@ def _format_single_line_dairy_sms(
     containing date/shift, litres, Fat %, SNF %, today's amount, running month total,
     and a direct web link to view previous days' records.
     """
-    import os
-    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+    frontend_url = _get_frontend_url()
     link = f"{frontend_url}/dairy?tab=passbook"
 
     # Format date compactly (e.g., 30-Nov) if YYYY-MM-DD, else keep as-is
@@ -2927,7 +2931,7 @@ class IssueMilkYieldCertificateRequest(BaseModel):
 
 
 def _serialize_milk_yield_certificate(cert: models.MilkYieldCertificate) -> Dict[str, Any]:
-    frontend_base = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+    frontend_base = _get_frontend_url()
     verification_path = f"/verify-certificate/{cert.cert_number}"
     return {
         "id": cert.id,

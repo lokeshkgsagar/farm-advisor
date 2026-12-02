@@ -175,16 +175,18 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
 
   useEffect(() => {
     const controller = new AbortController()
-    const params = new URLSearchParams({
-      state: activeState,
-      district: activeDistrict,
-      location_name: activeLocationName,
-      language: lang,
-    })
-    fetch(`/api/dairy/advisory?${params.toString()}`, { signal: controller.signal })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data) setAdvisory(data)
+    dairyApi
+      .getAdvisory(
+        {
+          state: activeState,
+          district: activeDistrict,
+          location_name: activeLocationName,
+          language: lang,
+        },
+        controller.signal
+      )
+      .then((res) => {
+        if (res?.data) setAdvisory(res.data)
       })
       .catch(() => {})
     return () => controller.abort()

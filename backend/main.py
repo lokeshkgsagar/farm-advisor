@@ -49,11 +49,27 @@ app = FastAPI(
     openapi_url="/openapi.json",
 )
 
-# CORS for local React dev (Vite default port 5173)
+# CORS configuration from ALLOWED_ORIGINS env var (comma-separated + localhost:5173 fallback)
+_raw_origins = os.getenv("ALLOWED_ORIGINS", "").strip()
+if _raw_origins:
+    _allowed_origins = [
+        origin.strip().rstrip("/")
+        for origin in _raw_origins.split(",")
+        if origin.strip()
+    ]
+    if "*" not in _allowed_origins and "http://localhost:5173" not in _allowed_origins:
+        _allowed_origins.append("http://localhost:5173")
+else:
+    _allowed_origins = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:3000",
+    ]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:3000", "http://127.0.0.1:5173", "*"],
-    allow_credentials=True,
+    allow_origins=_allowed_origins,
+    allow_credentials=("*" not in _allowed_origins),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -178,10 +194,22 @@ async def api_voice_query(request: Request):
         raise HTTPException(status_code=502, detail=str(exc))
 
 
+@app.get("/health")
+def root_health_check():
+    """Cloud load-balancer health check endpoint."""
+    db_type = "postgresql" if engine.dialect.name == "postgresql" else "sqlite"
+    return {
+        "status": "ok",
+        "database": db_type,
+    }
+
+
 @app.get("/api/health")
 def health_check():
+    db_type = "postgresql" if engine.dialect.name == "postgresql" else "sqlite"
     return {
         "status": "healthy",
+        "database": db_type,
         "app": "Farm Advisor",
         "sprint": 2,
         "version": "2.0.0",

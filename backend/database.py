@@ -1,19 +1,32 @@
 """Database configuration and session management."""
 import hashlib
 import logging
+import os
 import secrets
 from sqlalchemy import create_engine, text
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 logger = logging.getLogger("database")
 
-SQLALCHEMY_DATABASE_URL = "sqlite:///./farm_advisor.db"
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./farm_advisor.db").strip() or "sqlite:///./farm_advisor.db"
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
-engine = create_engine(
-    SQLALCHEMY_DATABASE_URL,
-    connect_args={"check_same_thread": False}
-)
+SQLALCHEMY_DATABASE_URL = DATABASE_URL
+
+is_sqlite = DATABASE_URL.startswith("sqlite")
+engine_kwargs = {"pool_pre_ping": True}
+if is_sqlite:
+    engine_kwargs["connect_args"] = {"check_same_thread": False}
+
+engine = create_engine(DATABASE_URL, **engine_kwargs)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
@@ -34,8 +47,24 @@ def get_db():
         db.close()
 
 
+def _dialect_column_type(col_type: str, is_postgres: bool) -> str:
+    """Normalize SQLite-oriented column DDL snippets for PostgreSQL."""
+    if not is_postgres:
+        return col_type
+    return (
+        col_type
+        .replace("BOOLEAN DEFAULT 0", "BOOLEAN DEFAULT FALSE")
+        .replace("BOOLEAN DEFAULT 1", "BOOLEAN DEFAULT TRUE")
+    )
+
+
 def ensure_sqlite_columns():
-    """Idempotently add missing columns and tables to existing SQLite database."""
+    """Idempotently add missing columns and tables on both SQLite and PostgreSQL."""
+    is_postgres = engine.dialect.name == "postgresql"
+    pk_col = "SERIAL PRIMARY KEY" if is_postgres else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    bool_false = "FALSE" if is_postgres else "0"
+    bool_true = "TRUE" if is_postgres else "1"
+
     table_column_specs = {
         "user_locations": {
             "language_code": "VARCHAR(20)",
@@ -126,9 +155,9 @@ def ensure_sqlite_columns():
                     PRIMARY KEY (state, lang)
                 )
             """))
-            conn.execute(text("""
+            conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS farmer_scheme_checklists (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {pk_col},
                     farmer_id VARCHAR(100) NOT NULL,
                     scheme_id INTEGER NOT NULL,
                     checked_documents JSON NOT NULL DEFAULT '[]',
@@ -140,9 +169,9 @@ def ensure_sqlite_columns():
                 "CREATE INDEX IF NOT EXISTS ix_farmer_scheme_checklists_farmer_scheme "
                 "ON farmer_scheme_checklists (farmer_id, scheme_id)"
             ))
-            conn.execute(text("""
+            conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS catalog_entities (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {pk_col},
                     entity_type VARCHAR(30) NOT NULL,
                     name VARCHAR(200) NOT NULL,
                     category VARCHAR(50) NOT NULL,
@@ -153,9 +182,9 @@ def ensure_sqlite_columns():
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """))
-            conn.execute(text("""
+            conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS verified_reviews (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {pk_col},
                     entity_id INTEGER NOT NULL,
                     reviewer_role VARCHAR(30) NOT NULL DEFAULT 'farmer',
                     farmer_name VARCHAR(150) NOT NULL,
@@ -169,9 +198,9 @@ def ensure_sqlite_columns():
                     FOREIGN KEY(entity_id) REFERENCES catalog_entities(id)
                 )
             """))
-            conn.execute(text("""
+            conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS business_ledger_entries (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {pk_col},
                     business_role VARCHAR(30) NOT NULL,
                     business_name VARCHAR(200) NOT NULL,
                     district VARCHAR(100),
@@ -188,9 +217,9 @@ def ensure_sqlite_columns():
                     FOREIGN KEY(entity_id) REFERENCES catalog_entities(id)
                 )
             """))
-            conn.execute(text("""
+            conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS dairy_members (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {pk_col},
                     farmer_id VARCHAR(40) NOT NULL UNIQUE,
                     user_id VARCHAR(100),
                     name VARCHAR(150) NOT NULL,
@@ -202,9 +231,9 @@ def ensure_sqlite_columns():
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """))
-            conn.execute(text("""
+            conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS dairy_pour_audits (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {pk_col},
                     pour_id INTEGER NOT NULL,
                     farmer_id VARCHAR(40),
                     old_litres FLOAT NOT NULL,
@@ -225,15 +254,15 @@ def ensure_sqlite_columns():
                 "CREATE INDEX IF NOT EXISTS ix_dairy_pour_audits_pour_id "
                 "ON dairy_pour_audits (pour_id)"
             ))
-            conn.execute(text("""
+            conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS dairy_security_alerts (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {pk_col},
                     alert_type VARCHAR(40) NOT NULL,
                     farmer_id VARCHAR(40),
                     pour_id INTEGER,
                     details TEXT NOT NULL,
                     operator_name VARCHAR(100),
-                    sms_dispatched BOOLEAN NOT NULL DEFAULT 0,
+                    sms_dispatched BOOLEAN NOT NULL DEFAULT {bool_false},
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """))
@@ -241,9 +270,9 @@ def ensure_sqlite_columns():
                 "CREATE INDEX IF NOT EXISTS ix_dairy_security_alerts_alert_type "
                 "ON dairy_security_alerts (alert_type)"
             ))
-            conn.execute(text("""
+            conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS milk_yield_certificates (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {pk_col},
                     cert_number VARCHAR(60) NOT NULL UNIQUE,
                     farmer_id VARCHAR(40) NOT NULL,
                     member_name VARCHAR(150) NOT NULL,
@@ -271,9 +300,9 @@ def ensure_sqlite_columns():
                 "CREATE INDEX IF NOT EXISTS ix_milk_yield_certificates_farmer_id "
                 "ON milk_yield_certificates (farmer_id)"
             ))
-            conn.execute(text("""
+            conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS users (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {pk_col},
                     role VARCHAR(40) NOT NULL,
                     full_name VARCHAR(150) NOT NULL,
                     phone_number VARCHAR(30) NOT NULL,
@@ -281,7 +310,7 @@ def ensure_sqlite_columns():
                     village_or_city VARCHAR(150),
                     linked_entity_id VARCHAR(80),
                     business_or_license_info VARCHAR(200),
-                    is_verified BOOLEAN NOT NULL DEFAULT 1,
+                    is_verified BOOLEAN NOT NULL DEFAULT {bool_true},
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE(phone_number, role)
                 )
@@ -294,14 +323,14 @@ def ensure_sqlite_columns():
                 "CREATE INDEX IF NOT EXISTS ix_users_role_entity "
                 "ON users (role, linked_entity_id)"
             ))
-            conn.execute(text("""
+            conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS auth_otps (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {pk_col},
                     phone_number VARCHAR(30) NOT NULL,
                     role VARCHAR(40) NOT NULL,
                     otp_code VARCHAR(10) NOT NULL,
                     expires_at TIMESTAMP NOT NULL,
-                    verified BOOLEAN NOT NULL DEFAULT 0,
+                    verified BOOLEAN NOT NULL DEFAULT {bool_false},
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """))
@@ -349,28 +378,52 @@ def ensure_sqlite_columns():
                     "business_or_license_info": "Borewell & Motor Specialist",
                 },
             ]
+            insert_user_sql = (
+                f"""
+                    INSERT INTO users (
+                        role, full_name, phone_number, pin_hash,
+                        village_or_city, linked_entity_id, business_or_license_info, is_verified
+                    ) VALUES (
+                        :role, :full_name, :phone_number, :pin_hash,
+                        :village_or_city, :linked_entity_id, :business_or_license_info, {bool_true}
+                    )
+                    ON CONFLICT (phone_number, role) DO NOTHING
+                """
+                if is_postgres
+                else f"""
+                    INSERT OR IGNORE INTO users (
+                        role, full_name, phone_number, pin_hash,
+                        village_or_city, linked_entity_id, business_or_license_info, is_verified
+                    ) VALUES (
+                        :role, :full_name, :phone_number, :pin_hash,
+                        :village_or_city, :linked_entity_id, :business_or_license_info, {bool_true}
+                    )
+                """
+            )
             for su in seeded_users:
-                conn.execute(
-                    text("""
-                        INSERT OR IGNORE INTO users (
-                            role, full_name, phone_number, pin_hash,
-                            village_or_city, linked_entity_id, business_or_license_info, is_verified
-                        ) VALUES (
-                            :role, :full_name, :phone_number, :pin_hash,
-                            :village_or_city, :linked_entity_id, :business_or_license_info, 1
-                        )
-                    """),
-                    su,
-                )
+                conn.execute(text(insert_user_sql), su)
+
             for table_name, col_dict in table_column_specs.items():
-                rows = conn.execute(text(f"PRAGMA table_info({table_name})")).fetchall()
-                if not rows:
+                if is_postgres:
+                    rows = conn.execute(
+                        text(
+                            "SELECT column_name FROM information_schema.columns "
+                            "WHERE table_schema = current_schema() AND table_name = :table_name"
+                        ),
+                        {"table_name": table_name},
+                    ).fetchall()
+                    existing_cols = {row[0] for row in rows}
+                else:
+                    rows = conn.execute(text(f"PRAGMA table_info({table_name})")).fetchall()
+                    existing_cols = {row[1] for row in rows}
+
+                if not existing_cols:
                     continue
-                existing_cols = {row[1] for row in rows}
                 for col_name, col_type in col_dict.items():
                     if col_name not in existing_cols:
-                        conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}"))
-                        logger.info("[DB Migration] Added column %s.%s (%s)", table_name, col_name, col_type)
+                        ddl_type = _dialect_column_type(col_type, is_postgres)
+                        conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {ddl_type}"))
+                        logger.info("[DB Migration] Added column %s.%s (%s)", table_name, col_name, ddl_type)
 
             # Backfill bank details for seeded/existing dairy_members missing bank metadata
             seeded_banks = [
@@ -424,4 +477,4 @@ def ensure_sqlite_columns():
                 {"active_fid": active_farmer_id},
             )
     except Exception as exc:
-        logger.error("[DB Migration] Failed ensuring SQLite columns: %s", exc, exc_info=True)
+        logger.error("[DB Migration] Failed ensuring schema columns: %s", exc, exc_info=True)

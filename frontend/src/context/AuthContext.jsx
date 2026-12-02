@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react'
 import {
+  API_BASE_URL,
   authApi,
   AUTH_TOKEN_STORAGE_KEY,
   AUTH_USER_STORAGE_KEY,
@@ -156,7 +157,11 @@ export function AuthProvider({ children }) {
       if (activeToken && !headers.has('Authorization')) {
         headers.set('Authorization', `Bearer ${activeToken}`)
       }
-      const response = await fetch(url, { ...options, headers })
+      const targetUrl =
+        typeof url === 'string' && url.startsWith('/api')
+          ? `${API_BASE_URL}${url}`
+          : url
+      const response = await fetch(targetUrl, { ...options, headers })
       if (response.status === 401 && !String(url).includes('/api/auth/')) {
         logout('Your session expired. Please sign in again.')
       }

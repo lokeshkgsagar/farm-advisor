@@ -2,6 +2,9 @@ import axios from 'axios'
 
 export const AUTH_TOKEN_STORAGE_KEY = 'farmAdvisor_auth_token'
 export const AUTH_USER_STORAGE_KEY = 'farmAdvisor_auth_user'
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000'
+).replace(/\/+$/, '')
 
 let unauthorizedHandler = null
 
@@ -10,7 +13,7 @@ export function setOnUnauthorizedHandler(handler) {
 }
 
 const api = axios.create({
-  baseURL: '/api',
+  baseURL: API_BASE_URL.endsWith('/api') ? API_BASE_URL : `${API_BASE_URL}/api`,
   timeout: 15000,
 })
 
