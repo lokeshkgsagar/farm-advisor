@@ -1,9 +1,54 @@
 import axios from 'axios'
 
+export const AUTH_TOKEN_STORAGE_KEY = 'farmAdvisor_auth_token'
+export const AUTH_USER_STORAGE_KEY = 'farmAdvisor_auth_user'
+
+let unauthorizedHandler = null
+
+export function setOnUnauthorizedHandler(handler) {
+  unauthorizedHandler = typeof handler === 'function' ? handler : null
+}
+
 const api = axios.create({
   baseURL: '/api',
   timeout: 15000,
 })
+
+api.interceptors.request.use((config) => {
+  try {
+    const token = typeof window !== 'undefined' ? localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) : null
+    if (token && !config.headers?.Authorization) {
+      config.headers = config.headers || {}
+      config.headers.Authorization = `Bearer ${token}`
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return config
+})
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status
+    const reqUrl = String(error?.config?.url || '')
+    const isAuthMutation =
+      reqUrl.includes('/auth/login') ||
+      reqUrl.includes('/auth/register') ||
+      reqUrl.includes('/auth/request-otp')
+    if (status === 401 && !isAuthMutation && unauthorizedHandler) {
+      unauthorizedHandler(error?.response?.data?.detail || 'Session expired. Please sign in again.')
+    }
+    return Promise.reject(error)
+  }
+)
+
+export const authApi = {
+  requestOtp: (data) => api.post('/auth/request-otp', data),
+  login: (data) => api.post('/auth/login', data),
+  register: (data) => api.post('/auth/register', data),
+  me: () => api.get('/auth/me'),
+}
 
 export const commodityApi = {
   getTicker: (state, district, locationName, lat, lon) => api.get('/commodities/ticker', {
@@ -70,10 +115,36 @@ export const marketApi = {
 }
 
 export const newsApi = {
-  getCategories: () => api.get('/news/categories'),
-  getArticles: (categoryId, search) =>
-    api.get('/news/', { params: { category_id: categoryId || undefined, search: search || undefined } }),
-  getArticle: (id) => api.get(`/news/${id}`),
+  getCategories: ({ location, state, lang } = {}, signal) =>
+    api.get('/news/categories', {
+      params: {
+        ...(location ? { location } : {}),
+        ...(state ? { state } : {}),
+        ...(lang ? { lang } : {}),
+      },
+      signal,
+    }),
+  getArticles: (categoryId, search, { location, state, lang, refresh } = {}, signal) =>
+    api.get('/news/', {
+      params: {
+        category_id: categoryId || undefined,
+        search: search || undefined,
+        ...(location ? { location } : {}),
+        ...(state ? { state } : {}),
+        ...(lang ? { lang } : {}),
+        ...(refresh ? { refresh: true } : {}),
+      },
+      signal,
+      timeout: 35000,
+    }),
+  getArticle: (id, { location, state, lang } = {}) =>
+    api.get(`/news/${id}`, {
+      params: {
+        ...(location ? { location } : {}),
+        ...(state ? { state } : {}),
+        ...(lang ? { lang } : {}),
+      },
+    }),
 }
 
 export const dairyApi = {
@@ -87,6 +158,40 @@ export const dairyApi = {
       signal,
     }),
   calculatePayout: (data) => api.post('/dairy/calculate-payout', data),
+  syncCollection: (data) => api.post('/dairy/collection-sync', data),
+  getCollectionLogs: (monthOrParams, signal) => {
+    const params =
+      typeof monthOrParams === 'string'
+        ? { month: monthOrParams }
+        : monthOrParams && typeof monthOrParams === 'object'
+        ? monthOrParams
+        : {}
+    return api.get('/dairy/collection-logs', { params, signal })
+  },
+  getPours: (params = {}, signal) =>
+    api.get('/dairy/pours', { params, signal }),
+  getSmsLogs: (limit = 15, signal) =>
+    api.get('/dairy/sms-logs', { params: { limit }, signal }),
+  settleMonthToFinance: (month) =>
+    api.post('/dairy/settle-month-to-finance', null, { params: month ? { month } : {} }),
+  getMembers: (q, signal) =>
+    api.get('/dairy/members', { params: q ? { q } : {}, signal }),
+  upsertMember: (data) => api.post('/dairy/members', data),
+  getMemberMonthlyHistory: (farmerId, month, signal) =>
+    api.get(`/dairy/members/${encodeURIComponent(farmerId)}/monthly-history`, {
+      params: month ? { month } : {},
+      signal,
+    }),
+  amcsSync: (data) => api.post('/dairy/amcs-sync', data),
+  amcsCsv: (formData) =>
+    api.post('/dairy/amcs-csv', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
+  getSecurityAlerts: (limit = 50, alertType, signal) =>
+    api.get('/dairy/security-alerts', {
+      params: { limit, ...(alertType ? { alert_type: alertType } : {}) },
+      signal,
+    }),
   getBreeds: (tempC, animalType, loc = {}, signal) =>
     api.get('/dairy/breeds', {
       params: { temp_c: tempC, animal_type: animalType, ...loc },
@@ -131,6 +236,11 @@ export const dairyApi = {
     }),
   createCattle: (data) => api.post('/dairy/cattle', data),
   deleteCattle: (id) => api.delete(`/dairy/cattle/${id}`),
+  issueCertificate: (data) => api.post('/dairy/certificates/issue', data),
+  verifyCertificate: (certNumber, signal) =>
+    api.get(`/dairy/certificates/verify/${encodeURIComponent(certNumber)}`, { signal }),
+  getMemberCertificates: (farmerId, signal) =>
+    api.get(`/dairy/members/${encodeURIComponent(farmerId)}/certificates`, { signal }),
 }
 
 export const helpApi = {
@@ -195,6 +305,18 @@ export const notificationApi = {
     api.post(`/notifications/${notificationId}/checklist/${docKey}`, { is_completed: isCompleted }),
 }
 
+export const profileApi = {
+  getLandProfile: ({ user_id = 'default_farmer', phone_number } = {}, signal) =>
+    api.get('/profile/land', {
+      params: {
+        user_id,
+        ...(phone_number ? { phone_number } : {}),
+      },
+      signal,
+    }),
+  upsertLandProfile: (payload) => api.post('/profile/land', payload),
+}
+
 export const schemesApi = {
   getSchemes: ({ state, district, location_name, category = 'all', language = 'en-IN' } = {}, signal) =>
     api.get('/schemes/', {
@@ -207,6 +329,24 @@ export const schemesApi = {
       },
       signal,
     }),
+  getEligibleSchemes: ({ user_id = 'default_farmer', state, category = 'all', language = 'en-IN' } = {}, signal) =>
+    api.get('/schemes/eligible', {
+      params: {
+        user_id,
+        ...(state ? { state } : {}),
+        category,
+        language,
+      },
+      signal,
+    }),
+  toggleChecklist: (schemeId, { document_name, farmer_id = 'default_farmer', checked } = {}) =>
+    api.post(`/schemes/${encodeURIComponent(schemeId)}/checklist`, {
+      document_name,
+      farmer_id,
+      ...(checked !== undefined ? { checked } : {}),
+    }),
+  sendCowInsuranceReminder: (data = {}) =>
+    api.post('/schemes/cow-insurance/test-reminder', data),
 }
 
 export const whatsappApi = {
@@ -228,6 +368,31 @@ export const financeApi = {
   closeLoan: (loanId) => api.patch(`/finance/wealth/loans/${loanId}/close`),
   getInvestPlan: (data) => api.post('/finance/wealth/invest-plan', data),
   calculateReturns: (data) => api.post('/finance/wealth/calculate-returns', data),
+}
+
+export const successRatesApi = {
+  getSuccessRates: ({ entity_type, category, district, q, limit } = {}) =>
+    api.get('/success-rates', {
+      params: {
+        ...(entity_type ? { entity_type } : {}),
+        ...(category ? { category } : {}),
+        ...(district ? { district } : {}),
+        ...(q ? { q } : {}),
+        ...(limit ? { limit } : {}),
+      },
+    }),
+  getEntityDetail: (entityId) => api.get(`/success-rates/${entityId}`),
+  submitReview: (data) => api.post('/reviews', data),
+  getBusinessLedger: ({ business_role, business_name, district } = {}) =>
+    api.get('/business-ledger', {
+      params: {
+        ...(business_role ? { business_role } : {}),
+        ...(business_name ? { business_name } : {}),
+        ...(district ? { district } : {}),
+      },
+    }),
+  addBusinessLedgerEntry: (data) => api.post('/business-ledger', data),
+  deleteBusinessLedgerEntry: (id) => api.delete(`/business-ledger/${id}`),
 }
 
 export default api

@@ -2,7 +2,8 @@ import React, { useState } from 'react'
 import {
   Home, Cloud, BarChart2, Newspaper, Beef, Bell, Wallet,
   Menu, X, Sprout, ChevronRight, MessageSquare, Globe, Check,
-  PhoneCall, PawPrint, MapPin, Navigation as NavigationIcon, Loader2
+  PhoneCall, PawPrint, MapPin, Navigation as NavigationIcon, Loader2,
+  Store, Wrench, Tractor, Milk, LogOut, ArrowLeftRight, ShieldCheck
 } from 'lucide-react'
 import { useI18n, LANGUAGES } from '../context/I18nContext'
 import { useLocationContext } from '../context/LocationContext'
@@ -41,7 +42,52 @@ function ComingSoonPage({ item }) {
   )
 }
 
-export default function Navigation({ activeTab, onTabChange, unreadNotificationsCount = 0, onOpenNotifications, children }) {
+const ROLE_BADGE_META = {
+  farmer: {
+    label: 'Farmer View',
+    shortLabel: 'Farmer',
+    icon: Tractor,
+    pillBg: 'bg-emerald-50 border-emerald-200 text-emerald-900',
+    badgeBg: 'bg-emerald-600 text-white',
+    entityBg: 'bg-white border-emerald-200 text-emerald-800',
+  },
+  milk_collection_center: {
+    label: 'Milk Center',
+    shortLabel: 'Milk Center',
+    icon: Milk,
+    pillBg: 'bg-blue-50 border-blue-200 text-blue-900',
+    badgeBg: 'bg-blue-600 text-white',
+    entityBg: 'bg-white border-blue-200 text-blue-800',
+  },
+  shop_owner: {
+    label: 'Agri-Shop',
+    shortLabel: 'Agri-Shop',
+    icon: Store,
+    pillBg: 'bg-indigo-50 border-indigo-200 text-indigo-900',
+    badgeBg: 'bg-indigo-600 text-white',
+    entityBg: 'bg-white border-indigo-200 text-indigo-800',
+  },
+  service_provider: {
+    label: 'Service Pro',
+    shortLabel: 'Service Pro',
+    icon: Wrench,
+    pillBg: 'bg-amber-50 border-amber-200 text-amber-900',
+    badgeBg: 'bg-amber-600 text-white',
+    entityBg: 'bg-white border-amber-200 text-amber-800',
+  },
+}
+
+export default function Navigation({
+  activeTab,
+  onTabChange,
+  portalRole = 'farmer',
+  user = null,
+  onSwitchRole,
+  onLogout,
+  unreadNotificationsCount = 0,
+  onOpenNotifications,
+  children,
+}) {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [langMenuOpen, setLangMenuOpen] = useState(false)
   const [locMenuOpen, setLocMenuOpen] = useState(false)
@@ -57,12 +103,19 @@ export default function Navigation({ activeTab, onTabChange, unreadNotifications
   } = useLocationContext()
 
   const bottomItems = NAV_ITEMS.slice(0, 5)  // first 5 in bottom bar
+  const roleMeta = ROLE_BADGE_META[portalRole] || ROLE_BADGE_META.farmer
+  const RoleIcon = roleMeta.icon
 
   return (
     <div className="min-h-screen flex flex-col">
       {/* Top app bar */}
       <header className="bg-white border-b border-gray-200 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 shadow-xs sticky top-0 z-30 min-w-0">
-        <div className="flex items-center gap-2 cursor-pointer min-w-0 shrink-0" onClick={() => onTabChange('home')}>
+        <div
+          className="flex items-center gap-2 cursor-pointer min-w-0 shrink-0"
+          onClick={() => {
+            if (portalRole === 'farmer') onTabChange('home')
+          }}
+        >
           <div className="w-8 h-8 rounded-lg bg-green-600 flex items-center justify-center shrink-0">
             <Sprout className="w-5 h-5 text-white" />
           </div>
@@ -71,6 +124,50 @@ export default function Navigation({ activeTab, onTabChange, unreadNotifications
             <p className="text-[10px] text-green-600 leading-tight truncate">{t('app_subtitle')}</p>
           </div>
         </div>
+
+        {/* Authenticated User & Role Pill */}
+        {user && (
+          <div className={`hidden md:flex items-center gap-2 border rounded-xl px-2.5 py-1 shadow-2xs ${roleMeta.pillBg}`}>
+            <div className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${roleMeta.badgeBg}`}>
+              <RoleIcon className="w-3.5 h-3.5" />
+            </div>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-xs font-bold truncate max-w-[150px]">{user.full_name}</span>
+              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md whitespace-nowrap ${roleMeta.badgeBg}`}>
+                {roleMeta.label}
+              </span>
+              {user.linked_entity_id && (
+                <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md border whitespace-nowrap ${roleMeta.entityBg}`}>
+                  {user.linked_entity_id}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1 pl-1.5 border-l border-gray-300/70">
+              {onSwitchRole && (
+                <button
+                  type="button"
+                  onClick={onSwitchRole}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-gray-50 border border-gray-200 text-[11px] font-semibold text-gray-700 transition-colors whitespace-nowrap"
+                  title="Switch Role or Account"
+                >
+                  <ArrowLeftRight className="w-3 h-3" />
+                  <span>Switch Role</span>
+                </button>
+              )}
+              {onLogout && (
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-red-50 border border-gray-200 hover:border-red-200 text-[11px] font-semibold text-red-700 transition-colors whitespace-nowrap"
+                  title="Sign out"
+                >
+                  <LogOut className="w-3 h-3" />
+                  <span>Logout</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {/* Compact Live Location Pill */}
@@ -254,30 +351,32 @@ export default function Navigation({ activeTab, onTabChange, unreadNotifications
         {children}
       </main>
 
-      {/* Bottom navigation bar (mobile) */}
-      <nav className="fixed bottom-0 left-0 right-0 z-20 bg-white border-t border-gray-200 safe-area-pb">
-        <div className="flex items-center justify-around px-2 py-1">
-          {bottomItems.map(item => {
-            const Icon = item.icon
-            const isActive = activeTab === item.id
-            const itemLabel = t(item.id, item.label)
-            return (
-              <button
-                key={item.id}
-                onClick={() => onTabChange(item.id)}
-                className={`flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-xl transition-all min-w-[52px]
-                  ${isActive ? 'text-green-600 bg-green-50' : 'text-gray-400 hover:text-gray-600'}`}
-              >
-                <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5]' : 'stroke-2'}`} />
-                <span className={`text-[9px] font-medium leading-none ${isActive ? 'text-green-600' : ''}`}>
-                  {itemLabel}
-                </span>
-                {isActive && <span className="w-1 h-1 rounded-full bg-green-500" />}
-              </button>
-            )
-          })}
-        </div>
-      </nav>
+      {/* Bottom navigation bar (mobile, Farmer view) */}
+      {portalRole === 'farmer' && (
+        <nav className="fixed bottom-0 left-0 right-0 z-20 bg-white border-t border-gray-200 safe-area-pb">
+          <div className="flex items-center justify-around px-2 py-1">
+            {bottomItems.map(item => {
+              const Icon = item.icon
+              const isActive = activeTab === item.id
+              const itemLabel = t(item.id, item.label)
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => onTabChange(item.id)}
+                  className={`flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-xl transition-all min-w-[52px]
+                    ${isActive ? 'text-green-600 bg-green-50' : 'text-gray-400 hover:text-gray-600'}`}
+                >
+                  <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5]' : 'stroke-2'}`} />
+                  <span className={`text-[9px] font-medium leading-none ${isActive ? 'text-green-600' : ''}`}>
+                    {itemLabel}
+                  </span>
+                  {isActive && <span className="w-1 h-1 rounded-full bg-green-500" />}
+                </button>
+              )
+            })}
+          </div>
+        </nav>
+      )}
 
       {/* Side drawer */}
       {drawerOpen && (
@@ -300,31 +399,57 @@ export default function Navigation({ activeTab, onTabChange, unreadNotifications
               </div>
             </div>
 
-            {/* Language Selection Grid inside Drawer */}
-            <div className="p-3 bg-gray-50 border-b border-gray-200">
-              <p className="text-[11px] font-bold text-gray-500 mb-2 flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-emerald-600" />
-                <span>{t('select_language')}</span>
-              </p>
-              <div className="grid grid-cols-2 gap-1.5">
-                {LANGUAGES.map((l) => (
-                  <button
-                    key={l.code}
-                    onClick={() => {
-                      setLang(l.code)
-                    }}
-                    className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                      lang === l.code
-                        ? 'bg-emerald-600 text-white border-emerald-700 font-bold'
-                        : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-100'
-                    }`}
-                  >
-                    <span>{l.name}</span>
-                    <span className="text-[10px] opacity-75">{l.code.toUpperCase()}</span>
-                  </button>
-                ))}
+            {/* Authenticated Account Panel inside Mobile Drawer */}
+            {user && (
+              <div className="p-3.5 bg-slate-50 border-b border-gray-200 space-y-2.5">
+                <div className="flex items-start gap-2.5">
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${roleMeta.badgeBg}`}>
+                    <RoleIcon className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-gray-900 truncate">{user.full_name}</p>
+                    <div className="flex flex-wrap items-center gap-1 mt-1">
+                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${roleMeta.badgeBg}`}>
+                        {roleMeta.label}
+                      </span>
+                      {user.linked_entity_id && (
+                        <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${roleMeta.entityBg}`}>
+                          {user.linked_entity_id}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {onSwitchRole && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDrawerOpen(false)
+                        onSwitchRole()
+                      }}
+                      className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-gray-300 text-[11px] font-semibold text-gray-700 hover:bg-gray-100"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                      <span>Switch Role</span>
+                    </button>
+                  )}
+                  {onLogout && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDrawerOpen(false)
+                        onLogout()
+                      }}
+                      className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-red-200 text-[11px] font-semibold text-red-700 hover:bg-red-50"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Logout</span>
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Drawer nav items */}
             <nav className="flex-1 py-3 overflow-y-auto">

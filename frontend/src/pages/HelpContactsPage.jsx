@@ -6,10 +6,13 @@ import {
   Plus,
   X,
   FileText,
-  Tag
+  Tag,
+  Star
 } from 'lucide-react'
-import { helpApi } from '../api/client'
+import { helpApi, successRatesApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
+import SuccessRateBadge from '../components/SuccessRateBadge'
+import RateReviewModal from '../components/RateReviewModal'
 
 export const HELP_CATEGORIES = [
   { value: 'Agriculture Product Merchants & Buyers', key: 'cat_merchants' },
@@ -38,6 +41,8 @@ export default function HelpContactsPage() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
+  const [successRatesList, setSuccessRatesList] = useState([])
+  const [reviewTarget, setReviewTarget] = useState(null)
   const [formData, setFormData] = useState({
     name: '',
     category: HELP_CATEGORIES[0].value,
@@ -45,6 +50,13 @@ export default function HelpContactsPage() {
     location: '',
     notes: '',
   })
+
+  const fetchSuccessRates = () => {
+    successRatesApi
+      .getSuccessRates({ limit: 150 })
+      .then((res) => setSuccessRatesList(res.data?.items || []))
+      .catch(() => {})
+  }
 
   const fetchContacts = () => {
     setLoading(true)
@@ -61,7 +73,28 @@ export default function HelpContactsPage() {
 
   useEffect(() => {
     fetchContacts()
+    fetchSuccessRates()
   }, [selectedCategory, searchQuery])
+
+  const matchContactEntity = (contact) => {
+    const cName = (contact.name || '').trim().toLowerCase()
+    const cPhone = (contact.phone || '').replace(/\s+/g, '')
+    return (
+      successRatesList.find((e) => (e.name || '').trim().toLowerCase() === cName) ||
+      successRatesList.find(
+        (e) => cPhone && e.contact_phone && e.contact_phone.replace(/\s+/g, '') === cPhone
+      ) ||
+      null
+    )
+  }
+
+  const mapHelpCategoryToEntityCategory = (helpCategory) => {
+    const lower = (helpCategory || '').toLowerCase()
+    if (lower.includes('mechanic')) return 'mechanic'
+    if (lower.includes('electrician')) return 'electrician'
+    if (lower.includes('borewell')) return 'borewell'
+    return 'contract_service'
+  }
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -169,7 +202,9 @@ export default function HelpContactsPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {contacts.map((c) => (
+          {contacts.map((c) => {
+            const matchedEntity = matchContactEntity(c)
+            return (
             <div
               key={c.id}
               className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between gap-3"
@@ -183,6 +218,23 @@ export default function HelpContactsPage() {
                     <Tag className="w-3 h-3 shrink-0" />
                     <span className="truncate">{getCategoryLabel(c.category)}</span>
                   </span>
+                </div>
+
+                {/* Live Success Rate Badge + Top Tags */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <SuccessRateBadge
+                    rate={matchedEntity?.success_rate_pct || 0}
+                    totalReviews={matchedEntity?.total_reviews || 0}
+                    complaintCount={matchedEntity?.complaint_count || 0}
+                  />
+                  {matchedEntity?.top_tags?.slice(0, 2).map((tag, idx) => (
+                    <span
+                      key={idx}
+                      className="px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 text-[10px] font-semibold"
+                    >
+                      {tag}
+                    </span>
+                  ))}
                 </div>
 
                 <div className="flex items-center gap-1.5 text-xs text-gray-600">
@@ -202,16 +254,32 @@ export default function HelpContactsPage() {
                 <span className="text-sm font-bold text-gray-800 tracking-wide">
                   {c.phone}
                 </span>
-                <a
-                  href={`tel:${c.phone.replace(/\s+/g, '')}`}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors"
-                >
-                  <PhoneCall className="w-3.5 h-3.5" />
-                  <span>{t('call_now')}</span>
-                </a>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setReviewTarget({
+                        entity: matchedEntity,
+                        contact: c,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold rounded-xl transition-colors"
+                  >
+                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+                    <span>Rate / Review</span>
+                  </button>
+                  <a
+                    href={`tel:${c.phone.replace(/\s+/g, '')}`}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors"
+                  >
+                    <PhoneCall className="w-3.5 h-3.5" />
+                    <span>{t('call_now')}</span>
+                  </a>
+                </div>
               </div>
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
 
@@ -317,6 +385,21 @@ export default function HelpContactsPage() {
           </div>
         </div>
       )}
+
+      {/* Rate / Review Service Provider Modal */}
+      <RateReviewModal
+        isOpen={!!reviewTarget}
+        onClose={() => setReviewTarget(null)}
+        entity={reviewTarget?.entity || null}
+        initialEntityName={reviewTarget?.contact?.name || ''}
+        initialEntityType="service_provider"
+        initialEntityCategory={mapHelpCategoryToEntityCategory(reviewTarget?.contact?.category)}
+        initialPhone={reviewTarget?.contact?.phone || ''}
+        reviewerRole="farmer"
+        onSubmitted={() => {
+          fetchSuccessRates()
+        }}
+      />
     </div>
   )
 }

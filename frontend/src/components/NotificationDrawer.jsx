@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import {
   X, Bell, CheckCircle2, Circle, Clock, ExternalLink, Phone,
-  CheckSquare, ChevronDown, ChevronUp
+  CheckSquare, ChevronDown, ChevronUp, Edit3, ShieldAlert, Sparkles, Lock
 } from 'lucide-react'
 import { schemesApi } from '../api/client'
 import { useLocation } from '../context/LocationContext'
@@ -16,11 +16,17 @@ const DRAWER_I18N = {
     fellowships: 'Fellowships',
     subsidies: 'Subsidies',
     insurance: 'Insurance',
+    cowInsurance: 'Cow & Livestock Insurance',
     drought: 'Drought/Relief',
+    sendTestReminder: 'Send Test Renewal SMS',
+    sendingReminder: 'Sending Alert...',
+    cowAlertBannerTitle: 'Active Cow Insurance Subsidy & 12-Digit Pashu Aadhaar Renewal Alerts',
+    cowAlertBannerDesc: '50%-85% NLM & KMF cattle insurance subsidy active. Trigger a test renewal SMS reminder below.',
     loading: 'Loading official notifications…',
     empty: 'No active alerts for this category',
-    benefit: 'Benefit',
-    deadline: 'Deadline',
+    benefit: 'EST. YOUR BENEFIT',
+    opens: 'OPENS',
+    deadline: 'DEADLINE',
     docsReady: 'Documents Ready',
     checklistTitle: 'Required Documents Checklist',
     clickCheck: 'Click to check off',
@@ -32,7 +38,35 @@ const DRAWER_I18N = {
     viewDetails: 'View Checklist & Guidelines',
     close: 'Close',
     daysLeft: 'days left',
+    opensIn: 'Opens in',
+    days: 'days',
     footerSuffix: 'Agriculture Official Notifications',
+    profileMatch: 'Profile Match',
+    edit: 'Edit',
+    setupProfile: 'Set Up',
+    profileUnset: 'Land Profile Not Set',
+    fruitsTitle: 'Step 0: Generate Your FRUITS Farmer ID (FID)',
+    fruitsBadge: 'PRIORITY • STEP 0',
+    fruitsDesc: 'Required for Karnataka DBT subsidies (Parihara, Raitha Siri, Krishi Bhagya, PMKSY). Register once at your nearest Raitha Samparka Kendra or CSC.',
+    fruitsDocsLabel: 'Documents needed for FRUITS FID:',
+    fruitsDocs: ['Aadhaar', 'Bhoomi RTC Survey/Hissa No.', 'NPCI-seeded Bank Passbook'],
+    fruitsPortal: 'Open FRUITS Portal',
+    otherSchemesTitle: 'Other Schemes (Outside Your Profile)',
+    whyIneligible: 'Not matched',
+    ownershipLabels: {
+      sole_owner: 'Registered RTC Owner',
+      joint_family: 'Joint Family RTC',
+      lease_tenant: 'Lease / Tenant',
+      landless: 'Landless',
+    },
+    categoryLabels: {
+      landless: 'Landless',
+      marginal: 'Marginal',
+      small: 'Small',
+      semi_medium: 'Semi-Medium',
+      medium: 'Medium',
+      large: 'Large',
+    },
   },
   hi: {
     title: 'योजना और राहत अलर्ट',
@@ -42,10 +76,12 @@ const DRAWER_I18N = {
     fellowships: 'फ़ेलोशिप',
     subsidies: 'सब्सिडी',
     insurance: 'फसल बीमा',
+    cowInsurance: 'पशु एवं गोधन बीमा',
     drought: 'सूखा/राहत',
     loading: 'आधिकारिक सूचनाएं लोड हो रही हैं…',
     empty: 'इस श्रेणी के लिए कोई सक्रिय अलर्ट नहीं',
-    benefit: 'लाभ',
+    benefit: 'अनुमानित लाभ',
+    opens: 'प्रारंभ',
     deadline: 'अंतिम तिथि',
     docsReady: 'तैयार दस्तावेज़',
     checklistTitle: 'आवश्यक दस्तावेज़ सूची',
@@ -58,7 +94,35 @@ const DRAWER_I18N = {
     viewDetails: 'दस्तावेज़ सूची और विवरण देखें',
     close: 'बंद करें',
     daysLeft: 'दिन शेष',
+    opensIn: 'शुरू होगा',
+    days: 'दिन में',
     footerSuffix: 'कृषि आधिकारिक सूचनाएं',
+    profileMatch: 'प्रोफ़ाइल मिलान',
+    edit: 'बदलें',
+    setupProfile: 'सेट करें',
+    profileUnset: 'भूमि प्रोफ़ाइल सेट नहीं है',
+    fruitsTitle: 'चरण 0: अपना FRUITS किसान ID (FID) बनवाएं',
+    fruitsBadge: 'प्राथमिकता • चरण 0',
+    fruitsDesc: 'कर्नाटक DBT सब्सिडी के लिए आवश्यक। अपने नजदीकी रैत संपर्क केंद्र या CSC पर एक बार पंजीकरण कराएं।',
+    fruitsDocsLabel: 'FRUITS FID के लिए आवश्यक दस्तावेज़:',
+    fruitsDocs: ['Aadhaar', 'Bhoomi RTC Survey/Hissa No.', 'NPCI-seeded Bank Passbook'],
+    fruitsPortal: 'FRUITS पोर्टल खोलें',
+    otherSchemesTitle: 'अन्य योजनाएं (आपकी प्रोफ़ाइल से बाहर)',
+    whyIneligible: 'पात्र नहीं',
+    ownershipLabels: {
+      sole_owner: 'पंजीकृत RTC मालिक',
+      joint_family: 'संयुक्त परिवार RTC',
+      lease_tenant: 'पट्टा / किरायेदार',
+      landless: 'भूमिहीन',
+    },
+    categoryLabels: {
+      landless: 'भूमिहीन',
+      marginal: 'सीमांत',
+      small: 'लघु',
+      semi_medium: 'अर्ध-मध्यम',
+      medium: 'मध्यम',
+      large: 'बड़ा',
+    },
   },
   kn: {
     title: 'ಯೋಜನೆ ಮತ್ತು ಪರಿಹಾರ ಅಧಿಸೂಚನೆಗಳು',
@@ -68,10 +132,12 @@ const DRAWER_I18N = {
     fellowships: 'ಫೆಲೋಶಿಪ್‌ಗಳು',
     subsidies: 'ಸಬ್ಸಿಡಿಗಳು',
     insurance: 'ಬೆಳೆ ವಿಮೆ',
+    cowInsurance: 'ಹಸು ಮತ್ತು ಜಾನುವಾರು ವಿಮೆ',
     drought: 'ಬರ/ಪರಿಹಾರ',
     loading: 'ಅಧಿಕೃತ ಅಧಿಸೂಚನೆಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗುತ್ತಿದೆ…',
     empty: 'ಈ ವರ್ಗಕ್ಕೆ ಯಾವುದೇ ಸಕ್ರಿಯ ಅಧಿಸೂಚನೆಗಳಿಲ್ಲ',
-    benefit: 'ಪ್ರಯೋಜನ',
+    benefit: 'ಅಂದಾಜು ಪ್ರಯೋಜನ',
+    opens: 'ಪ್ರಾರಂಭ',
     deadline: 'ಕೊನೆಯ ದಿನಾಂಕ',
     docsReady: 'ದಾಖಲೆಗಳು ಸಿದ್ಧ',
     checklistTitle: 'ಅಗತ್ಯ ದಾಖಲೆಗಳ ಪರಿಶೀಲನಾ ಪಟ್ಟಿ',
@@ -84,7 +150,35 @@ const DRAWER_I18N = {
     viewDetails: 'ದಾಖಲೆ ಪಟ್ಟಿ ಮತ್ತು ಮಾರ್ಗಸೂಚಿ ನೋಡಿ',
     close: 'ಮುಚ್ಚಿ',
     daysLeft: 'ದಿನಗಳು ಬಾಕಿ',
+    opensIn: 'ಪ್ರಾರಂಭ',
+    days: 'ದಿನಗಳಲ್ಲಿ',
     footerSuffix: 'ಕೃಷಿ ಅಧಿಕೃತ ಅಧಿಸೂಚನೆಗಳು',
+    profileMatch: 'ಪ್ರೊಫೈಲ್ ಹೊಂದಾಣಿಕೆ',
+    edit: 'ತಿದ್ದುಪಡಿ',
+    setupProfile: 'ಸೇರಿಸಿ',
+    profileUnset: 'ಭೂಮಿ ವಿವರ ಸೇರಿಸಿಲ್ಲ',
+    fruitsTitle: 'ಹಂತ 0: ನಿಮ್ಮ FRUITS ರೈತ ID (FID) ರಚಿಸಿ',
+    fruitsBadge: 'ಆದ್ಯತೆ • ಹಂತ 0',
+    fruitsDesc: 'ಕರ್ನಾಟಕದ ಪರಿಹಾರ, ರೈತ ಸಿರಿ ಮತ್ತು PMKSY ಸಬ್ಸಿಡಿ ನೇರ ಜಮೆಗೆ (DBT) ಕಡ್ಡಾಯ. ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ ಅಥವಾ CSC ಯಲ್ಲಿ ನೋಂದಾಯಿಸಿ.',
+    fruitsDocsLabel: 'FRUITS FID ಗಾಗಿ ಬೇಕಾದ ದಾಖಲೆಗಳು:',
+    fruitsDocs: ['Aadhaar', 'Bhoomi RTC Survey/Hissa No.', 'NPCI-seeded Bank Passbook'],
+    fruitsPortal: 'FRUITS ಪೋರ್ಟಲ್ ತೆರೆಯಿರಿ',
+    otherSchemesTitle: 'ಇತರೆ ಯೋಜನೆಗಳು (ನಿಮ್ಮ ಪ್ರೊಫೈಲ್‌ಗೆ ಹೊಂದಿಕೆಯಾಗದವು)',
+    whyIneligible: 'ಅರ್ಹತೆ ಇಲ್ಲ',
+    ownershipLabels: {
+      sole_owner: 'ನೋಂದಾಯಿತ RTC ಮಾಲೀಕರು',
+      joint_family: 'ಅವಿಭಕ್ತ ಕುಟುಂಬ RTC',
+      lease_tenant: 'ಗುತ್ತಿಗೆ ರೈತ',
+      landless: 'ಭೂರಹಿತ',
+    },
+    categoryLabels: {
+      landless: 'ಭೂರಹಿತ',
+      marginal: 'ಅತಿ ಸಣ್ಣ',
+      small: 'ಸಣ್ಣ ರೈತ',
+      semi_medium: 'ಮಧ್ಯಮ-ಸಣ್ಣ',
+      medium: 'ಮಧ್ಯಮ',
+      large: 'ದೊಡ್ಡ ರೈತ',
+    },
   },
   te: {
     title: 'పథకాలు & సహాయక హెచ్చరికలు',
@@ -94,10 +188,12 @@ const DRAWER_I18N = {
     fellowships: 'ఫెలోషిప్‌లు',
     subsidies: 'సబ్సిడీలు',
     insurance: 'పంట బీమా',
+    cowInsurance: 'ఆవులు & పశువుల బీమా',
     drought: 'కరువు/సహాయం',
     loading: 'అధికారిక ప్రకటనలు లోడ్ అవుతున్నాయి…',
     empty: 'ఈ విభాగంలో చురుకైన హెచ్చరికలు లేవు',
-    benefit: 'ప్రయోజనం',
+    benefit: 'అంచనా ప్రయోజనం',
+    opens: 'ప్రారంభం',
     deadline: 'చివరి తేదీ',
     docsReady: 'పత్రాలు సిద్ధం',
     checklistTitle: 'అవసరమైన పత్రాల జాబితా',
@@ -110,7 +206,35 @@ const DRAWER_I18N = {
     viewDetails: 'పత్రాల జాబితా & మార్గదర్శకాలు చూడండి',
     close: 'మూసివేయండి',
     daysLeft: 'రోజులు మిగిలాయి',
+    opensIn: 'ప్రారంభం',
+    days: 'రోజుల్లో',
     footerSuffix: 'వ్యవసాయ అధికారిక ప్రకటనలు',
+    profileMatch: 'ప్రొఫైల్ సరిపోలింది',
+    edit: 'మార్చు',
+    setupProfile: 'సెట్ చేయండి',
+    profileUnset: 'భూమి ప్రొఫైల్ సెట్ కాలేదు',
+    fruitsTitle: 'Step 0: Generate Your FRUITS Farmer ID (FID)',
+    fruitsBadge: 'PRIORITY • STEP 0',
+    fruitsDesc: 'Required for DBT subsidies. Register once at your nearest Raitha Samparka Kendra or CSC.',
+    fruitsDocsLabel: 'Required documents:',
+    fruitsDocs: ['Aadhaar', 'Bhoomi RTC Survey/Hissa No.', 'NPCI-seeded Bank Passbook'],
+    fruitsPortal: 'Open FRUITS Portal',
+    otherSchemesTitle: 'Other Schemes (Outside Your Profile)',
+    whyIneligible: 'Not matched',
+    ownershipLabels: {
+      sole_owner: 'Registered RTC Owner',
+      joint_family: 'Joint Family RTC',
+      lease_tenant: 'Lease / Tenant',
+      landless: 'Landless',
+    },
+    categoryLabels: {
+      landless: 'Landless',
+      marginal: 'Marginal',
+      small: 'Small',
+      semi_medium: 'Semi-Medium',
+      medium: 'Medium',
+      large: 'Large',
+    },
   },
   ta: {
     title: 'திட்டங்கள் & நிவாரண அறிவிப்புகள்',
@@ -120,10 +244,12 @@ const DRAWER_I18N = {
     fellowships: 'உதவித்தொகை',
     subsidies: 'மானியங்கள்',
     insurance: 'பயிர் காப்பீடு',
+    cowInsurance: 'பசு & கால்நடை காப்பீடு',
     drought: 'வறட்சி/நிவாரணம்',
     loading: 'அதிகாரப்பூர்வ அறிவிப்புகள் ஏற்றப்படுகின்றன…',
     empty: 'இந்தப் பிரிவில் செயலில் உள்ள அறிவிப்புகள் இல்லை',
-    benefit: 'பயன்',
+    benefit: 'மதிப்பிடப்பட்ட பயன்',
+    opens: 'தொடக்கம்',
     deadline: 'கடைசி தேதி',
     docsReady: 'ஆவணங்கள் தயார்',
     checklistTitle: 'தேவையான ஆவணங்கள் பட்டியல்',
@@ -136,7 +262,35 @@ const DRAWER_I18N = {
     viewDetails: 'ஆவணப் பட்டியல் & வழிகாட்டுதல்கள்',
     close: 'மூடு',
     daysLeft: 'நாட்கள் உள்ளன',
+    opensIn: 'தொடங்கும்',
+    days: 'நாட்களில்',
     footerSuffix: 'வேளாண்மை அதிகாரப்பூர்வ அறிவிப்புகள்',
+    profileMatch: 'சுயவிவரப் பொருத்தம்',
+    edit: 'திருத்து',
+    setupProfile: 'அமை',
+    profileUnset: 'நில விவரம் அமைக்கப்படவில்லை',
+    fruitsTitle: 'Step 0: Generate Your FRUITS Farmer ID (FID)',
+    fruitsBadge: 'PRIORITY • STEP 0',
+    fruitsDesc: 'Required for DBT subsidies. Register once at your nearest Raitha Samparka Kendra or CSC.',
+    fruitsDocsLabel: 'Required documents:',
+    fruitsDocs: ['Aadhaar', 'Bhoomi RTC Survey/Hissa No.', 'NPCI-seeded Bank Passbook'],
+    fruitsPortal: 'Open FRUITS Portal',
+    otherSchemesTitle: 'Other Schemes (Outside Your Profile)',
+    whyIneligible: 'Not matched',
+    ownershipLabels: {
+      sole_owner: 'Registered RTC Owner',
+      joint_family: 'Joint Family RTC',
+      lease_tenant: 'Lease / Tenant',
+      landless: 'Landless',
+    },
+    categoryLabels: {
+      landless: 'Landless',
+      marginal: 'Marginal',
+      small: 'Small',
+      semi_medium: 'Semi-Medium',
+      medium: 'Medium',
+      large: 'Large',
+    },
   },
   mr: {
     title: 'योजना व मदत सूचना',
@@ -146,10 +300,12 @@ const DRAWER_I18N = {
     fellowships: 'फेलोशिप',
     subsidies: 'अनुदान',
     insurance: 'पीक विमा',
+    cowInsurance: 'गाय व पशुधन विमा',
     drought: 'दुष्काळ/मदत',
     loading: 'अधिकृत सूचना लोड होत आहेत…',
     empty: 'या श्रेणीसाठी कोणतीही सक्रिय सूचना नाही',
-    benefit: 'लाभ',
+    benefit: 'अंदाजे लाभ',
+    opens: 'सुरू',
     deadline: 'अंतिम तारीख',
     docsReady: 'कागदपत्रे तयार',
     checklistTitle: 'आवश्यक कागदपत्रे यादी',
@@ -162,133 +318,103 @@ const DRAWER_I18N = {
     viewDetails: 'कागदपत्रे यादी व मार्गदर्शक तत्त्वे पहा',
     close: 'बंद करा',
     daysLeft: 'दिवस शिल्लक',
+    opensIn: 'सुरू होईल',
+    days: 'दिवसांत',
     footerSuffix: 'कृषी अधिकृत सूचना',
-  },
-  ml: {
-    title: 'പദ്ധതി & ദുരിതാശ്വാസ അറിയിപ്പുകൾ',
-    subtitle: 'പദ്ധതികൾ, സബ്സിഡികൾ & ദുരിതാശ്വാസ മുന്നറിയിപ്പുകൾ',
-    markAllRead: 'എല്ലാം വായിച്ചതായി അടയാളപ്പെടുത്തുക',
-    all: 'എല്ലാ അറിയിപ്പുകളും',
-    fellowships: 'ഫെല്ലോഷിപ്പുകൾ',
-    subsidies: 'സബ്സിഡികൾ',
-    insurance: 'വിള ഇൻഷുറൻസ്',
-    drought: 'വരൾച്ച/ദുരിതാശ്വാസം',
-    loading: 'ഔദ്യോഗിക അറിയിപ്പുകൾ ലോഡ് ചെയ്യുന്നു…',
-    empty: 'ഈ വിഭാഗത്തിൽ സജീവ അറിയിപ്പുകളില്ല',
-    benefit: 'ആനുകൂല്യം',
-    deadline: 'അവസാന തീയതി',
-    docsReady: 'രേഖകൾ തയ്യാർ',
-    checklistTitle: 'ആവശ്യമായ രേഖകളുടെ പട്ടിക',
-    clickCheck: 'അടയാളപ്പെടുത്താൻ ക്ലിക്ക് ചെയ്യുക',
-    ready: 'തയ്യാർ',
-    pending: 'ബാക്കിയുണ്ട്',
-    applyPortal: 'പോർട്ടലിൽ അപേക്ഷിക്കുക',
-    helpline: 'ഹെൽപ്പ്‌ലൈൻ',
-    hideDetails: 'വിവരങ്ങൾ മറയ്ക്കുക',
-    viewDetails: 'രേഖകളുടെ പട്ടികയും നിർദ്ദേശങ്ങളും കാണുക',
-    close: 'അടയ്ക്കുക',
-    daysLeft: 'ദിവസം ബാക്കി',
-    footerSuffix: 'കാർഷിക ഔദ്യോഗിക അറിയിപ്പുകൾ',
-  },
-  bn: {
-    title: 'প্রকল্প ও ত্রাণ সতর্কতা',
-    subtitle: 'প্রকল্প, ভর্তুকি ও ত্রাণ বিজ্ঞপ্তি',
-    markAllRead: 'সবগুলো পঠিত হিসেবে চিহ্নित করুন',
-    all: 'সব সতর্কতা',
-    fellowships: 'ফেলোশিপ',
-    subsidies: 'ভর্তুকি',
-    insurance: 'ফসল বীমা',
-    drought: 'খরা/ত্রাণ',
-    loading: 'সরকারি বিজ্ঞপ্তি লোড হচ্ছে…',
-    empty: 'এই বিভাগে কোনো সক্রিয় সতর্কতা নেই',
-    benefit: 'সুবিধা',
-    deadline: 'শেষ তারিখ',
-    docsReady: 'নথি প্রস্তুত',
-    checklistTitle: 'প্রয়োজনীয় নথির তালিকা',
-    clickCheck: 'টিক দিতে ক্লিক করুন',
-    ready: 'প্রস্তুত',
-    pending: 'বাকি',
-    applyPortal: 'পোর্টালে আবেদন করুন',
-    helpline: 'হেল্পলাইন',
-    hideDetails: 'বিবরণ লুকান',
-    viewDetails: 'নথির তালিকা ও নির্দেশিকা দেখুন',
-    close: 'বন্ধ করুন',
-    daysLeft: 'দিন বাকি',
-    footerSuffix: 'কৃষি সরকারি বিজ্ঞপ্তি',
-  },
-  gu: {
-    title: 'યોજના અને રાહત ચેતવણીઓ',
-    subtitle: 'યોજનાઓ, સબસિડી અને રાહત સૂચનાઓ',
-    markAllRead: 'બધું વાંચેલું ચિહ્નિત કરો',
-    all: 'બધી ચેતવણીઓ',
-    fellowships: 'ફેલોશિપ',
-    subsidies: 'સબસિડી',
-    insurance: 'પાક વીમો',
-    drought: 'દુષ્કાળ/રાહત',
-    loading: 'સત્તાવાર સૂચનાઓ લોડ થઈ રહી છે…',
-    empty: 'આ શ્રેણી માટે કોઈ સક્રિય ચેતવણી નથી',
-    benefit: 'લાભ',
-    deadline: 'અંતિમ તારીખ',
-    docsReady: 'દસ્તાવેજો તૈયાર',
-    checklistTitle: 'જરૂરી દસ્તાવેજોની યાદી',
-    clickCheck: 'પસંદ કરવા ક્લિક કરો',
-    ready: 'તૈયાર',
-    pending: 'બાકી',
-    applyPortal: 'પોર્ટલ પર અરજી કરો',
-    helpline: 'હેલ્પલાઇન',
-    hideDetails: 'વિગતો છુપાવો',
-    viewDetails: 'દસ્તાવેજ યાદી અને માર્ગદર્શિકા જુઓ',
-    close: 'બંધ કરો',
-    daysLeft: 'દિવસ બાકી',
-    footerSuffix: 'કૃષિ સત્તાવાર સૂચનાઓ',
-  },
-  pa: {
-    title: 'ਸਕੀਮ ਅਤੇ ਰਾਹਤ ਅਲਰਟ',
-    subtitle: 'ਸਕੀਮਾਂ, ਸਬਸਿਡੀਆਂ ਅਤੇ ਰਾਹਤ ਸੂਚਨਾਵਾਂ',
-    markAllRead: 'ਸਭ ਪੜ੍ਹੇ ਹੋਏ ਮਾਰਕ ਕਰੋ',
-    all: 'ਸਾਰੇ ਅਲਰਟ',
-    fellowships: 'ਫੈਲੋਸ਼ਿਪ',
-    subsidies: 'ਸਬਸਿਡੀਆਂ',
-    insurance: 'ਫਸਲ ਬੀਮਾ',
-    drought: 'ਸੋਕਾ/ਰਾਹਤ',
-    loading: 'ਅਧਿਕਾਰਤ ਸੂਚਨਾਵਾਂ ਲੋਡ ਹੋ ਰਹੀਆਂ ਹਨ…',
-    empty: 'ਇਸ ਸ਼੍ਰੇਣੀ ਲਈ ਕੋਈ ਸਰਗਰਮ ਅਲਰਟ ਨਹੀਂ',
-    benefit: 'ਲਾਭ',
-    deadline: 'ਆਖਰੀ ਮਿਤੀ',
-    docsReady: 'ਦਸਤਾਵੇਜ਼ ਤਿਆਰ',
-    checklistTitle: 'ਲੋੜੀਂਦੇ ਦਸਤਾਵੇਜ਼ਾਂ ਦੀ ਸੂਚੀ',
-    clickCheck: 'ਚੁਣਨ ਲਈ ਕਲਿੱਕ ਕਰੋ',
-    ready: 'ਤਿਆਰ',
-    pending: 'ਬਾਕੀ',
-    applyPortal: 'ਪੋਰਟਲ ਤੇ ਅਰਜ਼ੀ ਦਿਓ',
-    helpline: 'ਹੈਲਪਲਾਈਨ',
-    hideDetails: 'ਵੇਰਵੇ ਲੁਕਾਓ',
-    viewDetails: 'ਦਸਤਾਵੇਜ਼ ਸੂਚੀ ਅਤੇ ਦਿਸ਼ਾ-ਨਿਰਦੇਸ਼ ਦੇਖੋ',
-    close: 'ਬੰਦ ਕਰੋ',
-    daysLeft: 'ਦਿਨ ਬਾਕੀ',
-    footerSuffix: 'ਖੇਤੀਬਾੜੀ ਅਧਿਕਾਰਤ ਸੂਚਨਾਵਾਂ',
+    profileMatch: 'प्रोफाइल जुळते',
+    edit: 'बदला',
+    setupProfile: 'सेट करा',
+    profileUnset: 'जमीन प्रोफाइल सेट नाही',
+    fruitsTitle: 'Step 0: Generate Your FRUITS Farmer ID (FID)',
+    fruitsBadge: 'PRIORITY • STEP 0',
+    fruitsDesc: 'Required for DBT subsidies. Register once at your nearest Raitha Samparka Kendra or CSC.',
+    fruitsDocsLabel: 'Required documents:',
+    fruitsDocs: ['Aadhaar', 'Bhoomi RTC Survey/Hissa No.', 'NPCI-seeded Bank Passbook'],
+    fruitsPortal: 'Open FRUITS Portal',
+    otherSchemesTitle: 'Other Schemes (Outside Your Profile)',
+    whyIneligible: 'Not matched',
+    ownershipLabels: {
+      sole_owner: 'Registered RTC Owner',
+      joint_family: 'Joint Family RTC',
+      lease_tenant: 'Lease / Tenant',
+      landless: 'Landless',
+    },
+    categoryLabels: {
+      landless: 'Landless',
+      marginal: 'Marginal',
+      small: 'Small',
+      semi_medium: 'Semi-Medium',
+      medium: 'Medium',
+      large: 'Large',
+    },
   },
 }
 
-export default function NotificationDrawer({ isOpen, onClose, onUnreadCountChange }) {
+function formatLandDisplay(profile) {
+  if (!profile) return '0 Ac'
+  const acres = Number(profile.land_acres || 0)
+  const guntas = Number(profile.land_guntas || 0)
+  if (acres <= 0 && guntas <= 0) return '0 Ac'
+  if (guntas > 0) return `${acres} Ac ${guntas} Gn`
+  return `${acres} Ac`
+}
+
+export default function NotificationDrawer({
+  isOpen,
+  onClose,
+  onUnreadCountChange,
+  farmerId = 'default_farmer',
+  farmerProfile,
+  profileVersion = 0,
+  onEditProfile,
+}) {
   const { location } = useLocation()
-  const { language } = useI18n()
+  const { lang, language } = useI18n()
 
   const state = location?.state || 'Karnataka'
-  const district = location?.district || ''
-  const location_name = location?.location_name || location?.name || ''
-
-  const shortLang = (language || 'en').split('-')[0].toLowerCase()
+  const activeLang = lang || language || 'en'
+  const shortLang = activeLang.split('-')[0].toLowerCase()
   const labels = useMemo(() => DRAWER_I18N[shortLang] || DRAWER_I18N.en, [shortLang])
-  const langParam = language && !language.includes('-') ? `${language}-IN` : (language || 'en-IN')
+  const langParam = activeLang.includes('-') ? activeLang : `${activeLang}-IN`
 
   const [activeCategory, setActiveCategory] = useState('all')
   const [schemes, setSchemes] = useState([])
-  const [resolvedState, setResolvedState] = useState(state)
+  const [loadedProfile, setLoadedProfile] = useState(null)
   const [readIds, setReadIds] = useState({})
-  const [checkedDocs, setCheckedDocs] = useState({})
   const [loading, setLoading] = useState(false)
   const [expandedId, setExpandedId] = useState(null)
+  const [showIneligible, setShowIneligible] = useState(false)
+  const [togglingKey, setTogglingKey] = useState(null)
+  const [reminderPhone, setReminderPhone] = useState('')
+  const [reminderEarTag, setReminderEarTag] = useState('')
+  const [sendingReminderCode, setSendingReminderCode] = useState(null)
+  const [reminderResult, setReminderResult] = useState(null)
+
+  const handleSendCowInsuranceReminder = async (schemeCode = 'central-pashu-aadhaar-renewal', e = null) => {
+    if (e) e.stopPropagation()
+    setSendingReminderCode(schemeCode)
+    setReminderResult(null)
+    try {
+      const res = await schemesApi.sendCowInsuranceReminder({
+        farmer_id: farmerId,
+        scheme_code: schemeCode,
+        ...(reminderPhone.trim() ? { phone_number: reminderPhone.trim() } : {}),
+        ...(reminderEarTag.trim() ? { ear_tag_id: reminderEarTag.trim() } : {}),
+      })
+      setReminderResult({
+        ok: true,
+        sms: res.data?.sms_receipt,
+        title: res.data?.scheme_title,
+      })
+    } catch (err) {
+      setReminderResult({
+        ok: false,
+        error: 'Failed to dispatch cow insurance reminder SMS.',
+      })
+    } finally {
+      setSendingReminderCode(null)
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -296,16 +422,21 @@ export default function NotificationDrawer({ isOpen, onClose, onUnreadCountChang
       setLoading(true)
     }
 
-    schemesApi.getSchemes(
-      { state, district, location_name, category: activeCategory, language: langParam },
+    schemesApi.getEligibleSchemes(
+      { user_id: farmerId, state, category: activeCategory, language: langParam },
       controller.signal
     )
       .then(res => {
         const list = res.data.schemes || []
         setSchemes(list)
-        setResolvedState(res.data.state || state)
-        const unread = list.filter(item => !readIds[item.id]).length
-        if (onUnreadCountChange) onUnreadCountChange(unread)
+        if (res.data.profile) {
+          setLoadedProfile({
+            exists: Boolean(res.data.profile_found),
+            ...res.data.profile,
+          })
+        }
+        const eligibleUnread = list.filter(item => item.is_eligible && !readIds[item.id]).length
+        if (onUnreadCountChange) onUnreadCountChange(eligibleUnread)
         setLoading(false)
       })
       .catch(() => {
@@ -313,18 +444,30 @@ export default function NotificationDrawer({ isOpen, onClose, onUnreadCountChang
       })
 
     return () => controller.abort()
-  }, [isOpen, activeCategory, state, district, location_name, language])
+  }, [isOpen, activeCategory, state, activeLang, farmerId, profileVersion])
+
+  const effectiveProfile = farmerProfile?.exists ? farmerProfile : (loadedProfile || farmerProfile)
+
+  const eligibleSchemes = useMemo(
+    () => schemes.filter(s => s.is_eligible),
+    [schemes]
+  )
+
+  const ineligibleSchemes = useMemo(
+    () => schemes.filter(s => !s.is_eligible),
+    [schemes]
+  )
 
   const unreadCount = useMemo(
-    () => schemes.filter(item => !readIds[item.id]).length,
-    [schemes, readIds]
+    () => eligibleSchemes.filter(item => !readIds[item.id]).length,
+    [eligibleSchemes, readIds]
   )
 
   const handleMarkRead = (id) => {
     setReadIds(prev => {
       if (prev[id]) return prev
       const next = { ...prev, [id]: true }
-      const newUnread = schemes.filter(item => !next[item.id]).length
+      const newUnread = eligibleSchemes.filter(item => !next[item.id]).length
       if (onUnreadCountChange) onUnreadCountChange(newUnread)
       return next
     })
@@ -332,54 +475,395 @@ export default function NotificationDrawer({ isOpen, onClose, onUnreadCountChang
 
   const handleMarkAllRead = () => {
     const next = { ...readIds }
-    schemes.forEach(item => { next[item.id] = true })
+    eligibleSchemes.forEach(item => { next[item.id] = true })
     setReadIds(next)
     if (onUnreadCountChange) onUnreadCountChange(0)
   }
 
-  const handleToggleDoc = (schemeId, docName, e) => {
+  const handleToggleDoc = async (schemeId, docName, e) => {
     e.stopPropagation()
-    const key = `${schemeId}::${docName}`
-    setCheckedDocs(prev => ({ ...prev, [key]: !prev[key] }))
+    const lockKey = `${schemeId}::${docName}`
+    if (togglingKey === lockKey) return
+    setTogglingKey(lockKey)
+
+    // Optimistic toggle
+    setSchemes(prev =>
+      prev.map(item => {
+        if (item.id !== schemeId) return item
+        const docs = item.required_documents || item.documents_required || []
+        const currChecked = item.checked_documents || []
+        const exists = currChecked.includes(docName)
+        const nextChecked = exists
+          ? currChecked.filter(d => d !== docName)
+          : [...currChecked, docName]
+        const nextReady = docs.filter(d => nextChecked.includes(d)).length
+        return {
+          ...item,
+          checked_documents: nextChecked,
+          ready_count: nextReady,
+          total_count: docs.length,
+        }
+      })
+    )
+
+    try {
+      const res = await schemesApi.toggleChecklist(schemeId, {
+        document_name: docName,
+        farmer_id: farmerId,
+      })
+      const { checked_documents, ready_count, total_count } = res.data
+      setSchemes(prev =>
+        prev.map(item =>
+          item.id === schemeId
+            ? {
+                ...item,
+                checked_documents: checked_documents || [],
+                ready_count,
+                total_count,
+              }
+            : item
+        )
+      )
+    } catch {
+      // Revert by refetching on error
+      try {
+        const res = await schemesApi.getEligibleSchemes({
+          user_id: farmerId,
+          state,
+          category: activeCategory,
+          language: langParam,
+        })
+        setSchemes(res.data.schemes || [])
+      } catch {
+        // ignore secondary failure
+      }
+    } finally {
+      setTogglingKey(null)
+    }
   }
 
   if (!isOpen) return null
 
+  const ownershipCode = effectiveProfile?.rtc_ownership_type || 'landless'
+  const ownershipText = labels.ownershipLabels?.[ownershipCode] || ownershipCode
+  const categoryCode = effectiveProfile?.farmer_category || 'landless'
+  const categoryText = labels.categoryLabels?.[categoryCode] || categoryCode
+  const landText = formatLandDisplay(effectiveProfile)
+  const hasFruits = Boolean(effectiveProfile?.has_fruits_id)
+
+  const renderSchemeCard = (item, isIneligibleCard = false) => {
+    const isExpanded = expandedId === item.id
+    const isRead = !!readIds[item.id]
+    const docs = item.required_documents || item.documents_required || []
+    const checkedList = item.checked_documents || []
+    const completedDocs = item.ready_count ?? docs.filter(d => checkedList.includes(d)).length
+    const totalDocs = item.total_count ?? docs.length
+    const docPct = totalDocs > 0 ? Math.round((completedDocs / totalDocs) * 100) : 0
+    const localizedTitle = shortLang === 'kn' ? (item.title_kannada || item.localized_title) : item.localized_title
+
+    return (
+      <div
+        key={item.id}
+        onClick={() => {
+          setExpandedId(isExpanded ? null : item.id)
+          if (!isRead && !isIneligibleCard) handleMarkRead(item.id)
+        }}
+        className={`rounded-2xl border transition-all cursor-pointer p-4 ${
+          isIneligibleCard
+            ? 'bg-gray-50/80 border-gray-200 opacity-90 hover:border-gray-300'
+            : !isRead
+            ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-200 shadow-xs'
+            : 'bg-white border-gray-200 hover:border-gray-300 shadow-xs'
+        }`}
+      >
+        {/* Top tags row */}
+        <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border uppercase ${
+              item.category === 'drought' || item.category === 'relief'
+                ? 'bg-rose-100 text-rose-800 border-rose-200'
+                : item.category === 'subsidies'
+                ? 'bg-amber-100 text-amber-800 border-amber-200'
+                : item.category === 'cow_insurance'
+                ? 'bg-orange-100 text-orange-900 border-orange-300'
+                : item.category === 'insurance'
+                ? 'bg-blue-100 text-blue-800 border-blue-200'
+                : 'bg-purple-100 text-purple-800 border-purple-200'
+            }`}>
+              {item.category === 'cow_insurance' ? 'Cow & Livestock Insurance' : item.category}
+            </span>
+
+            {item.category === 'cow_insurance' && item.subsidy_percentage && (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                {item.subsidy_percentage} Subsidy
+              </span>
+            )}
+
+            {!isIneligibleCard && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
+                <Sparkles className="w-2.5 h-2.5 text-emerald-700" />
+                {labels.profileMatch}
+              </span>
+            )}
+
+            {!isRead && !isIneligibleCard && (
+              <span className="w-2 h-2 rounded-full bg-emerald-600" title="Unread" />
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {item.status_badge && (
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                item.status_badge === 'Closing Soon'
+                  ? 'bg-rose-100 text-rose-800 border-rose-200'
+                  : item.status_badge === 'Upcoming'
+                  ? 'bg-indigo-100 text-indigo-800 border-indigo-200'
+                  : 'bg-emerald-100 text-emerald-800 border-emerald-200'
+              }`}>
+                {item.status_badge}
+              </span>
+            )}
+
+            <div className="flex items-center gap-1 text-[11px] font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
+              <Clock className="w-3 h-3 text-rose-600" />
+              <span>
+                {item.status_badge === 'Upcoming' && item.days_to_start > 0
+                  ? `${labels.opensIn} ${item.days_to_start} ${labels.days}`
+                  : `${item.days_left} ${labels.daysLeft}`}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Title */}
+        <h3 className="font-bold text-gray-900 text-sm leading-snug">
+          {item.title}
+        </h3>
+        {localizedTitle && localizedTitle !== item.title && (
+          <p className="text-xs font-semibold text-emerald-900 mt-0.5">
+            {localizedTitle}
+          </p>
+        )}
+
+        {/* Ineligibility reason callout */}
+        {isIneligibleCard && item.ineligibility_reason && (
+          <div className="mt-2 p-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 font-medium flex items-start gap-1.5">
+            <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
+            <span>{item.ineligibility_reason}</span>
+          </div>
+        )}
+
+        {/* Description */}
+        <p className="text-xs text-gray-600 mt-2 line-clamp-2 leading-relaxed">
+          {item.description || item.summary}
+        </p>
+
+        {/* Benefit & Dates */}
+        <div className="mt-3 bg-gray-50 p-2.5 rounded-xl text-xs space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <span className="text-[10px] font-bold text-gray-400 uppercase block">{labels.benefit}</span>
+              <p className="font-bold text-emerald-700">
+                {item.estimated_benefit_text || item.benefit_amount || item.benefit}
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-gray-200/70">
+            <div>
+              <span className="text-[10px] font-bold text-gray-400 uppercase block">{labels.opens}</span>
+              <p className="font-semibold text-gray-700">
+                {item.application_start_date || '—'}
+              </p>
+            </div>
+            <div className="text-right">
+              <span className="text-[10px] font-bold text-gray-400 uppercase block">{labels.deadline}</span>
+              <p className="font-semibold text-gray-700">
+                {item.application_end_date || item.deadline}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Required Documents Progress Bar */}
+        <div className="mt-3 pt-2.5 border-t border-gray-100">
+          <div className="flex items-center justify-between text-[11px] mb-1">
+            <span className="font-semibold text-gray-700 flex items-center gap-1">
+              <CheckSquare className="w-3.5 h-3.5 text-emerald-600" />
+              {labels.docsReady}: {completedDocs}/{totalDocs}
+            </span>
+            <span className="font-bold text-emerald-700">{docPct}%</span>
+          </div>
+          <div className="w-full bg-gray-200 h-1.5 rounded-full overflow-hidden">
+            <div
+              className="bg-emerald-600 h-full rounded-full transition-all duration-300"
+              style={{ width: `${docPct}%` }}
+            />
+          </div>
+        </div>
+
+        {item.category === 'cow_insurance' && (
+          <div className="mt-2.5 flex items-center justify-between gap-2 pt-2 border-t border-amber-100">
+            <span className="text-[11px] font-semibold text-amber-900">
+              Renewal Alert · {item.application_end_date || item.deadline}
+            </span>
+            <button
+              type="button"
+              disabled={sendingReminderCode === (item.scheme_code || 'central-pashu-aadhaar-renewal')}
+              onClick={(e) => handleSendCowInsuranceReminder(item.scheme_code || 'central-pashu-aadhaar-renewal', e)}
+              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold disabled:opacity-50"
+            >
+              {sendingReminderCode === (item.scheme_code || 'central-pashu-aadhaar-renewal')
+                ? (labels.sendingReminder || 'Sending...')
+                : (labels.sendTestReminder || 'Send Test Renewal SMS')}
+            </button>
+          </div>
+        )}
+
+        {/* EXPANDABLE SECTION */}
+        {isExpanded && (
+          <div className="mt-4 pt-3 border-t border-gray-200 space-y-3.5" onClick={e => e.stopPropagation()}>
+            {/* Checklist */}
+            <div className="bg-white rounded-xl border border-gray-200 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold text-gray-800">{labels.checklistTitle}:</p>
+                <span className="text-[10px] text-gray-400">{labels.clickCheck}</span>
+              </div>
+              <div className="space-y-1.5">
+                {docs.map(docName => {
+                  const isChecked = checkedList.includes(docName)
+                  return (
+                    <div
+                      key={docName}
+                      onClick={(e) => handleToggleDoc(item.id, docName, e)}
+                      className={`flex items-center justify-between p-2 rounded-lg border text-xs transition-colors cursor-pointer ${
+                        isChecked
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                          : 'bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        {isChecked ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                        ) : (
+                          <Circle className="w-4 h-4 text-gray-300 flex-shrink-0" />
+                        )}
+                        <span className={`font-semibold ${isChecked ? 'line-through text-emerald-900' : 'text-gray-800'}`}>
+                          {docName}
+                        </span>
+                      </div>
+                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-sm ${
+                        isChecked ? 'bg-emerald-200 text-emerald-900' : 'bg-gray-200 text-gray-600'
+                      }`}>
+                        {isChecked ? labels.ready : labels.pending}
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Official Authority & External Action Link */}
+            <div className="flex items-center justify-between text-xs pt-1">
+              <div className="text-gray-500 text-[11px] truncate max-w-[190px]">
+                {item.authority}
+              </div>
+              {(item.apply_url || item.portal_url) && (
+                <a
+                  href={item.apply_url || item.portal_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-800 hover:underline"
+                >
+                  {labels.applyPortal} <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
+            </div>
+
+            {item.helpline && (
+              <div className="flex items-center gap-1.5 text-xs text-gray-600 bg-gray-50 p-2 rounded-lg">
+                <Phone className="w-3.5 h-3.5 text-emerald-700" />
+                <span>{labels.helpline}: <strong>{item.helpline}</strong></span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Expand toggle hint */}
+        <div className="mt-2 text-center">
+          <span className="text-[10px] font-semibold text-gray-400 flex items-center justify-center gap-0.5 hover:text-gray-600">
+            {isExpanded ? (
+              <>{labels.hideDetails} <ChevronUp className="w-3 h-3" /></>
+            ) : (
+              <>{labels.viewDetails} <ChevronDown className="w-3 h-3" /></>
+            )}
+          </span>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs transition-opacity">
       <div className="w-full sm:max-w-md bg-white h-full shadow-2xl flex flex-col justify-between overflow-hidden animate-in slide-in-from-right duration-200">
-        {/* Header */}
-        <div className="px-5 py-4 bg-gradient-to-r from-emerald-800 to-green-900 text-white flex items-center justify-between shadow-sm">
-          <div className="flex items-center gap-2.5">
-            <div className="relative">
-              <Bell className="w-5 h-5 text-emerald-200" />
-              {unreadCount > 0 && (
-                <span className="absolute -top-1.5 -right-2 bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full ring-2 ring-emerald-900 animate-pulse">
-                  {unreadCount}
-                </span>
-              )}
+        {/* Header + Profile Summary Bar */}
+        <div className="bg-gradient-to-r from-emerald-800 to-green-900 text-white shadow-sm">
+          <div className="px-5 py-4 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="relative">
+                <Bell className="w-5 h-5 text-emerald-200" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1.5 -right-2 bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full ring-2 ring-emerald-900 animate-pulse">
+                    {unreadCount}
+                  </span>
+                )}
+              </div>
+              <div>
+                <h2 className="text-sm sm:text-base font-bold leading-tight">{labels.title}</h2>
+                <p className="text-[11px] text-emerald-200">{labels.subtitle}</p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-sm sm:text-base font-bold leading-tight">{labels.title}</h2>
-              <p className="text-[11px] text-emerald-200">{labels.subtitle}</p>
+
+            <div className="flex items-center gap-2">
+              {unreadCount > 0 && (
+                <button
+                  onClick={handleMarkAllRead}
+                  className="text-[11px] bg-white/10 hover:bg-white/20 text-emerald-100 px-2 py-1 rounded-lg transition-colors font-medium"
+                >
+                  {labels.markAllRead}
+                </button>
+              )}
+              <button
+                onClick={onClose}
+                className="p-1 rounded-lg hover:bg-white/10 text-white/80 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            {unreadCount > 0 && (
+          {/* Compact Profile Summary Bar */}
+          <div className="px-5 py-2 bg-black/20 border-t border-white/10 flex items-center justify-between gap-2 text-[11px]">
+            <div className="truncate text-emerald-100 font-medium">
+              {effectiveProfile?.exists ? (
+                <>
+                  <span className="font-bold text-white">{ownershipText}</span>
+                  {' • '}
+                  <span>{landText} ({categoryText})</span>
+                </>
+              ) : (
+                <span className="text-amber-200 font-semibold">{labels.profileUnset}</span>
+              )}
+            </div>
+            {onEditProfile && (
               <button
-                onClick={handleMarkAllRead}
-                className="text-[11px] bg-white/10 hover:bg-white/20 text-emerald-100 px-2 py-1 rounded-lg transition-colors font-medium"
+                type="button"
+                onClick={onEditProfile}
+                className="inline-flex items-center gap-1 shrink-0 px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/25 text-white font-bold transition-colors"
               >
-                {labels.markAllRead}
+                <Edit3 className="w-3 h-3" />
+                <span>{effectiveProfile?.exists ? labels.edit : labels.setupProfile}</span>
               </button>
             )}
-            <button
-              onClick={onClose}
-              className="p-1 rounded-lg hover:bg-white/10 text-white/80 hover:text-white"
-            >
-              <X className="w-5 h-5" />
-            </button>
           </div>
         </div>
 
@@ -387,6 +871,7 @@ export default function NotificationDrawer({ isOpen, onClose, onUnreadCountChang
         <div className="px-4 py-2.5 bg-gray-50 border-b border-gray-200 flex gap-1.5 overflow-x-auto no-scrollbar">
           {[
             { id: 'all', label: labels.all },
+            { id: 'cow_insurance', label: labels.cowInsurance || 'Cow & Livestock Insurance' },
             { id: 'fellowships', label: labels.fellowships },
             { id: 'subsidies', label: labels.subsidies },
             { id: 'insurance', label: labels.insurance },
@@ -408,6 +893,112 @@ export default function NotificationDrawer({ isOpen, onClose, onUnreadCountChang
 
         {/* Notifications Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
+          {/* Active Cow & Livestock Insurance Subsidy & Renewal Alert Banner */}
+          {(activeCategory === 'cow_insurance' || schemes.some(s => s.category === 'cow_insurance')) && (
+            <div className="rounded-2xl border-2 border-orange-300 bg-gradient-to-br from-orange-50 to-amber-50 p-3.5 shadow-xs space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-orange-200 text-orange-950 uppercase tracking-wide">
+                  <Bell className="w-3 h-3 text-orange-800" />
+                  LIVE LIVESTOCK ALERT
+                </span>
+                <span className="text-[10px] font-bold text-orange-900">
+                  50%–85% Subsidy · 12-Digit Pashu Aadhaar
+                </span>
+              </div>
+              <h3 className="text-xs sm:text-sm font-bold text-gray-900 leading-snug">
+                {labels.cowAlertBannerTitle || 'Active Cow Insurance Subsidy & 12-Digit Pashu Aadhaar Renewal Alerts'}
+              </h3>
+              <p className="text-[11px] text-gray-700 leading-relaxed">
+                {labels.cowAlertBannerDesc || '50%-85% NLM & KMF cattle insurance subsidy active. Trigger a test renewal SMS reminder below.'}
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="tel"
+                  placeholder="Phone (+91... optional)"
+                  value={reminderPhone}
+                  onChange={(e) => setReminderPhone(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg border border-orange-200 bg-white text-[11px]"
+                />
+                <input
+                  type="text"
+                  placeholder="12-digit Pashu Tag (optional)"
+                  value={reminderEarTag}
+                  onChange={(e) => setReminderEarTag(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg border border-orange-200 bg-white text-[11px]"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={sendingReminderCode !== null}
+                onClick={() => handleSendCowInsuranceReminder('central-pashu-aadhaar-renewal')}
+                className="w-full py-1.5 px-3 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold disabled:opacity-50"
+              >
+                {sendingReminderCode ? (labels.sendingReminder || 'Sending Alert...') : (labels.sendTestReminder || 'Send Test Renewal SMS')}
+              </button>
+              {reminderResult && (
+                <div
+                  className={`text-[11px] p-2 rounded-lg border ${
+                    reminderResult.ok
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      : 'bg-red-50 border-red-200 text-red-800'
+                  }`}
+                >
+                  {reminderResult.ok ? (
+                    <>
+                      <div className="font-bold">
+                        SMS {reminderResult.sms?.status} to {reminderResult.sms?.recipient_phone} ({reminderResult.sms?.char_count}/160 chars)
+                      </div>
+                      <div className="font-mono text-[10px] mt-0.5 break-all">{reminderResult.sms?.message_text}</div>
+                    </>
+                  ) : (
+                    reminderResult.error
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Pinned Step 0 FRUITS FID Card if has_fruits_id is false */}
+          {!hasFruits && (
+            <div className="rounded-2xl border-2 border-amber-300 bg-gradient-to-br from-amber-50 to-emerald-50/60 p-4 shadow-xs space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-200 text-amber-950 uppercase tracking-wide">
+                  <ShieldAlert className="w-3 h-3 text-amber-800" />
+                  {labels.fruitsBadge}
+                </span>
+                <a
+                  href="https://fruits.karnataka.gov.in/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 hover:underline"
+                >
+                  {labels.fruitsPortal} <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+              <h3 className="text-sm font-bold text-gray-900 leading-snug">
+                {labels.fruitsTitle}
+              </h3>
+              <p className="text-xs text-gray-700 leading-relaxed">
+                {labels.fruitsDesc}
+              </p>
+              <div className="bg-white/90 rounded-xl border border-amber-200/80 p-2.5 space-y-1">
+                <p className="text-[10px] font-bold text-gray-500 uppercase">
+                  {labels.fruitsDocsLabel}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {labels.fruitsDocs.map(doc => (
+                    <span
+                      key={doc}
+                      className="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-900 border border-emerald-200"
+                    >
+                      • {doc}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {loading ? (
             <div className="flex flex-col items-center justify-center h-48 text-gray-400 gap-2">
               <div className="w-6 h-6 border-3 border-emerald-600 border-t-transparent rounded-full animate-spin" />
@@ -419,183 +1010,43 @@ export default function NotificationDrawer({ isOpen, onClose, onUnreadCountChang
               <p className="text-sm font-semibold text-gray-600">{labels.empty}</p>
             </div>
           ) : (
-            schemes.map(item => {
-              const isExpanded = expandedId === item.id
-              const isRead = !!readIds[item.id]
-              const docs = item.documents_required || []
-              const completedDocs = docs.filter(d => checkedDocs[`${item.id}::${d}`]).length
-              const docPct = docs.length > 0 ? Math.round((completedDocs / docs.length) * 100) : 0
+            <>
+              {/* Eligible Schemes */}
+              {eligibleSchemes.map(item => renderSchemeCard(item, false))}
 
-              return (
-                <div
-                  key={item.id}
-                  onClick={() => {
-                    setExpandedId(isExpanded ? null : item.id)
-                    if (!isRead) handleMarkRead(item.id)
-                  }}
-                  className={`rounded-2xl border transition-all cursor-pointer p-4 ${
-                    !isRead
-                      ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-200 shadow-xs'
-                      : 'bg-white border-gray-200 hover:border-gray-300 shadow-xs'
-                  }`}
-                >
-                  {/* Top tags row */}
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <div className="flex items-center gap-1.5">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border uppercase ${
-                        item.category === 'drought'
-                          ? 'bg-rose-100 text-rose-800 border-rose-200'
-                          : item.category === 'subsidies'
-                          ? 'bg-amber-100 text-amber-800 border-amber-200'
-                          : item.category === 'insurance'
-                          ? 'bg-blue-100 text-blue-800 border-blue-200'
-                          : 'bg-purple-100 text-purple-800 border-purple-200'
-                      }`}>
-                        {item.category}
-                      </span>
-                      {!isRead && (
-                        <span className="w-2 h-2 rounded-full bg-emerald-600" title="Unread" />
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1 text-[11px] font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
-                      <Clock className="w-3 h-3 text-rose-600" />
-                      <span>{item.days_left} {labels.daysLeft}</span>
-                    </div>
-                  </div>
-
-                  {/* Title */}
-                  <h3 className="font-bold text-gray-900 text-sm leading-snug">
-                    {item.title}
-                  </h3>
-                  {item.localized_title && item.localized_title !== item.title && (
-                    <p className="text-xs font-semibold text-emerald-900 mt-0.5">
-                      {item.localized_title}
-                    </p>
-                  )}
-
-                  {/* Description */}
-                  <p className="text-xs text-gray-600 mt-2 line-clamp-2 leading-relaxed">
-                    {item.description}
-                  </p>
-
-                  {/* Benefit & Deadline */}
-                  <div className="mt-3 flex items-center justify-between bg-gray-50 p-2 rounded-xl text-xs">
-                    <div>
-                      <span className="text-[10px] font-bold text-gray-400 uppercase">{labels.benefit}</span>
-                      <p className="font-bold text-emerald-700">{item.benefit}</p>
-                    </div>
-                    <div className="text-right">
-                      <span className="text-[10px] font-bold text-gray-400 uppercase">{labels.deadline}</span>
-                      <p className="font-semibold text-gray-700">{item.deadline}</p>
-                    </div>
-                  </div>
-
-                  {/* Required Documents Progress Bar */}
-                  <div className="mt-3 pt-2.5 border-t border-gray-100">
-                    <div className="flex items-center justify-between text-[11px] mb-1">
-                      <span className="font-semibold text-gray-700 flex items-center gap-1">
-                        <CheckSquare className="w-3.5 h-3.5 text-emerald-600" />
-                        {labels.docsReady}: {completedDocs}/{docs.length}
-                      </span>
-                      <span className="font-bold text-emerald-700">{docPct}%</span>
-                    </div>
-                    <div className="w-full bg-gray-200 h-1.5 rounded-full overflow-hidden">
-                      <div
-                        className="bg-emerald-600 h-full rounded-full transition-all duration-300"
-                        style={{ width: `${docPct}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* EXPANDABLE SECTION */}
-                  {isExpanded && (
-                    <div className="mt-4 pt-3 border-t border-gray-200 space-y-3.5" onClick={e => e.stopPropagation()}>
-                      {/* Checklist */}
-                      <div className="bg-white rounded-xl border border-gray-200 p-3 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <p className="text-xs font-bold text-gray-800">{labels.checklistTitle}:</p>
-                          <span className="text-[10px] text-gray-400">{labels.clickCheck}</span>
-                        </div>
-                        <div className="space-y-1.5">
-                          {docs.map(docName => {
-                            const isChecked = !!checkedDocs[`${item.id}::${docName}`]
-                            return (
-                              <div
-                                key={docName}
-                                onClick={(e) => handleToggleDoc(item.id, docName, e)}
-                                className={`flex items-center justify-between p-2 rounded-lg border text-xs transition-colors cursor-pointer ${
-                                  isChecked
-                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                                    : 'bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2">
-                                  {isChecked ? (
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-                                  ) : (
-                                    <Circle className="w-4 h-4 text-gray-300 flex-shrink-0" />
-                                  )}
-                                  <span className={`font-semibold ${isChecked ? 'line-through text-emerald-900' : 'text-gray-800'}`}>
-                                    {docName}
-                                  </span>
-                                </div>
-                                <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-sm ${
-                                  isChecked ? 'bg-emerald-200 text-emerald-900' : 'bg-gray-200 text-gray-600'
-                                }`}>
-                                  {isChecked ? labels.ready : labels.pending}
-                                </span>
-                              </div>
-                            )
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Official Authority & External Action Link */}
-                      <div className="flex items-center justify-between text-xs pt-1">
-                        <div className="text-gray-500 text-[11px] truncate max-w-[190px]">
-                          {item.authority}
-                        </div>
-                        {item.portal_url && (
-                          <a
-                            href={item.portal_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-800 hover:underline"
-                          >
-                            {labels.applyPortal} <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
-                        )}
-                      </div>
-
-                      {item.helpline && (
-                        <div className="flex items-center gap-1.5 text-xs text-gray-600 bg-gray-50 p-2 rounded-lg">
-                          <Phone className="w-3.5 h-3.5 text-emerald-700" />
-                          <span>{labels.helpline}: <strong>{item.helpline}</strong></span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Expand toggle hint */}
-                  <div className="mt-2 text-center">
-                    <span className="text-[10px] font-semibold text-gray-400 flex items-center justify-center gap-0.5 hover:text-gray-600">
-                      {isExpanded ? (
-                        <>{labels.hideDetails} <ChevronUp className="w-3 h-3" /></>
-                      ) : (
-                        <>{labels.viewDetails} <ChevronDown className="w-3 h-3" /></>
-                      )}
+              {/* Collapsed Ineligible Schemes Section */}
+              {ineligibleSchemes.length > 0 && (
+                <div className="pt-2 border-t border-gray-200">
+                  <button
+                    type="button"
+                    onClick={() => setShowIneligible(prev => !prev)}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200/80 text-xs font-bold text-gray-700 transition-colors"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-gray-500" />
+                      {labels.otherSchemesTitle} ({ineligibleSchemes.length})
                     </span>
-                  </div>
+                    {showIneligible ? (
+                      <ChevronUp className="w-4 h-4 text-gray-500" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-gray-500" />
+                    )}
+                  </button>
+
+                  {showIneligible && (
+                    <div className="mt-3 space-y-3">
+                      {ineligibleSchemes.map(item => renderSchemeCard(item, true))}
+                    </div>
+                  )}
                 </div>
-              )
-            })
+              )}
+            </>
           )}
         </div>
 
         {/* Footer */}
         <div className="p-3 bg-gray-50 border-t border-gray-200 flex items-center justify-between text-xs text-gray-500">
-          <span>{resolvedState} {labels.footerSuffix}</span>
+          <span>{state} {labels.footerSuffix}</span>
           <button
             onClick={onClose}
             className="px-4 py-1.5 bg-gray-800 text-white rounded-xl text-xs font-semibold hover:bg-gray-700"

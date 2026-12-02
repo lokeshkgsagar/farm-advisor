@@ -396,10 +396,19 @@ def resolve_coordinates(
     if user_id:
         saved = get_saved_user_location(user_id)
         if saved:
+            s_lat = saved["latitude"]
+            s_lon = saved["longitude"]
+            s_loc = location_name or saved["location_name"] or saved.get("district")
+            if (s_lat is None or s_lon is None or (s_lat == 0.0 and s_lon == 0.0)) and s_loc:
+                low = s_loc.strip().lower()
+                for key, (k_lat, k_lon, dist, st) in KARNATAKA_DISTRICT_COORDS.items():
+                    if key in low:
+                        s_lat, s_lon = k_lat, k_lon
+                        break
             return {
-                "latitude": saved["latitude"],
-                "longitude": saved["longitude"],
-                "location_name": location_name or saved["location_name"],
+                "latitude": s_lat,
+                "longitude": s_lon,
+                "location_name": s_loc,
                 "district": saved.get("district"),
                 "state": saved.get("state"),
                 "source": "saved_user_location",

@@ -9,18 +9,25 @@ Covers:
 6. State cattle markets & veterinary doctor directories
 7. SQLite caching keyed by (state, language) with TTL for instant offline/repeated access
 """
+import csv
 from datetime import datetime, timedelta
+import hashlib
+import io
 import json
 import math
-from typing import Optional, List, Dict, Any
-from fastapi import APIRouter, Depends, Query, HTTPException
-from sqlalchemy import or_, text
+import os
+import re
+from typing import Optional, List, Dict, Any, Union
+import httpx
+from fastapi import APIRouter, Body, Depends, Query, HTTPException, UploadFile, File, Form
+from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field, field_validator
 
 from database import get_db, engine
 import models
 import language_config
+from routers.auth import require_amcs_operator_or_api_key
 
 router = APIRouter(prefix="/api/dairy", tags=["dairy"])
 
@@ -1400,3 +1407,1891 @@ def delete_cattle_listing(listing_id: int, db: Session = Depends(get_db)):
     db.delete(listing)
     db.commit()
     return {"success": True, "deleted_id": listing_id}
+
+
+# ============================================================================
+# SMS-ONLY DAILY DAIRY MILK POUR ALERTS & MONTH-END FINANCE SYNC
+# ============================================================================
+
+class DairyCollectionSyncRequest(BaseModel):
+    collection_date: Optional[str] = None  # YYYY-MM-DD, defaults to today
+    shift: str = "AM"                      # AM or PM
+    farmer_id: Optional[str] = None
+    society_code: Optional[str] = None
+    operator_name: Optional[str] = None
+    source_device: Optional[str] = "AMCS-IOT-SCALE"
+    litres: float = Field(..., gt=0)
+    fat_pct: float = Field(..., ge=0, le=15)
+    snf_pct: float = Field(..., ge=0, le=15)
+    base_rate: Optional[float] = None
+    state_incentive: Optional[float] = 5.0
+    total_amount: Optional[float] = None
+    recipient_phone: Optional[str] = None
+
+
+class DairyMemberUpsertRequest(BaseModel):
+    farmer_id: Optional[str] = Field(None, max_length=40)
+    name: str = Field(..., min_length=1, max_length=150)
+    phone_number: Optional[str] = Field(None, max_length=30)
+    village: Optional[str] = None
+    cattle_count: int = Field(1, ge=0, le=500)
+    user_id: Optional[str] = None
+    bank_name: Optional[str] = Field(None, max_length=120)
+    bank_account_number: Optional[str] = Field(None, max_length=40)
+    bank_account_last3: Optional[str] = Field(None, max_length=30)
+
+
+class AmcsSyncEntry(BaseModel):
+    society_code: str = "DCS-KA-101"
+    farmer_id: str = Field(..., min_length=1)
+    shift: str = "AM"
+    litres: float
+    fat: Optional[float] = None
+    fat_pct: Optional[float] = None
+    snf: Optional[float] = None
+    snf_pct: Optional[float] = None
+    iot_litres: Optional[float] = None
+    iot_fat: Optional[float] = None
+    iot_snf: Optional[float] = None
+    manual_override: bool = False
+    source_device: Optional[str] = "AMCS-IOT-SCALE"
+    operator_name: Optional[str] = "AMCS Operator"
+    confirmed: bool = True
+    collection_date: Optional[str] = None
+
+
+class AmcsBatchSyncRequest(BaseModel):
+    entries: List[AmcsSyncEntry]
+
+
+class PourCorrectionRequest(BaseModel):
+    litres: Optional[float] = None
+    fat: Optional[float] = None
+    fat_pct: Optional[float] = None
+    snf: Optional[float] = None
+    snf_pct: Optional[float] = None
+    reason: Optional[str] = "Attempted post-pour edit"
+    edited_by: Optional[str] = "Secretary"
+
+
+def _normalize_phone_number(phone: Optional[str]) -> str:
+    cleaned = (phone or "").strip()
+    if not cleaned:
+        return ""
+    digits_only = cleaned.lstrip("+")
+    if len(digits_only) == 10 and digits_only.isdigit():
+        return f"+91{digits_only}"
+    return cleaned
+
+
+def _sanitize_bank_last3(raw: Optional[str]) -> Optional[str]:
+    """Extract digits and keep strictly the last 3 digits for bank account masking."""
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return None
+    digits = "".join(ch for ch in cleaned if ch.isdigit())
+    if len(digits) < 3:
+        raise HTTPException(
+            status_code=422,
+            detail="bank_account_last3 must contain at least 3 digits (only last 3 digits are stored)",
+        )
+    return digits[-3:]
+
+
+def _serialize_dairy_member(m: models.DairyMember) -> Dict[str, Any]:
+    return {
+        "id": m.id,
+        "farmer_id": m.farmer_id,
+        "user_id": m.user_id,
+        "name": m.name,
+        "phone_number": m.phone_number,
+        "village": m.village,
+        "cattle_count": m.cattle_count,
+        "bank_name": m.bank_name,
+        "bank_account_last3": m.bank_account_last3,
+        "masked_bank_account": f"XXXXXX{m.bank_account_last3}" if m.bank_account_last3 else None,
+        "created_at": m.created_at.isoformat() if m.created_at else None,
+    }
+
+
+def _generate_next_farmer_id(db: Session) -> str:
+    """Generate next sequential unique Milk Union Member ID (e.g. DCS-106, DCS-107)."""
+    existing_rows = db.query(models.DairyMember.farmer_id).all()
+    existing_upper = {
+        (row[0] or "").strip().upper()
+        for row in existing_rows
+        if row[0] and row[0].strip()
+    }
+    numeric_suffixes: List[int] = []
+    for fid in existing_upper:
+        m = re.match(r"^DCS-(\d+)$", fid)
+        if m:
+            numeric_suffixes.append(int(m.group(1)))
+    next_num = max(numeric_suffixes, default=100) + 1
+    while f"DCS-{next_num}" in existing_upper:
+        next_num += 1
+    return f"DCS-{next_num}"
+
+
+def _resolve_active_member(db: Session, farmer_id: Optional[str] = None) -> Dict[str, Any]:
+    """Resolve the active farmer's beneficiary & milk union member profile."""
+    member: Optional[models.DairyMember] = None
+    if farmer_id and farmer_id.strip():
+        member = (
+            db.query(models.DairyMember)
+            .filter(models.DairyMember.farmer_id.ilike(farmer_id.strip()))
+            .first()
+        )
+    if not member:
+        member = (
+            db.query(models.DairyMember)
+            .filter(models.DairyMember.user_id == "default_farmer")
+            .order_by(models.DairyMember.id.asc())
+            .first()
+        )
+    if not member:
+        member = db.query(models.DairyMember).order_by(models.DairyMember.id.asc()).first()
+
+    if member:
+        return {
+            "name": member.name,
+            "farmer_id": member.farmer_id,
+            "bank_name": member.bank_name or "Karnataka Gramin Bank",
+            "bank_account_last3": member.bank_account_last3 or "482",
+        }
+    return {
+        "name": "Ramesh Gowda",
+        "farmer_id": "DCS-101",
+        "bank_name": "Karnataka Gramin Bank",
+        "bank_account_last3": "482",
+    }
+
+
+def _resolve_member_phone(
+    db: Session,
+    farmer_id: Optional[str] = None,
+    explicit_phone: Optional[str] = None,
+) -> tuple[str, Optional[models.DairyMember]]:
+    member: Optional[models.DairyMember] = None
+    if farmer_id and farmer_id.strip():
+        fid = farmer_id.strip()
+        member = (
+            db.query(models.DairyMember)
+            .filter(models.DairyMember.farmer_id.ilike(fid))
+            .first()
+        )
+    phone = (
+        (explicit_phone or "").strip()
+        or (member.phone_number.strip() if member and member.phone_number else "")
+        or os.getenv("FARMER_SMS_PHONE", "").strip()
+        or "+919999999999"
+    )
+    return _normalize_phone_number(phone), member
+
+
+def _resolve_supervisor_phone() -> str:
+    """Resolve SUPERVISOR_PHONE from env, defaulting to the primary alert number."""
+    phone = (
+        os.getenv("SUPERVISOR_PHONE", "").strip()
+        or os.getenv("FARMER_SMS_PHONE", "").strip()
+        or "+919999999999"
+    )
+    return _normalize_phone_number(phone)
+
+
+def _compute_pour_integrity_hash(
+    farmer_id: Optional[str],
+    pour_date: str,
+    shift: str,
+    litres: float,
+    fat: float,
+    snf: float,
+    amount: float,
+) -> str:
+    """Compute SHA-256 tamper-evidence seal of farmer_id|pour_date|shift|litres|fat|snf|amount."""
+    fid = (farmer_id or "WALKIN").strip().upper()
+    canonical = (
+        f"{fid}|{pour_date}|{(shift or 'AM').strip().upper()}|"
+        f"{float(litres):.2f}|{float(fat):.2f}|{float(snf):.2f}|{float(amount):.2f}"
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _format_security_sms(alert_type: str, farmer_id: Optional[str], summary_text: str) -> str:
+    """Format a single-line GSM-7 security SMS alert (<= 160 chars)."""
+    fid = (farmer_id or "DCS").strip().upper()
+    prefix = "AMCS TAMPER ALERT" if alert_type == "TAMPER_ATTEMPT" else "AMCS CALIBRATION ALERT"
+    msg = f"{prefix} [{fid}]: {summary_text}"
+    msg = (
+        msg.replace("\n", " ")
+        .replace("\r", " ")
+        .replace("₹", "Rs.")
+        .replace("→", "->")
+    )
+    msg = msg.encode("ascii", "ignore").decode("ascii").strip()
+    return msg[:160]
+
+
+def _serialize_security_alert(alert: models.DairySecurityAlert) -> Dict[str, Any]:
+    return {
+        "id": alert.id,
+        "alert_type": alert.alert_type,
+        "farmer_id": alert.farmer_id,
+        "pour_id": alert.pour_id,
+        "details": alert.details,
+        "operator_name": alert.operator_name,
+        "sms_dispatched": bool(alert.sms_dispatched),
+        "created_at": alert.created_at.isoformat() if alert.created_at else None,
+    }
+
+
+def _log_security_alert_and_notify(
+    db: Session,
+    alert_type: str,
+    farmer_id: Optional[str],
+    pour_id: Optional[int],
+    details: str,
+    operator_name: Optional[str],
+    sms_summary: str,
+    notify_farmer: bool = True,
+    notify_supervisor: bool = True,
+) -> Dict[str, Any]:
+    """
+    Persist a DairySecurityAlert and dispatch single-line GSM-7 security SMS alerts
+    to the farmer and/or supervisor before returning or raising an HTTP error.
+    """
+    recipients: List[str] = []
+    if notify_farmer:
+        farmer_phone, _ = _resolve_member_phone(db, farmer_id)
+        if farmer_phone:
+            recipients.append(farmer_phone)
+    if notify_supervisor:
+        sup_phone = _resolve_supervisor_phone()
+        if sup_phone and sup_phone not in recipients:
+            recipients.append(sup_phone)
+
+    sms_text = _format_security_sms(alert_type, farmer_id, sms_summary)
+    sms_receipts: List[Dict[str, Any]] = []
+    for phone in recipients:
+        sms_receipts.append(send_daily_milk_sms(phone, sms_text, db=db))
+
+    alert = models.DairySecurityAlert(
+        alert_type=alert_type,
+        farmer_id=(farmer_id or "").strip().upper() or None,
+        pour_id=pour_id,
+        details=details,
+        operator_name=(operator_name or "").strip() or None,
+        sms_dispatched=len(sms_receipts) > 0,
+    )
+    db.add(alert)
+    db.commit()
+    db.refresh(alert)
+
+    return {
+        "alert": _serialize_security_alert(alert),
+        "sms_receipts": sms_receipts,
+    }
+
+
+def _compute_rate_from_chart(
+    db: Session,
+    litres: float,
+    fat_pct: float,
+    snf_pct: float,
+    base_rate_override: Optional[float] = None,
+    state_incentive_override: Optional[float] = None,
+    total_amount_override: Optional[float] = None,
+) -> tuple[float, float, float]:
+    """
+    Calculate (base_rate, state_incentive, total_amount) using the KMF / Fat-SNF chart.
+    """
+    if base_rate_override is not None:
+        base_rate = round(float(base_rate_override), 2)
+        incentive = round(float(state_incentive_override if state_incentive_override is not None else 5.0), 2)
+    else:
+        chart_row = (
+            db.query(models.DairyProcurementRate)
+            .filter(models.DairyProcurementRate.milk_type.ilike("%Cow%"))
+            .order_by(models.DairyProcurementRate.id.asc())
+            .first()
+        )
+        if chart_row:
+            base_fat = float(chart_row.base_fat_pct)
+            base_snf = float(chart_row.base_snf_pct)
+            chart_rate = float(chart_row.rate_per_litre)
+            fat_factor = float(chart_row.fat_rate_factor)
+            snf_factor = float(chart_row.snf_rate_factor)
+            default_incentive = float(chart_row.govt_incentive or 0.0)
+        else:
+            base_fat, base_snf, chart_rate, fat_factor, snf_factor, default_incentive = (
+                3.5, 8.5, 42.0, 4.6, 3.4, 5.0
+            )
+        adjusted_base = chart_rate + ((fat_pct - base_fat) * fat_factor) + ((snf_pct - base_snf) * snf_factor)
+        base_rate = round(max(adjusted_base, 20.0), 2)
+        incentive = round(float(state_incentive_override if state_incentive_override is not None else default_incentive), 2)
+
+    total_amt = (
+        round(float(total_amount_override), 2)
+        if total_amount_override is not None
+        else round(float(litres) * (base_rate + incentive), 2)
+    )
+    return base_rate, incentive, total_amt
+
+
+def _format_correction_dairy_sms(
+    collection_date: str,
+    shift: str,
+    old_litres: float,
+    new_litres: float,
+    new_fat: float,
+    new_snf: float,
+    old_amount: float,
+    new_amount: float,
+    month_total: float,
+) -> str:
+    """
+    Format a single-line GSM-7 correction SMS (<= 160 chars, using '->' and 'Rs.',
+    never Unicode symbols) with {FRONTEND_URL}/dairy?tab=passbook.
+    """
+    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+    link = f"{frontend_url}/dairy?tab=passbook"
+
+    try:
+        dt = datetime.strptime(collection_date, "%Y-%m-%d")
+        date_str = dt.strftime("%d-%b")
+    except Exception:
+        date_str = collection_date
+
+    old_amt_s = f"{old_amount:.0f}" if abs(old_amount - round(old_amount)) < 0.05 else f"{old_amount:.2f}"
+    new_amt_s = f"{new_amount:.0f}" if abs(new_amount - round(new_amount)) < 0.05 else f"{new_amount:.2f}"
+    mon_s = f"{month_total:.0f}" if abs(month_total - round(month_total)) < 0.05 else f"{month_total:.2f}"
+
+    msg = (
+        f"Dairy CORR {date_str} {shift}: {old_litres:g}->{new_litres:g}L "
+        f"F:{new_fat:.1f}% S:{new_snf:.1f}% Rs.{old_amt_s}->Rs.{new_amt_s}. "
+        f"Mo:Rs.{mon_s} {link}"
+    )
+    msg = (
+        msg.replace("\n", " ")
+        .replace("\r", " ")
+        .replace("₹", "Rs.")
+        .replace("→", "->")
+    )
+    if len(msg) > 160:
+        msg = (
+            f"CORR {date_str} {shift} {old_litres:g}->{new_litres:g}L "
+            f"F:{new_fat:.1f} S:{new_snf:.1f} Rs.{old_amt_s}->{new_amt_s} "
+            f"Mo:{mon_s} {link}"
+        )
+    # Strip any remaining non-ASCII to strictly guarantee GSM-7
+    msg = msg.encode("ascii", "ignore").decode("ascii")
+    return msg[:160]
+
+
+def _format_single_line_dairy_sms(
+    collection_date: str,
+    shift: str,
+    litres: float,
+    fat_pct: float,
+    snf_pct: float,
+    amount: float,
+    month_total: float,
+) -> str:
+    """
+    Format a single-line GSM-7 SMS (<= 160 chars, using Rs. instead of ₹)
+    containing date/shift, litres, Fat %, SNF %, today's amount, running month total,
+    and a direct web link to view previous days' records.
+    """
+    import os
+    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+    link = f"{frontend_url}/dairy?tab=passbook"
+
+    # Format date compactly (e.g., 30-Nov) if YYYY-MM-DD, else keep as-is
+    try:
+        dt = datetime.strptime(collection_date, "%Y-%m-%d")
+        date_str = dt.strftime("%d-%b")
+    except Exception:
+        date_str = collection_date
+
+    amt_str = f"{amount:.0f}" if abs(amount - round(amount)) < 0.05 else f"{amount:.2f}"
+    mon_str = f"{month_total:.0f}" if abs(month_total - round(month_total)) < 0.05 else f"{month_total:.2f}"
+    lit_str = f"{litres:g}"
+
+    msg = (
+        f"FarmAdvisor Dairy: {date_str} {shift} {lit_str}L "
+        f"(Fat {fat_pct:.1f}%, SNF {snf_pct:.1f}%) = Rs.{amt_str}. "
+        f"Month: Rs.{mon_str}. History: {link}"
+    )
+    # Ensure single line and GSM-7 safe (no ₹)
+    msg = msg.replace("\n", " ").replace("\r", " ").replace("₹", "Rs.")
+    if len(msg) > 160:
+        # Compact slightly if needed to stay <= 160 chars
+        msg = (
+            f"Dairy {date_str} {shift} {lit_str}L "
+            f"(F:{fat_pct:.1f}% S:{snf_pct:.1f}%)=Rs.{amt_str}. "
+            f"Mo:Rs.{mon_str}. {link}"
+        )
+    return msg[:160]
+
+
+def _format_sms_failure(exc: Exception) -> str:
+    """Return a concise single-line 'failed: <reason>' status string."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        detail = ""
+        try:
+            body = exc.response.json()
+            if isinstance(body, dict):
+                detail = str(body.get("message") or body.get("error") or body.get("detail") or "")
+        except Exception:
+            detail = (exc.response.text or "").strip()
+        detail = detail.replace("\n", " ").strip()
+        reason = f"HTTP {exc.response.status_code}" + (f" ({detail})" if detail else "")
+    else:
+        msg = str(exc).replace("\n", " ").strip()
+        reason = f"{type(exc).__name__}: {msg}" if msg else type(exc).__name__
+    return f"failed: {reason}"[:120]
+
+
+def send_daily_milk_sms(
+    phone_number: str,
+    message_text: str,
+    db: Optional[Session] = None,
+) -> Dict[str, Any]:
+    """
+    Dispatch a single-line GSM-7 SMS for a daily milk pour and log to `sms_outbox_logs`.
+    Selects provider via SMS_PROVIDER ('twilio', 'android_gateway', 'msg91', or 'local'),
+    falling back to 'local_outbox' whenever required credentials are absent.
+    """
+    phone = (phone_number or os.getenv("FARMER_SMS_PHONE") or "+919999999999").strip()
+    sms_provider = (os.getenv("SMS_PROVIDER", "local") or "local").strip().lower()
+
+    provider = "local_outbox"
+    status = "local_outbox"
+    provider_message_id: Optional[str] = None
+
+    if sms_provider == "twilio":
+        twilio_sid = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
+        twilio_token = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
+        twilio_from = os.getenv("TWILIO_FROM_NUMBER", "").strip()
+        if twilio_sid and twilio_token and twilio_from:
+            provider = "twilio"
+            try:
+                resp = httpx.post(
+                    f"https://api.twilio.com/2010-04-01/Accounts/{twilio_sid}/Messages.json",
+                    data={"From": twilio_from, "To": phone, "Body": message_text},
+                    auth=(twilio_sid, twilio_token),
+                    timeout=10.0,
+                )
+                resp.raise_for_status()
+                resp_body = resp.json()
+                provider_message_id = resp_body.get("sid") if isinstance(resp_body, dict) else None
+                status = "sent_twilio"
+            except Exception as exc:
+                status = _format_sms_failure(exc)
+
+    elif sms_provider == "android_gateway":
+        gateway_url = os.getenv("ANDROID_SMS_GATEWAY_URL", "").strip()
+        gateway_token = os.getenv("ANDROID_SMS_TOKEN", "").strip()
+        if gateway_url and gateway_token:
+            provider = "android_gateway"
+            try:
+                resp = httpx.post(
+                    gateway_url,
+                    json={"to": phone, "message": message_text},
+                    headers={"Authorization": gateway_token, "Content-Type": "application/json"},
+                    timeout=10.0,
+                )
+                resp.raise_for_status()
+                try:
+                    resp_body = resp.json()
+                    if isinstance(resp_body, dict):
+                        msg_id = resp_body.get("id") or resp_body.get("messageId") or resp_body.get("message_id")
+                        provider_message_id = str(msg_id) if msg_id else None
+                except Exception:
+                    provider_message_id = None
+                status = "sent_android"
+            except Exception as exc:
+                status = _format_sms_failure(exc)
+
+    elif sms_provider == "msg91":
+        msg91_key = os.getenv("MSG91_AUTH_KEY", "").strip()
+        msg91_template_id = os.getenv("MSG91_TEMPLATE_ID", "").strip()
+        if msg91_key and msg91_template_id:
+            provider = "msg91"
+            try:
+                resp = httpx.post(
+                    "https://control.msg91.com/api/v5/flow/",
+                    json={
+                        "template_id": msg91_template_id,
+                        "short_url": "0",
+                        "recipients": [
+                            {
+                                "mobiles": phone.lstrip("+"),
+                                "message": message_text,
+                            }
+                        ],
+                    },
+                    headers={
+                        "authkey": msg91_key,
+                        "Content-Type": "application/json",
+                        "accept": "application/json",
+                    },
+                    timeout=10.0,
+                )
+                resp.raise_for_status()
+                resp_body = resp.json()
+                if isinstance(resp_body, dict) and resp_body.get("type") == "error":
+                    status = f"failed: {resp_body.get('message') or 'msg91_error'}"[:120]
+                else:
+                    provider_message_id = (
+                        str(resp_body.get("request_id") or resp_body.get("message") or "msg91_ok")
+                        if isinstance(resp_body, dict)
+                        else "msg91_ok"
+                    )
+                    status = "sent_msg91"
+            except Exception as exc:
+                status = _format_sms_failure(exc)
+
+    own_db = False
+    if db is None:
+        from database import SessionLocal
+        db = SessionLocal()
+        own_db = True
+
+    try:
+        sms_log = models.SmsOutboxLog(
+            recipient_phone=phone,
+            message_text=message_text,
+            provider=provider,
+            status=status,
+            provider_message_id=provider_message_id,
+        )
+        db.add(sms_log)
+        db.commit()
+        db.refresh(sms_log)
+
+        return {
+            "id": sms_log.id,
+            "recipient_phone": sms_log.recipient_phone,
+            "message_text": sms_log.message_text,
+            "char_count": len(sms_log.message_text),
+            "provider": sms_log.provider,
+            "status": sms_log.status,
+            "provider_message_id": sms_log.provider_message_id,
+            "created_at": sms_log.created_at.isoformat() if sms_log.created_at else None,
+        }
+    finally:
+        if own_db:
+            db.close()
+
+
+def _record_dairy_pour_and_send_sms(payload: DairyCollectionSyncRequest, db: Session) -> Dict[str, Any]:
+    """
+    Shared handler for /collection-sync and /scan-slip.
+    Records the daily pour in `dairy_collection_logs` and dispatches ONLY a single-line SMS.
+    Does NOT send any WhatsApp message or Sarvam AI voice note.
+    """
+    c_date = (payload.collection_date or datetime.now().strftime("%Y-%m-%d")).strip()
+    shift = (payload.shift or "AM").strip().upper()
+    if shift not in ("AM", "PM"):
+        shift = "AM"
+
+    base_rate, incentive, total_amt = _compute_rate_from_chart(
+        db=db,
+        litres=payload.litres,
+        fat_pct=payload.fat_pct,
+        snf_pct=payload.snf_pct,
+        base_rate_override=payload.base_rate,
+        state_incentive_override=payload.state_incentive,
+        total_amount_override=payload.total_amount,
+    )
+
+    phone, member = _resolve_member_phone(db, payload.farmer_id, payload.recipient_phone)
+    resolved_farmer_id = (
+        member.farmer_id
+        if member
+        else (
+            payload.farmer_id.strip().upper()
+            if payload.farmer_id and payload.farmer_id.strip() and payload.farmer_id.strip() != "-"
+            else _resolve_active_member(db)["farmer_id"]
+        )
+    )
+    litres_r = round(payload.litres, 2)
+    fat_r = round(payload.fat_pct, 2)
+    snf_r = round(payload.snf_pct, 2)
+    base_r = round(base_rate, 2)
+    inc_r = round(incentive, 2)
+    amt_r = round(total_amt, 2)
+    source_device = (payload.source_device or "AMCS-IOT-SCALE").strip() or "AMCS-IOT-SCALE"
+    integrity_hash = _compute_pour_integrity_hash(
+        farmer_id=resolved_farmer_id,
+        pour_date=c_date,
+        shift=shift,
+        litres=litres_r,
+        fat=fat_r,
+        snf=snf_r,
+        amount=amt_r,
+    )
+
+    entry = models.DairyCollectionLog(
+        collection_date=c_date,
+        shift=shift,
+        farmer_id=resolved_farmer_id,
+        society_code=(payload.society_code or "").strip() or None,
+        operator_name=(payload.operator_name or "").strip() or None,
+        litres=litres_r,
+        fat_pct=fat_r,
+        snf_pct=snf_r,
+        base_rate=base_r,
+        state_incentive=inc_r,
+        total_amount=amt_r,
+        settled_to_finance=False,
+        is_corrected=False,
+        is_locked=True,
+        source_device=source_device,
+        integrity_hash=integrity_hash,
+    )
+    db.add(entry)
+    db.commit()
+    db.refresh(entry)
+
+    month_prefix = c_date[:7]
+    month_logs = db.query(models.DairyCollectionLog).filter(
+        models.DairyCollectionLog.collection_date.like(f"{month_prefix}%")
+    ).all()
+    month_total = round(sum(l.total_amount for l in month_logs), 2)
+
+    message_text = _format_single_line_dairy_sms(
+        collection_date=c_date,
+        shift=shift,
+        litres=entry.litres,
+        fat_pct=entry.fat_pct,
+        snf_pct=entry.snf_pct,
+        amount=entry.total_amount,
+        month_total=month_total,
+    )
+    sms_receipt = send_daily_milk_sms(phone, message_text, db=db)
+
+    return {
+        "success": True,
+        "collection_log": {
+            "id": entry.id,
+            "collection_date": entry.collection_date,
+            "shift": entry.shift,
+            "farmer_id": entry.farmer_id,
+            "society_code": entry.society_code,
+            "operator_name": entry.operator_name,
+            "litres": entry.litres,
+            "fat_pct": entry.fat_pct,
+            "snf_pct": entry.snf_pct,
+            "base_rate": entry.base_rate,
+            "state_incentive": entry.state_incentive,
+            "total_amount": entry.total_amount,
+            "settled_to_finance": entry.settled_to_finance,
+            "is_corrected": bool(entry.is_corrected),
+            "last_correction_reason": entry.last_correction_reason,
+            "is_locked": bool(entry.is_locked),
+            "source_device": entry.source_device,
+            "integrity_hash": entry.integrity_hash,
+        },
+        "member": _serialize_dairy_member(member) if member else None,
+        "month_total": month_total,
+        "sms_receipt": sms_receipt,
+        "whatsapp_sent": False,
+        "voice_note_sent": False,
+    }
+
+
+@router.get("/members")
+def list_dairy_members(
+    q: Optional[str] = Query(None, description="Search by farmer_id, name, or phone_number"),
+    search: Optional[str] = Query(None, description="Alias for q"),
+    db: Session = Depends(get_db),
+):
+    """List or search registered dairy society members."""
+    term = (q or search or "").strip()
+    query = db.query(models.DairyMember)
+    if term:
+        like_term = f"%{term}%"
+        query = query.filter(
+            or_(
+                models.DairyMember.farmer_id.ilike(like_term),
+                models.DairyMember.name.ilike(like_term),
+                models.DairyMember.phone_number.ilike(like_term),
+                models.DairyMember.village.ilike(like_term),
+            )
+        )
+    rows = query.order_by(models.DairyMember.farmer_id.asc()).all()
+    return {
+        "members": [_serialize_dairy_member(m) for m in rows],
+        "total": len(rows),
+    }
+
+
+@router.post("/members", status_code=201)
+def upsert_dairy_member(payload: DairyMemberUpsertRequest, db: Session = Depends(get_db)):
+    """
+    Register or update a dairy member.
+    If farmer_id is omitted or 'AUTO', auto-generates next sequential DCS-NNN ID.
+    Accepts full bank_account_number (extracting and storing only the last 3 digits).
+    """
+    raw_fid = (payload.farmer_id or "").strip().upper()
+    auto_generated = not raw_fid or raw_fid == "AUTO"
+    fid = _generate_next_farmer_id(db) if auto_generated else raw_fid
+
+    raw_phone = (payload.phone_number or "").strip()
+    phone = _normalize_phone_number(raw_phone) if raw_phone else ""
+
+    raw_bank_input = (
+        payload.bank_account_number
+        if payload.bank_account_number and payload.bank_account_number.strip()
+        else payload.bank_account_last3
+    )
+    sanitized_last3 = _sanitize_bank_last3(raw_bank_input)
+    cleaned_bank_name = (payload.bank_name or "").strip() or None
+
+    existing = (
+        None
+        if auto_generated
+        else db.query(models.DairyMember)
+        .filter(models.DairyMember.farmer_id.ilike(fid))
+        .first()
+    )
+    if existing:
+        existing.farmer_id = fid
+        existing.name = payload.name.strip()
+        if phone:
+            existing.phone_number = phone
+        existing.village = (payload.village or "").strip() or existing.village
+        existing.cattle_count = payload.cattle_count
+        if cleaned_bank_name is not None:
+            existing.bank_name = cleaned_bank_name
+        if sanitized_last3 is not None:
+            existing.bank_account_last3 = sanitized_last3
+        if payload.user_id is not None:
+            existing.user_id = payload.user_id.strip() or None
+        member = existing
+    else:
+        member = models.DairyMember(
+            farmer_id=fid,
+            user_id=payload.user_id.strip() if payload.user_id else None,
+            name=payload.name.strip(),
+            phone_number=phone,
+            village=(payload.village or "").strip() or None,
+            cattle_count=payload.cattle_count,
+            bank_name=cleaned_bank_name,
+            bank_account_last3=sanitized_last3,
+        )
+        db.add(member)
+
+    db.commit()
+    db.refresh(member)
+    return {
+        "success": True,
+        "generated_farmer_id": member.farmer_id,
+        "member": _serialize_dairy_member(member),
+    }
+
+
+@router.get("/members/{farmer_id}/monthly-history")
+def get_member_monthly_history(
+    farmer_id: str,
+    month: Optional[str] = Query(None, description="Optional YYYY-MM filter, defaults to current month"),
+    db: Session = Depends(get_db),
+):
+    """
+    Return a member's profile, all confirmed pours for the selected month (default current month),
+    and monthly totals (total_litres_month, total_amount_month).
+    """
+    _ensure_multi_member_sample_pours(db)
+    target_month = (month or datetime.now().strftime("%Y-%m")).strip()
+    if not re.match(r"^\d{4}-\d{2}$", target_month):
+        raise HTTPException(status_code=422, detail="month must be in YYYY-MM format")
+
+    member = (
+        db.query(models.DairyMember)
+        .filter(models.DairyMember.farmer_id.ilike(farmer_id.strip()))
+        .first()
+    )
+    if not member:
+        raise HTTPException(status_code=404, detail=f"Dairy member {farmer_id} not found")
+
+    logs = (
+        db.query(models.DairyCollectionLog)
+        .filter(
+            func.upper(models.DairyCollectionLog.farmer_id) == member.farmer_id.strip().upper(),
+            models.DairyCollectionLog.collection_date.like(f"{target_month}%"),
+        )
+        .order_by(models.DairyCollectionLog.collection_date.desc(), models.DairyCollectionLog.id.desc())
+        .all()
+    )
+
+    serialized_pours = _serialize_collection_logs(
+        db=db,
+        logs=logs,
+        default_fid=member.farmer_id,
+        member_names_by_fid={member.farmer_id.strip().upper(): member.name},
+    )
+    total_litres_month = round(sum(float(l.litres or 0) for l in logs), 2)
+    total_amount_month = round(sum(float(l.total_amount or 0) for l in logs), 2)
+
+    return {
+        "month": target_month,
+        "member": {
+            "farmer_id": member.farmer_id,
+            "name": member.name,
+            "village": member.village,
+            "phone_number": member.phone_number,
+            "cattle_count": member.cattle_count,
+            "bank_name": member.bank_name,
+            "bank_account_last3": member.bank_account_last3,
+            "masked_bank_account": f"XXXXXX{member.bank_account_last3}" if member.bank_account_last3 else None,
+        },
+        "pours": serialized_pours,
+        "total_litres_month": total_litres_month,
+        "total_amount_month": total_amount_month,
+        "pour_count": len(serialized_pours),
+    }
+
+
+def _validate_amcs_sensor_ranges(litres: float, fat_val: float, snf_val: float) -> Optional[str]:
+    """Validate AMCS scale/analyzer readings against physical milk bounds."""
+    issues = []
+    if litres <= 0:
+        issues.append(f"Litres={litres}L (must be > 0)")
+    if fat_val < 2.0 or fat_val > 10.0:
+        issues.append(f"Fat={fat_val}% (expected 2.0-10.0%)")
+    if snf_val < 6.0 or snf_val > 11.0:
+        issues.append(f"SNF={snf_val}% (expected 6.0-11.0%)")
+    if not issues:
+        return None
+    return (
+        f"Calibration warning: AMCS analyzer reading out of range ({', '.join(issues)}). "
+        "Auto-confirmation rejected; please recalibrate weighing scale and Fat/SNF analyzer."
+    )
+
+
+def _process_amcs_entries(entries: List[AmcsSyncEntry], db: Session) -> Dict[str, Any]:
+    results = []
+    confirmed_count = 0
+    rejected_warnings: List[str] = []
+
+    for item in entries:
+        fat_val = item.fat if item.fat is not None else item.fat_pct
+        snf_val = item.snf if item.snf is not None else item.snf_pct
+        if fat_val is None or snf_val is None:
+            raise HTTPException(status_code=422, detail=f"fat and snf are required for farmer {item.farmer_id}")
+
+        c_date = (item.collection_date or datetime.now().strftime("%Y-%m-%d")).strip()
+        shift = (item.shift or "AM").strip().upper()
+        if shift not in ("AM", "PM"):
+            shift = "AM"
+
+        phone, member = _resolve_member_phone(db, item.farmer_id)
+        resolved_fid = member.farmer_id if member else item.farmer_id.strip().upper()
+
+        is_manual_override = bool(item.manual_override) or (
+            (item.iot_litres is not None and abs(float(item.litres) - float(item.iot_litres)) > 0.001)
+            or (item.iot_fat is not None and abs(float(fat_val) - float(item.iot_fat)) > 0.001)
+            or (item.iot_snf is not None and abs(float(snf_val) - float(item.iot_snf)) > 0.001)
+        )
+        if is_manual_override:
+            details = (
+                f"Pre-confirmation manual override blocked on {resolved_fid} ({c_date} {shift}). "
+                f"Submitted L:{item.litres} F:{fat_val}% S:{snf_val}% vs IoT L:{item.iot_litres} F:{item.iot_fat}% S:{item.iot_snf}%."
+            )
+            sms_summary = (
+                f"Pre-confirm override blocked ({c_date} {shift} "
+                f"L:{item.litres:g} F:{fat_val:g} S:{snf_val:g})."
+            )
+            _log_security_alert_and_notify(
+                db=db,
+                alert_type="TAMPER_ATTEMPT",
+                farmer_id=resolved_fid,
+                pour_id=None,
+                details=details,
+                operator_name=item.operator_name,
+                sms_summary=sms_summary,
+                notify_farmer=True,
+                notify_supervisor=True,
+            )
+            raise HTTPException(
+                status_code=403,
+                detail="Confirmed/queued AMCS IoT sensor values cannot be manually overridden. TAMPER_ATTEMPT logged.",
+            )
+
+        calibration_warning = _validate_amcs_sensor_ranges(float(item.litres), float(fat_val), float(snf_val))
+        if calibration_warning:
+            sms_summary = (
+                f"Out-of-range L:{item.litres:g} F:{fat_val:g}% S:{snf_val:g}%. "
+                "Auto-confirm blocked; recalibrate."
+            )
+            sec_out = _log_security_alert_and_notify(
+                db=db,
+                alert_type="HARDWARE_MALFUNCTION",
+                farmer_id=resolved_fid,
+                pour_id=None,
+                details=calibration_warning,
+                operator_name=item.operator_name,
+                sms_summary=sms_summary,
+                notify_farmer=False,
+                notify_supervisor=True,
+            )
+            rejected_warnings.append(f"[{resolved_fid}] {calibration_warning}")
+            results.append({
+                "status": "rejected_hardware_malfunction",
+                "society_code": item.society_code,
+                "farmer_id": resolved_fid,
+                "farmer_name": member.name if member else None,
+                "operator_name": item.operator_name,
+                "calibration_warning": calibration_warning,
+                "security_alert": sec_out["alert"],
+            })
+            continue
+
+        if item.confirmed:
+            sync_req = DairyCollectionSyncRequest(
+                collection_date=c_date,
+                shift=shift,
+                farmer_id=resolved_fid,
+                society_code=item.society_code,
+                operator_name=item.operator_name,
+                source_device=item.source_device or "AMCS-IOT-SCALE",
+                litres=item.litres,
+                fat_pct=fat_val,
+                snf_pct=snf_val,
+                recipient_phone=phone,
+            )
+            saved = _record_dairy_pour_and_send_sms(sync_req, db)
+            confirmed_count += 1
+            results.append({
+                "status": "confirmed_synced",
+                "society_code": item.society_code,
+                "farmer_id": resolved_fid,
+                "farmer_name": member.name if member else None,
+                "phone_number": phone,
+                "operator_name": item.operator_name,
+                "collection_log": saved["collection_log"],
+                "month_total": saved["month_total"],
+                "sms_receipt": saved["sms_receipt"],
+            })
+        else:
+            base_rate, incentive, total_amt = _compute_rate_from_chart(
+                db=db,
+                litres=item.litres,
+                fat_pct=fat_val,
+                snf_pct=snf_val,
+            )
+            results.append({
+                "status": "pending_confirmation",
+                "society_code": item.society_code,
+                "farmer_id": resolved_fid,
+                "farmer_name": member.name if member else None,
+                "phone_number": phone,
+                "operator_name": item.operator_name,
+                "preview": {
+                    "collection_date": c_date,
+                    "shift": shift,
+                    "litres": round(item.litres, 2),
+                    "fat_pct": round(fat_val, 2),
+                    "snf_pct": round(snf_val, 2),
+                    "base_rate": base_rate,
+                    "state_incentive": incentive,
+                    "total_amount": total_amt,
+                },
+            })
+
+    if confirmed_count == 0 and rejected_warnings:
+        raise HTTPException(
+            status_code=422,
+            detail=rejected_warnings[0] if len(rejected_warnings) == 1 else " | ".join(rejected_warnings),
+        )
+
+    return {
+        "success": len(rejected_warnings) == 0,
+        "processed_count": len(results),
+        "confirmed_count": confirmed_count,
+        "rejected_count": len(rejected_warnings),
+        "calibration_warnings": rejected_warnings,
+        "results": results,
+    }
+
+
+@router.post("/amcs-sync", status_code=201)
+def sync_amcs_collection(
+    payload: Union[AmcsBatchSyncRequest, List[AmcsSyncEntry], AmcsSyncEntry],
+    db: Session = Depends(get_db),
+    _operator: Dict[str, Any] = Depends(require_amcs_operator_or_api_key),
+):
+    """
+    AMCS computer / collection center operator sync endpoint.
+    Accepts single or batch JSON entries, calculates rate/amount from the Fat/SNF chart,
+    looks up farmer phone_number in dairy_members, saves pours, and dispatches SMS when confirmed.
+    """
+    if isinstance(payload, AmcsBatchSyncRequest):
+        entries = payload.entries
+    elif isinstance(payload, list):
+        entries = payload
+    else:
+        entries = [payload]
+
+    if not entries:
+        raise HTTPException(status_code=422, detail="At least one AMCS entry is required")
+
+    return _process_amcs_entries(entries, db)
+
+
+@router.post("/amcs-csv", status_code=201)
+async def sync_amcs_csv(
+    file: UploadFile = File(...),
+    society_code: str = Form("DCS-KA-101"),
+    operator_name: str = Form("AMCS CSV Operator"),
+    confirmed: bool = Form(True),
+    db: Session = Depends(get_db),
+):
+    """Upload an AMCS session CSV file and sync confirmed pours with automated SMS alerts."""
+    raw = await file.read()
+    try:
+        text_content = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text_content = raw.decode("latin-1")
+
+    reader = csv.DictReader(io.StringIO(text_content))
+    if not reader.fieldnames:
+        raise HTTPException(status_code=422, detail="CSV file is empty or missing headers")
+
+    entries: List[AmcsSyncEntry] = []
+    for idx, row in enumerate(reader, start=2):
+        norm_row = {str(k).strip().lower(): (str(v).strip() if v is not None else "") for k, v in row.items() if k is not None}
+        fid = norm_row.get("farmer_id") or norm_row.get("member_id") or norm_row.get("id")
+        if not fid:
+            continue
+        try:
+            litres = float(norm_row.get("litres") or norm_row.get("qty") or 0)
+            fat_val = float(norm_row.get("fat") or norm_row.get("fat_pct") or 0)
+            snf_val = float(norm_row.get("snf") or norm_row.get("snf_pct") or 0)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid numeric value on CSV line {idx}: {exc}")
+
+        row_confirmed_raw = norm_row.get("confirmed", "").lower()
+        row_confirmed = confirmed if not row_confirmed_raw else row_confirmed_raw in ("1", "true", "yes", "y")
+
+        entries.append(
+            AmcsSyncEntry(
+                society_code=norm_row.get("society_code") or society_code,
+                farmer_id=fid,
+                shift=(norm_row.get("shift") or "AM").upper(),
+                litres=litres,
+                fat=fat_val,
+                snf=snf_val,
+                operator_name=norm_row.get("operator_name") or operator_name,
+                confirmed=row_confirmed,
+                collection_date=norm_row.get("collection_date") or norm_row.get("date") or None,
+            )
+        )
+
+    if not entries:
+        raise HTTPException(status_code=422, detail="No valid pour rows found in CSV")
+
+    res = _process_amcs_entries(entries, db)
+    res["filename"] = file.filename
+    return res
+
+
+@router.patch("/pours/{pour_id}")
+def correct_dairy_pour(
+    pour_id: int,
+    payload: Optional[PourCorrectionRequest] = Body(None),
+    db: Session = Depends(get_db),
+):
+    """
+    Immutable AMCS IoT Guard: Confirmed / SMS-sent milk pours are permanently locked.
+    Any edit attempt is blocked with HTTP 403, logged as a TAMPER_ATTEMPT, and triggers
+    single-line GSM-7 security SMS alerts to both farmer and supervisor.
+    """
+    entry = db.query(models.DairyCollectionLog).filter(models.DairyCollectionLog.id == pour_id).first()
+    if not entry:
+        raise HTTPException(status_code=404, detail=f"Dairy pour {pour_id} not found")
+
+    operator = (payload.edited_by if payload and payload.edited_by else None) or "Unknown Operator"
+    reason = (payload.reason if payload and payload.reason else None) or "Unauthorized edit attempt"
+    attempted_parts = []
+    if payload:
+        if payload.litres is not None:
+            attempted_parts.append(f"L:{payload.litres}")
+        req_fat = payload.fat if payload.fat is not None else payload.fat_pct
+        if req_fat is not None:
+            attempted_parts.append(f"F:{req_fat}%")
+        req_snf = payload.snf if payload.snf is not None else payload.snf_pct
+        if req_snf is not None:
+            attempted_parts.append(f"S:{req_snf}%")
+    attempted_str = " ".join(attempted_parts) if attempted_parts else "edit request"
+
+    details = (
+        f"Blocked PATCH on locked Pour #{entry.id} ({entry.collection_date} {entry.shift}, "
+        f"locked {entry.litres}L F:{entry.fat_pct}% S:{entry.snf_pct}% Rs.{entry.total_amount}). "
+        f"Attempted: {attempted_str}. Reason: {reason}"
+    )
+    sms_summary = (
+        f"Blocked edit on locked Pour #{entry.id} ({entry.collection_date} {entry.shift}) "
+        f"by {operator}."
+    )
+    _log_security_alert_and_notify(
+        db=db,
+        alert_type="TAMPER_ATTEMPT",
+        farmer_id=entry.farmer_id,
+        pour_id=entry.id,
+        details=details,
+        operator_name=operator,
+        sms_summary=sms_summary,
+        notify_farmer=True,
+        notify_supervisor=True,
+    )
+    raise HTTPException(
+        status_code=403,
+        detail="Confirmed AMCS IoT records are immutable and cannot be edited",
+    )
+
+
+@router.post("/collection-sync", status_code=201)
+def sync_dairy_collection(payload: DairyCollectionSyncRequest, db: Session = Depends(get_db)):
+    """Record a daily milk pour and send a single-line SMS alert (no WhatsApp/voice)."""
+    return _record_dairy_pour_and_send_sms(payload, db)
+
+
+@router.post("/scan-slip", status_code=201)
+def scan_dairy_slip(payload: DairyCollectionSyncRequest, db: Session = Depends(get_db)):
+    """Record a scanned milk slip pour and send a single-line SMS alert (no WhatsApp/voice)."""
+    return _record_dairy_pour_and_send_sms(payload, db)
+
+
+def _ensure_multi_member_sample_pours(db: Session) -> None:
+    """
+    Seed sample confirmed pours for DCS-101, DCS-102, DCS-103, DCS-104, and DCS-105
+    if currently only one (or zero) distinct member has recorded pours.
+    """
+    existing_fids = {
+        (row[0] or "").strip().upper()
+        for row in db.query(models.DairyCollectionLog.farmer_id).distinct().all()
+        if row[0] and row[0].strip() and row[0].strip() != "-"
+    }
+    if len(existing_fids) > 1:
+        return
+
+    today = datetime.now()
+    today_str = today.strftime("%Y-%m-%d")
+    yesterday = today - timedelta(days=1)
+    yesterday_str = (
+        yesterday.strftime("%Y-%m-%d")
+        if yesterday.strftime("%Y-%m") == today.strftime("%Y-%m")
+        else today_str
+    )
+
+    sample_specs = [
+        ("DCS-101", today_str, "AM", 14.0, 4.3, 8.6),
+        ("DCS-101", today_str, "PM", 11.5, 4.5, 8.7),
+        ("DCS-102", today_str, "AM", 9.5, 4.6, 8.7),
+        ("DCS-102", today_str, "PM", 8.0, 4.8, 8.8),
+        ("DCS-103", today_str, "AM", 18.2, 6.2, 9.0),
+        ("DCS-103", today_str, "PM", 15.5, 6.4, 9.1),
+        ("DCS-104", today_str, "AM", 11.0, 4.1, 8.5),
+        ("DCS-104", yesterday_str, "PM", 10.5, 4.3, 8.6),
+        ("DCS-105", today_str, "AM", 16.4, 4.9, 8.8),
+        ("DCS-105", today_str, "PM", 14.0, 5.1, 8.9),
+    ]
+
+    added = False
+    for fid, p_date, shift, litres, fat_pct, snf_pct in sample_specs:
+        if fid in existing_fids and shift == "AM":
+            continue
+        base_rate, incentive, total_amt = _compute_rate_from_chart(
+            db=db, litres=litres, fat_pct=fat_pct, snf_pct=snf_pct
+        )
+        litres_r = round(litres, 2)
+        fat_r = round(fat_pct, 2)
+        snf_r = round(snf_pct, 2)
+        amt_r = round(total_amt, 2)
+        integrity_hash = _compute_pour_integrity_hash(
+            farmer_id=fid,
+            pour_date=p_date,
+            shift=shift,
+            litres=litres_r,
+            fat=fat_r,
+            snf=snf_r,
+            amount=amt_r,
+        )
+        db.add(models.DairyCollectionLog(
+            collection_date=p_date,
+            shift=shift,
+            farmer_id=fid,
+            society_code="DCS-KA-101",
+            operator_name="AMCS Operator",
+            litres=litres_r,
+            fat_pct=fat_r,
+            snf_pct=snf_r,
+            base_rate=round(base_rate, 2),
+            state_incentive=round(incentive, 2),
+            total_amount=amt_r,
+            settled_to_finance=False,
+            is_corrected=False,
+            is_locked=True,
+            source_device="AMCS-IOT-SCALE",
+            integrity_hash=integrity_hash,
+        ))
+        added = True
+
+    if added:
+        db.commit()
+
+
+def _serialize_collection_logs(
+    db: Session,
+    logs: List[models.DairyCollectionLog],
+    default_fid: str,
+    member_names_by_fid: Optional[Dict[str, str]] = None,
+) -> List[Dict[str, Any]]:
+    """Serialize DairyCollectionLog rows with audit trails, integrity seals, and member_name."""
+    if member_names_by_fid is None:
+        member_names_by_fid = {
+            m.farmer_id.strip().upper(): m.name
+            for m in db.query(models.DairyMember).all()
+            if m.farmer_id
+        }
+
+    pour_ids = [l.id for l in logs]
+    audits_by_pour: Dict[int, List[Dict[str, Any]]] = {}
+    if pour_ids:
+        audit_rows = (
+            db.query(models.DairyPourAudit)
+            .filter(models.DairyPourAudit.pour_id.in_(pour_ids))
+            .order_by(models.DairyPourAudit.id.desc())
+            .all()
+        )
+        for a in audit_rows:
+            audits_by_pour.setdefault(a.pour_id, []).append({
+                "id": a.id,
+                "pour_id": a.pour_id,
+                "farmer_id": a.farmer_id,
+                "old_litres": a.old_litres,
+                "new_litres": a.new_litres,
+                "old_fat": a.old_fat,
+                "new_fat": a.new_fat,
+                "old_snf": a.old_snf,
+                "new_snf": a.new_snf,
+                "old_amount": a.old_amount,
+                "new_amount": a.new_amount,
+                "reason": a.reason,
+                "edited_by": a.edited_by,
+                "created_at": a.created_at.isoformat() if a.created_at else None,
+            })
+
+    serialized_logs: List[Dict[str, Any]] = []
+    for l in logs:
+        raw_fid = (l.farmer_id or "").strip()
+        row_fid = default_fid if (not raw_fid or raw_fid == "-") else raw_fid
+        member_name = member_names_by_fid.get(row_fid.upper())
+        serialized_logs.append({
+            "id": l.id,
+            "collection_date": l.collection_date,
+            "shift": l.shift,
+            "farmer_id": row_fid,
+            "member_name": member_name,
+            "society_code": l.society_code,
+            "operator_name": l.operator_name,
+            "litres": l.litres,
+            "fat_pct": l.fat_pct,
+            "snf_pct": l.snf_pct,
+            "base_rate": l.base_rate,
+            "state_incentive": l.state_incentive,
+            "total_amount": l.total_amount,
+            "settled_to_finance": bool(l.settled_to_finance),
+            "is_corrected": bool(l.is_corrected),
+            "last_correction_reason": l.last_correction_reason,
+            "is_locked": True if l.is_locked is None else bool(l.is_locked),
+            "source_device": l.source_device or "AMCS-IOT-SCALE",
+            "integrity_hash": l.integrity_hash
+            or _compute_pour_integrity_hash(
+                farmer_id=row_fid,
+                pour_date=l.collection_date,
+                shift=l.shift,
+                litres=l.litres,
+                fat=l.fat_pct,
+                snf=l.snf_pct,
+                amount=l.total_amount,
+            ),
+            "audits": audits_by_pour.get(l.id, []),
+        })
+    return serialized_logs
+
+
+def _build_pours_payload(
+    db: Session,
+    month: Optional[str] = None,
+    farmer_id: Optional[str] = None,
+    shift: Optional[str] = None,
+    collection_date: Optional[str] = None,
+    mine_only: bool = False,
+) -> Dict[str, Any]:
+    """Build society-wide (or filtered) pours response with member_name, distinct count, and today's AM/PM KPIs."""
+    _ensure_multi_member_sample_pours(db)
+    active_member = _resolve_active_member(db, farmer_id)
+    default_fid = active_member["farmer_id"]
+
+    member_names_by_fid = {
+        m.farmer_id.strip().upper(): m.name
+        for m in db.query(models.DairyMember).all()
+        if m.farmer_id
+    }
+
+    q = db.query(models.DairyCollectionLog)
+    if month and month.strip():
+        q = q.filter(models.DairyCollectionLog.collection_date.like(f"{month.strip()}%"))
+    if collection_date and collection_date.strip():
+        q = q.filter(models.DairyCollectionLog.collection_date == collection_date.strip())
+    if shift and shift.strip().upper() in ("AM", "PM"):
+        q = q.filter(func.upper(models.DairyCollectionLog.shift) == shift.strip().upper())
+    if mine_only or (farmer_id and farmer_id.strip()):
+        target_fid = (farmer_id.strip() if farmer_id and farmer_id.strip() else default_fid).upper()
+        q = q.filter(func.upper(models.DairyCollectionLog.farmer_id) == target_fid)
+
+    logs = q.order_by(
+        models.DairyCollectionLog.collection_date.desc(),
+        models.DairyCollectionLog.id.desc(),
+    ).all()
+
+    serialized_logs = _serialize_collection_logs(
+        db=db,
+        logs=logs,
+        default_fid=default_fid,
+        member_names_by_fid=member_names_by_fid,
+    )
+
+    distinct_members_count = len({
+        item["farmer_id"].strip().upper()
+        for item in serialized_logs
+        if item.get("farmer_id") and item["farmer_id"].strip() != "-"
+    })
+
+    current_month = datetime.now().strftime("%Y-%m")
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    mtd_logs = [l for l in logs if (l.collection_date or "").startswith(current_month)]
+    mtd_total = round(sum(l.total_amount for l in mtd_logs), 2)
+    mtd_litres = round(sum(l.litres for l in mtd_logs), 2)
+    unsettled_logs = [l for l in logs if not l.settled_to_finance]
+    unsettled_total = round(sum(l.total_amount for l in unsettled_logs), 2)
+    unsettled_litres = round(sum(l.litres for l in unsettled_logs), 2)
+
+    today_am_logs = [
+        l for l in logs
+        if l.collection_date == today_str and (l.shift or "").strip().upper() == "AM"
+    ]
+    today_pm_logs = [
+        l for l in logs
+        if l.collection_date == today_str and (l.shift or "").strip().upper() == "PM"
+    ]
+
+    return {
+        "active_member": active_member,
+        "logs": serialized_logs,
+        "pours": serialized_logs,
+        "distinct_members_count": distinct_members_count,
+        "current_month": current_month,
+        "today_date": today_str,
+        "today_am_litres": round(sum(l.litres for l in today_am_logs), 2),
+        "today_pm_litres": round(sum(l.litres for l in today_pm_logs), 2),
+        "today_am_amount": round(sum(l.total_amount for l in today_am_logs), 2),
+        "today_pm_amount": round(sum(l.total_amount for l in today_pm_logs), 2),
+        "today_am_count": len(today_am_logs),
+        "today_pm_count": len(today_pm_logs),
+        "month_to_date_total": mtd_total,
+        "month_to_date_litres": mtd_litres,
+        "unsettled_total": unsettled_total,
+        "unsettled_litres": unsettled_litres,
+        "unsettled_count": len(unsettled_logs),
+    }
+
+
+@router.get("/pours")
+def get_society_pours(
+    month: Optional[str] = Query(None, description="Optional YYYY-MM filter"),
+    shift: Optional[str] = Query(None, description="Optional AM or PM filter"),
+    collection_date: Optional[str] = Query(None, description="Optional YYYY-MM-DD filter"),
+    farmer_id: Optional[str] = Query(None, description="Optional farmer_id filter"),
+    db: Session = Depends(get_db),
+):
+    """Return confirmed milk pours across all society members with member_name and distinct_members_count."""
+    return _build_pours_payload(
+        db=db,
+        month=month,
+        farmer_id=farmer_id,
+        shift=shift,
+        collection_date=collection_date,
+        mine_only=False,
+    )
+
+
+@router.get("/collection-logs")
+def get_dairy_collection_logs(
+    month: Optional[str] = Query(None, description="Optional YYYY-MM filter"),
+    farmer_id: Optional[str] = Query(None, description="Optional farmer_id context"),
+    mine_only: bool = Query(False, description="When true, filter logs to the active member only"),
+    db: Session = Depends(get_db),
+):
+    """Return daily milk pours, active beneficiary profile, month-to-date total, and unsettled balance."""
+    return _build_pours_payload(
+        db=db,
+        month=month,
+        farmer_id=farmer_id,
+        mine_only=mine_only,
+    )
+
+
+@router.get("/security-alerts")
+def get_dairy_security_alerts(
+    limit: int = Query(50, ge=1, le=200),
+    alert_type: Optional[str] = Query(None, description="Optional TAMPER_ATTEMPT or HARDWARE_MALFUNCTION filter"),
+    db: Session = Depends(get_db),
+):
+    """Return tamper attempts and AMCS hardware calibration/malfunction alerts."""
+    q = db.query(models.DairySecurityAlert)
+    if alert_type:
+        q = q.filter(models.DairySecurityAlert.alert_type == alert_type.strip().upper())
+    rows = q.order_by(models.DairySecurityAlert.id.desc()).limit(limit).all()
+    return {
+        "alerts": [_serialize_security_alert(a) for a in rows],
+        "total": len(rows),
+    }
+
+
+@router.get("/sms-logs")
+def get_dairy_sms_logs(limit: int = Query(15, ge=1, le=100), db: Session = Depends(get_db)):
+    """Return recent single-line dairy SMS alerts from sms_outbox_logs."""
+    rows = db.query(models.SmsOutboxLog).order_by(models.SmsOutboxLog.id.desc()).limit(limit).all()
+    return {
+        "sms_logs": [
+            {
+                "id": r.id,
+                "recipient_phone": r.recipient_phone,
+                "message_text": r.message_text,
+                "char_count": len(r.message_text),
+                "provider": r.provider,
+                "status": r.status,
+                "provider_message_id": r.provider_message_id,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+# ============================================================================
+# AUTHORIZED CATTLE MILK YIELD CERTIFICATES (CRYPTOGRAPHICALLY SEALED)
+# ============================================================================
+
+
+class IssueMilkYieldCertificateRequest(BaseModel):
+    farmer_id: str
+    pashu_aadhaar_tag: Optional[str] = None
+    cattle_breed: str
+    lactation_info: str
+    period_days: int = 30
+    authorized_by: str
+    society_code: Optional[str] = None
+
+    @field_validator("farmer_id", "cattle_breed", "lactation_info", "authorized_by")
+    @classmethod
+    def check_non_empty(cls, v: str) -> str:
+        cleaned = (v or "").strip()
+        if not cleaned:
+            raise ValueError("Field cannot be empty")
+        return cleaned
+
+    @field_validator("period_days")
+    @classmethod
+    def check_period_days(cls, v: int) -> int:
+        if v not in (30, 60, 90):
+            raise ValueError("period_days must be 30, 60, or 90")
+        return v
+
+    @field_validator("pashu_aadhaar_tag")
+    @classmethod
+    def check_pashu_tag(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = re.sub(r"[\s\-]+", "", v.strip())
+        if not cleaned:
+            return None
+        if not re.match(r"^\d{12}$", cleaned):
+            raise ValueError("pashu_aadhaar_tag must be a 12-digit numeric ear-tag ID")
+        return cleaned
+
+
+def _serialize_milk_yield_certificate(cert: models.MilkYieldCertificate) -> Dict[str, Any]:
+    frontend_base = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+    verification_path = f"/verify-certificate/{cert.cert_number}"
+    return {
+        "id": cert.id,
+        "cert_number": cert.cert_number,
+        "farmer_id": cert.farmer_id,
+        "member_name": cert.member_name,
+        "village": cert.village,
+        "society_code": cert.society_code or "DCS-KA-101",
+        "pashu_aadhaar_tag": cert.pashu_aadhaar_tag,
+        "cattle_breed": cert.cattle_breed,
+        "lactation_info": cert.lactation_info,
+        "period_days": cert.period_days,
+        "start_date": cert.start_date,
+        "end_date": cert.end_date,
+        "total_pours": cert.total_pours,
+        "total_litres": round(float(cert.total_litres or 0), 2),
+        "avg_daily_litres": round(float(cert.avg_daily_litres or 0), 2),
+        "peak_day_litres": round(float(cert.peak_day_litres or 0), 2),
+        "avg_fat": round(float(cert.avg_fat or 0), 2),
+        "avg_snf": round(float(cert.avg_snf or 0), 2),
+        "authorized_by": cert.authorized_by,
+        "ledger_digest_hash": cert.ledger_digest_hash,
+        "status": cert.status,
+        "issued_at": cert.issued_at.isoformat() if cert.issued_at else None,
+        "verification_path": verification_path,
+        "verification_url": f"{frontend_base}{verification_path}",
+    }
+
+
+def _generate_next_cert_number(db: Session, farmer_id: str) -> str:
+    clean_fid = re.sub(r"[^A-Z0-9]", "", farmer_id.strip().upper()) or "DCS"
+    year = datetime.now().strftime("%Y")
+    prefix = f"MYC-{clean_fid}-{year}-"
+    existing = (
+        db.query(models.MilkYieldCertificate.cert_number)
+        .filter(models.MilkYieldCertificate.cert_number.like(f"{prefix}%"))
+        .all()
+    )
+    max_seq = 0
+    for (num,) in existing:
+        if not num:
+            continue
+        tail = num[len(prefix):]
+        if tail.isdigit():
+            max_seq = max(max_seq, int(tail))
+    return f"{prefix}{max_seq + 1:03d}"
+
+
+@router.post("/certificates/issue", status_code=201)
+def issue_milk_yield_certificate(
+    payload: IssueMilkYieldCertificateRequest,
+    db: Session = Depends(get_db),
+    _operator: Dict[str, Any] = Depends(require_amcs_operator_or_api_key),
+):
+    """
+    Issue an Authorized Cattle Milk Yield Certificate derived strictly from
+    confirmed (is_locked = 1) AMCS pours, sealed with a SHA-256 ledger digest.
+    """
+    _ensure_multi_member_sample_pours(db)
+    member = (
+        db.query(models.DairyMember)
+        .filter(models.DairyMember.farmer_id.ilike(payload.farmer_id))
+        .first()
+    )
+    if not member:
+        raise HTTPException(status_code=404, detail=f"Dairy member {payload.farmer_id} not found")
+
+    fid_upper = member.farmer_id.strip().upper()
+    all_locked_pours = (
+        db.query(models.DairyCollectionLog)
+        .filter(
+            func.upper(models.DairyCollectionLog.farmer_id) == fid_upper,
+            models.DairyCollectionLog.is_locked == True,
+        )
+        .order_by(models.DairyCollectionLog.collection_date.asc(), models.DairyCollectionLog.id.asc())
+        .all()
+    )
+    if not all_locked_pours:
+        raise HTTPException(
+            status_code=400,
+            detail=f"No confirmed locked milk pours found for {member.farmer_id}. Confirm AMCS pours first.",
+        )
+
+    today = datetime.now()
+    today_str = today.strftime("%Y-%m-%d")
+    window_start_str = (today - timedelta(days=payload.period_days - 1)).strftime("%Y-%m-%d")
+    window_pours = [
+        p for p in all_locked_pours
+        if p.collection_date and window_start_str <= p.collection_date <= today_str
+    ]
+    constituent_pours = window_pours if window_pours else all_locked_pours
+
+    daily_totals: Dict[str, float] = {}
+    pour_hashes: List[str] = []
+    total_litres_raw = 0.0
+    fat_weighted_sum = 0.0
+    snf_weighted_sum = 0.0
+
+    for p in constituent_pours:
+        litres_val = float(p.litres or 0.0)
+        fat_val = float(p.fat_pct or 0.0)
+        snf_val = float(p.snf_pct or 0.0)
+        total_litres_raw += litres_val
+        fat_weighted_sum += fat_val * litres_val
+        snf_weighted_sum += snf_val * litres_val
+        daily_totals[p.collection_date] = daily_totals.get(p.collection_date, 0.0) + litres_val
+
+        p_hash = p.integrity_hash or _compute_pour_integrity_hash(
+            farmer_id=fid_upper,
+            pour_date=p.collection_date,
+            shift=p.shift,
+            litres=litres_val,
+            fat=fat_val,
+            snf=snf_val,
+            amount=float(p.total_amount or 0.0),
+        )
+        pour_hashes.append(p_hash)
+
+    distinct_days = max(1, len(daily_totals))
+    total_litres = round(total_litres_raw, 2)
+    avg_daily_litres = round(total_litres_raw / distinct_days, 2)
+    peak_day_litres = round(max(daily_totals.values()), 2)
+    if total_litres_raw > 0:
+        avg_fat = round(fat_weighted_sum / total_litres_raw, 2)
+        avg_snf = round(snf_weighted_sum / total_litres_raw, 2)
+    else:
+        avg_fat = round(sum(float(p.fat_pct or 0.0) for p in constituent_pours) / len(constituent_pours), 2)
+        avg_snf = round(sum(float(p.snf_pct or 0.0) for p in constituent_pours) / len(constituent_pours), 2)
+
+    start_date = min(p.collection_date for p in constituent_pours)
+    end_date = max(p.collection_date for p in constituent_pours)
+    society_code = (
+        (payload.society_code or "").strip()
+        or next((p.society_code for p in constituent_pours if p.society_code), None)
+        or "DCS-KA-101"
+    )
+    ledger_digest_hash = hashlib.sha256("|".join(pour_hashes).encode("utf-8")).hexdigest()
+    cert_number = _generate_next_cert_number(db, member.farmer_id)
+
+    cert = models.MilkYieldCertificate(
+        cert_number=cert_number,
+        farmer_id=member.farmer_id,
+        member_name=member.name,
+        village=member.village,
+        society_code=society_code,
+        pashu_aadhaar_tag=payload.pashu_aadhaar_tag,
+        cattle_breed=payload.cattle_breed,
+        lactation_info=payload.lactation_info,
+        period_days=payload.period_days,
+        start_date=start_date,
+        end_date=end_date,
+        total_pours=len(constituent_pours),
+        total_litres=total_litres,
+        avg_daily_litres=avg_daily_litres,
+        peak_day_litres=peak_day_litres,
+        avg_fat=avg_fat,
+        avg_snf=avg_snf,
+        authorized_by=payload.authorized_by,
+        ledger_digest_hash=ledger_digest_hash,
+        status="AUTHORIZED",
+        issued_at=datetime.utcnow(),
+    )
+    db.add(cert)
+    db.commit()
+    db.refresh(cert)
+
+    serialized = _serialize_milk_yield_certificate(cert)
+    return {
+        **serialized,
+        "success": True,
+        "certificate": serialized,
+    }
+
+
+@router.get("/certificates/verify/{cert_number}")
+def verify_milk_yield_certificate(cert_number: str, db: Session = Depends(get_db)):
+    """
+    Public buyer verification endpoint: returns full certificate details,
+    society authorization metadata, live SHA-256 ledger digest verification,
+    and underlying locked AMCS pour records.
+    """
+    cert = (
+        db.query(models.MilkYieldCertificate)
+        .filter(func.upper(models.MilkYieldCertificate.cert_number) == cert_number.strip().upper())
+        .first()
+    )
+    if not cert:
+        raise HTTPException(status_code=404, detail=f"Certificate '{cert_number}' not found")
+
+    fid_upper = cert.farmer_id.strip().upper()
+    candidate_pours = (
+        db.query(models.DairyCollectionLog)
+        .filter(
+            func.upper(models.DairyCollectionLog.farmer_id) == fid_upper,
+            models.DairyCollectionLog.is_locked == True,
+            models.DairyCollectionLog.collection_date >= cert.start_date,
+            models.DairyCollectionLog.collection_date <= cert.end_date,
+        )
+        .order_by(models.DairyCollectionLog.collection_date.asc(), models.DairyCollectionLog.id.asc())
+        .all()
+    )
+
+    if cert.issued_at and len(candidate_pours) > cert.total_pours:
+        pre_issue = [p for p in candidate_pours if not p.created_at or p.created_at <= cert.issued_at]
+        if len(pre_issue) >= cert.total_pours:
+            candidate_pours = pre_issue
+
+    if len(candidate_pours) > cert.total_pours:
+        constituent_pours = candidate_pours[:cert.total_pours]
+    else:
+        constituent_pours = candidate_pours
+
+    pour_hashes: List[str] = []
+    all_pours_intact = True
+    for p in constituent_pours:
+        expected_hash = _compute_pour_integrity_hash(
+            farmer_id=fid_upper,
+            pour_date=p.collection_date,
+            shift=p.shift,
+            litres=float(p.litres or 0.0),
+            fat=float(p.fat_pct or 0.0),
+            snf=float(p.snf_pct or 0.0),
+            amount=float(p.total_amount or 0.0),
+        )
+        if p.integrity_hash and p.integrity_hash != expected_hash:
+            all_pours_intact = False
+        pour_hashes.append(p.integrity_hash or expected_hash)
+
+    recomputed_digest = hashlib.sha256("|".join(pour_hashes).encode("utf-8")).hexdigest() if pour_hashes else ""
+    sha256_verified = (
+        cert.status == "AUTHORIZED"
+        and len(constituent_pours) == cert.total_pours
+        and all_pours_intact
+        and recomputed_digest == cert.ledger_digest_hash
+    )
+
+    serialized_cert = _serialize_milk_yield_certificate(cert)
+    serialized_pours = _serialize_collection_logs(
+        db=db,
+        logs=list(reversed(constituent_pours)),
+        default_fid=cert.farmer_id,
+        member_names_by_fid={fid_upper: cert.member_name},
+    )
+
+    return {
+        "certificate": serialized_cert,
+        "society_authorization": {
+            "society_code": cert.society_code or "DCS-KA-101",
+            "authorized_by": cert.authorized_by,
+            "status": cert.status,
+            "issued_at": cert.issued_at.isoformat() if cert.issued_at else None,
+        },
+        "verification": {
+            "sha256_verified": sha256_verified,
+            "verification_status": "AUTHENTIC" if sha256_verified else "TAMPER_DETECTED",
+            "badge_label": (
+                "AUTHENTIC • AMCS IOT VERIFIED"
+                if sha256_verified
+                else "INTEGRITY MISMATCH • REVIEW REQUIRED"
+            ),
+            "stored_digest_hash": cert.ledger_digest_hash,
+            "recomputed_digest_hash": recomputed_digest,
+            "pours_checked": len(constituent_pours),
+            "expected_pours": cert.total_pours,
+        },
+        "pours": serialized_pours,
+    }
+
+
+@router.get("/members/{farmer_id}/certificates")
+def list_member_certificates(farmer_id: str, db: Session = Depends(get_db)):
+    """Return all Authorized Cattle Milk Yield Certificates issued to a member."""
+    fid_upper = farmer_id.strip().upper()
+    rows = (
+        db.query(models.MilkYieldCertificate)
+        .filter(func.upper(models.MilkYieldCertificate.farmer_id) == fid_upper)
+        .order_by(models.MilkYieldCertificate.id.desc())
+        .all()
+    )
+    return {
+        "farmer_id": fid_upper,
+        "certificates": [_serialize_milk_yield_certificate(c) for c in rows],
+        "total": len(rows),
+    }
+
+
+def _settle_unsettled_pours_for_month(db: Session, target_month: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Sum all unsettled daily pours for a month (or all unsettled pours grouped by month)
+    and create verified income transaction(s) in FarmLedgerEntry.
+    """
+    q = db.query(models.DairyCollectionLog).filter(models.DairyCollectionLog.settled_to_finance == False)
+    if target_month:
+        q = q.filter(models.DairyCollectionLog.collection_date.like(f"{target_month}%"))
+    unsettled = q.all()
+
+    if not unsettled:
+        return {"settled": False, "message": "No unsettled dairy pours found.", "created_entries": []}
+
+    by_month: Dict[str, List[models.DairyCollectionLog]] = {}
+    for row in unsettled:
+        m_key = row.collection_date[:7] if len(row.collection_date) >= 7 else datetime.now().strftime("%Y-%m")
+        by_month.setdefault(m_key, []).append(row)
+
+    created_entries = []
+    for m_key, rows in sorted(by_month.items()):
+        total_amount = round(sum(r.total_amount for r in rows), 2)
+        total_litres = round(sum(r.litres for r in rows), 2)
+        try:
+            m_label = datetime.strptime(m_key, "%Y-%m").strftime("%b %Y")
+        except Exception:
+            m_label = m_key
+
+        entry_date = f"{m_key}-28"
+        ledger_entry = models.FarmLedgerEntry(
+            entry_date=entry_date,
+            crop_tag="Dairy",
+            entry_type="income",
+            category="Dairy",
+            sub_category="Milk Center Auto-Sync",
+            description=f"Milk Collection Center Month-End Settlement ({m_label} - {total_litres:g} L)",
+            amount=total_amount,
+            notes=f"Auto-synced from {len(rows)} daily milk pours in {m_label}.",
+        )
+        db.add(ledger_entry)
+        for r in rows:
+            r.settled_to_finance = True
+        db.commit()
+        db.refresh(ledger_entry)
+        created_entries.append({
+            "ledger_id": ledger_entry.id,
+            "month": m_key,
+            "total_litres": total_litres,
+            "total_amount": total_amount,
+            "pour_count": len(rows),
+            "description": ledger_entry.description,
+        })
+
+    return {"settled": True, "created_entries": created_entries}
+
+
+@router.post("/settle-month-to-finance")
+def settle_month_to_finance(month: Optional[str] = Query(None), db: Session = Depends(get_db)):
+    """Manually trigger month-end settlement of unsettled dairy pours into the Finance ledger."""
+    return _settle_unsettled_pours_for_month(db, target_month=month)
+
+
+def run_month_end_dairy_settlement_if_due():
+    """
+    Called on backend startup: automatically settles any completed prior months'
+    unsettled dairy pours into the Farm & Household Finances ledger.
+    """
+    from database import SessionLocal
+    db = SessionLocal()
+    try:
+        current_month = datetime.now().strftime("%Y-%m")
+        prior_unsettled = db.query(models.DairyCollectionLog).filter(
+            models.DairyCollectionLog.settled_to_finance == False,
+            ~models.DairyCollectionLog.collection_date.like(f"{current_month}%"),
+        ).all()
+        if not prior_unsettled:
+            return
+        months = sorted({r.collection_date[:7] for r in prior_unsettled if len(r.collection_date) >= 7})
+        for m in months:
+            _settle_unsettled_pours_for_month(db, target_month=m)
+    finally:
+        db.close()

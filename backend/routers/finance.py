@@ -25,6 +25,27 @@ class LedgerEntryCreate(BaseModel):
     description: str
     amount: float
     notes: Optional[str] = None
+    entity_id: Optional[int] = None
+    product_or_provider_name: Optional[str] = None
+
+
+REVIEW_ELIGIBLE_SUBCATEGORIES = {
+    "machinery",
+    "tools",
+    "water pumps",
+    "service providers",
+    "pump & power",
+    "combine harvester",
+}
+
+
+def _is_review_eligible_entry(e: models.FarmLedgerEntry) -> bool:
+    if e.entry_type != "expense":
+        return False
+    if e.entity_id is not None or (e.product_or_provider_name and e.product_or_provider_name.strip()):
+        return True
+    sub = (e.sub_category or "").strip().lower()
+    return sub in REVIEW_ELIGIBLE_SUBCATEGORIES
 
 
 @router.get("/ledger")
@@ -84,7 +105,7 @@ def get_ledger(
             monthly_summary[month_key]["expense"] += e.amount
             monthly_summary[month_key]["farm_expense"] += e.amount
             crop_breakdown[e.crop_tag]["cost"] += e.amount
-        elif e.category == "crop_sales":
+        elif e.category == "crop_sales" or (e.category and e.category.lower() == "dairy" and e.entry_type in ("income", "revenue")):
             crop_revenue += e.amount
             monthly_summary[month_key]["income"] += e.amount
             monthly_summary[month_key]["farm_income"] += e.amount
@@ -138,6 +159,13 @@ def get_ledger(
             "farm_expense": round(monthly_summary[m]["farm_expense"], 2),
         })
 
+    reviewed_expense_ids = {
+        r[0]
+        for r in db.query(models.VerifiedReview.linked_expense_id)
+        .filter(models.VerifiedReview.linked_expense_id.isnot(None))
+        .all()
+    }
+
     entries_data = [
         {
             "id": e.id,
@@ -149,8 +177,28 @@ def get_ledger(
             "description": e.description,
             "amount": e.amount,
             "notes": e.notes,
+            "entity_id": e.entity_id,
+            "product_or_provider_name": e.product_or_provider_name,
+            "has_review": e.id in reviewed_expense_ids,
+            "is_review_eligible": _is_review_eligible_entry(e),
         }
         for e in entries
+    ]
+
+    pending_reviews = [
+        {
+            "id": e.id,
+            "entry_date": e.entry_date,
+            "crop_tag": e.crop_tag,
+            "category": e.category,
+            "sub_category": e.sub_category,
+            "description": e.description,
+            "amount": e.amount,
+            "entity_id": e.entity_id,
+            "product_or_provider_name": e.product_or_provider_name,
+        }
+        for e in sorted(all_entries, key=lambda x: (x.entry_date, x.id), reverse=True)
+        if _is_review_eligible_entry(e) and e.id not in reviewed_expense_ids
     ]
 
     return {
@@ -170,12 +218,24 @@ def get_ledger(
         },
         "monthly_chart": chart_data,
         "entries": entries_data,
+        "pending_reviews": pending_reviews,
     }
 
 
 @router.post("/ledger")
 def add_ledger_entry(entry: LedgerEntryCreate, db: Session = Depends(get_db)):
     """Add a new transaction entry into the farm ledger."""
+    resolved_entity_id = entry.entity_id
+    clean_prod_name = entry.product_or_provider_name.strip() if entry.product_or_provider_name else None
+    if resolved_entity_id is None and clean_prod_name:
+        matched = (
+            db.query(models.CatalogEntity)
+            .filter(models.CatalogEntity.name.ilike(f"%{clean_prod_name}%"))
+            .first()
+        )
+        if matched:
+            resolved_entity_id = matched.id
+
     new_entry = models.FarmLedgerEntry(
         entry_date=entry.entry_date,
         crop_tag=entry.crop_tag,
@@ -185,11 +245,19 @@ def add_ledger_entry(entry: LedgerEntryCreate, db: Session = Depends(get_db)):
         description=entry.description,
         amount=entry.amount,
         notes=entry.notes,
+        entity_id=resolved_entity_id,
+        product_or_provider_name=clean_prod_name,
     )
     db.add(new_entry)
     db.commit()
     db.refresh(new_entry)
-    return {"success": True, "entry_id": new_entry.id}
+    return {
+        "success": True,
+        "entry_id": new_entry.id,
+        "entity_id": new_entry.entity_id,
+        "product_or_provider_name": new_entry.product_or_provider_name,
+        "is_review_eligible": _is_review_eligible_entry(new_entry),
+    }
 
 
 @router.delete("/ledger/{entry_id}")
@@ -291,8 +359,8 @@ def get_profit_comparison(
             "advantages": b.advantages,
         })
 
-    # Sort alternatives by soil match first, then by profit ratio descending
-    recommended_alternatives.sort(key=lambda x: (x["is_soil_match"], x["profit_ratio"]), reverse=True)
+    # Sort alternatives by soil match + temp match first, then by profit ratio descending
+    recommended_alternatives.sort(key=lambda x: (x["is_soil_match"], x["is_temp_match"], x["profit_ratio"]), reverse=True)
 
     available_soils = [
         "Red Sandy Loam",
@@ -307,7 +375,7 @@ def get_profit_comparison(
         "current_temp_c": temp_c,
         "available_soils": available_soils,
         "farmer_crops": farmer_crops,
-        "recommended_alternatives": recommended_alternatives[:4],  # top 4
+        "recommended_alternatives": recommended_alternatives[:6],  # top 6 matched
         "all_benchmarks": recommended_alternatives,
     }
 
@@ -368,7 +436,15 @@ def get_credit_advisory(req: Optional[AdvisoryRequest] = None):
                         "Paddy": 34000,
                         "Areca": 85000,
                         "Ginger": 95000,
-                        "Corn": 26000
+                        "Corn": 26000,
+                        "Sugarcane": 68000,
+                        "Tomato": 55000,
+                        "Onion": 40000,
+                        "Banana": 85000,
+                        "Mango": 45000,
+                        "Tur": 24000,
+                        "Groundnut": 28000,
+                        "Cotton": 36000,
                     }
                 }
             },

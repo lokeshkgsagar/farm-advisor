@@ -1,5 +1,7 @@
 """Database configuration and session management."""
+import hashlib
 import logging
+import secrets
 from sqlalchemy import create_engine, text
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
@@ -17,6 +19,13 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
+def hash_pin_salted(pin: str, salt: str | None = None) -> str:
+    """Hash a 4-digit PIN using salted SHA-256."""
+    actual_salt = salt or secrets.token_hex(16)
+    digest = hashlib.sha256(f"{actual_salt}:{pin}".encode("utf-8")).hexdigest()
+    return f"{actual_salt}${digest}"
+
+
 def get_db():
     db = SessionLocal()
     try:
@@ -31,18 +40,64 @@ def ensure_sqlite_columns():
         "user_locations": {
             "language_code": "VARCHAR(20)",
             "awaiting_language_choice": "BOOLEAN DEFAULT 0",
+            "rtc_ownership_type": "VARCHAR(30) DEFAULT 'landless'",
+            "land_acres": "FLOAT DEFAULT 0.0",
+            "land_guntas": "FLOAT DEFAULT 0.0",
+            "land_hectares": "FLOAT DEFAULT 0.0",
+            "farmer_category": "VARCHAR(30) DEFAULT 'landless'",
+            "has_fruits_id": "BOOLEAN DEFAULT 0",
+            "social_category": "VARCHAR(20) DEFAULT 'general'",
+            "whatsapp_onboarding_step": "VARCHAR(50)",
+        },
+        "notifications": {
+            "scheme_code": "VARCHAR(100)",
+            "state": "VARCHAR(50) DEFAULT 'Karnataka'",
+            "min_hectares": "FLOAT DEFAULT 0.0",
+            "max_hectares": "FLOAT",
+            "requires_rtc_ownership": "BOOLEAN DEFAULT 0",
+            "eligible_ownership_types": "JSON",
+            "benefit_per_hectare": "FLOAT",
+            "max_subsidy_hectares": "FLOAT DEFAULT 2.0",
+            "subsidy_slabs": "JSON",
+            "application_start_date": "VARCHAR(20)",
+            "application_end_date": "VARCHAR(20)",
+            "required_documents": "JSON",
+            "apply_url": "VARCHAR(255)",
+        },
+        "commodities": {
+            "by_products": "JSON",
         },
         "mandi_price_cache": {
             "commodity_id": "INTEGER",
             "category": "VARCHAR(50)",
             "unit": "VARCHAR(20) DEFAULT 'quintal'",
             "previous_price": "FLOAT",
+            "by_products": "JSON",
         },
         "two_week_history": {
             "state": "VARCHAR(50) DEFAULT 'Karnataka'",
         },
         "seasonal_historical_prices": {
             "state": "VARCHAR(50) DEFAULT 'Karnataka'",
+        },
+        "farm_ledger_entries": {
+            "entity_id": "INTEGER",
+            "product_or_provider_name": "VARCHAR(200)",
+        },
+        "dairy_collection_logs": {
+            "farmer_id": "VARCHAR(40)",
+            "society_code": "VARCHAR(60)",
+            "operator_name": "VARCHAR(100)",
+            "is_corrected": "BOOLEAN DEFAULT 0",
+            "last_correction_reason": "VARCHAR(300)",
+            "is_locked": "BOOLEAN DEFAULT 1",
+            "source_device": "VARCHAR(60) DEFAULT 'AMCS-IOT-SCALE'",
+            "integrity_hash": "VARCHAR(64)",
+        },
+        "dairy_members": {
+            "user_id": "VARCHAR(100)",
+            "bank_name": "VARCHAR(120)",
+            "bank_account_last3": "VARCHAR(3)",
         },
     }
     try:
@@ -59,6 +114,254 @@ def ensure_sqlite_columns():
                     expires_at TIMESTAMP
                 )
             """))
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS news_cache (
+                    state VARCHAR(80) NOT NULL,
+                    lang VARCHAR(20) NOT NULL,
+                    articles_json TEXT NOT NULL,
+                    source VARCHAR(40) DEFAULT 'fallback',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    expires_at TIMESTAMP,
+                    PRIMARY KEY (state, lang)
+                )
+            """))
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS farmer_scheme_checklists (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    farmer_id VARCHAR(100) NOT NULL,
+                    scheme_id INTEGER NOT NULL,
+                    checked_documents JSON NOT NULL DEFAULT '[]',
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(scheme_id) REFERENCES notifications(id)
+                )
+            """))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_farmer_scheme_checklists_farmer_scheme "
+                "ON farmer_scheme_checklists (farmer_id, scheme_id)"
+            ))
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS catalog_entities (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    entity_type VARCHAR(30) NOT NULL,
+                    name VARCHAR(200) NOT NULL,
+                    category VARCHAR(50) NOT NULL,
+                    brand_or_specialty VARCHAR(200),
+                    district VARCHAR(100),
+                    state VARCHAR(100) DEFAULT 'Karnataka',
+                    contact_phone VARCHAR(50),
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """))
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS verified_reviews (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    entity_id INTEGER NOT NULL,
+                    reviewer_role VARCHAR(30) NOT NULL DEFAULT 'farmer',
+                    farmer_name VARCHAR(150) NOT NULL,
+                    district VARCHAR(100),
+                    linked_expense_id INTEGER,
+                    outcome_status VARCHAR(30) NOT NULL DEFAULT 'success',
+                    rating_score INTEGER NOT NULL DEFAULT 5,
+                    tags JSON NOT NULL DEFAULT '[]',
+                    comment_text TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(entity_id) REFERENCES catalog_entities(id)
+                )
+            """))
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS business_ledger_entries (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    business_role VARCHAR(30) NOT NULL,
+                    business_name VARCHAR(200) NOT NULL,
+                    district VARCHAR(100),
+                    entry_date VARCHAR(20) NOT NULL,
+                    item_or_service_name VARCHAR(200) NOT NULL,
+                    entity_id INTEGER,
+                    quantity_or_units FLOAT NOT NULL DEFAULT 1.0,
+                    revenue_amount FLOAT NOT NULL DEFAULT 0.0,
+                    expense_cost FLOAT NOT NULL DEFAULT 0.0,
+                    credit_pending FLOAT NOT NULL DEFAULT 0.0,
+                    customer_impression VARCHAR(30) NOT NULL DEFAULT 'positive',
+                    notes TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(entity_id) REFERENCES catalog_entities(id)
+                )
+            """))
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS dairy_members (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    farmer_id VARCHAR(40) NOT NULL UNIQUE,
+                    user_id VARCHAR(100),
+                    name VARCHAR(150) NOT NULL,
+                    phone_number VARCHAR(30) NOT NULL,
+                    village VARCHAR(120),
+                    cattle_count INTEGER NOT NULL DEFAULT 1,
+                    bank_name VARCHAR(120),
+                    bank_account_last3 VARCHAR(3),
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """))
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS dairy_pour_audits (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    pour_id INTEGER NOT NULL,
+                    farmer_id VARCHAR(40),
+                    old_litres FLOAT NOT NULL,
+                    new_litres FLOAT NOT NULL,
+                    old_fat FLOAT NOT NULL,
+                    new_fat FLOAT NOT NULL,
+                    old_snf FLOAT NOT NULL,
+                    new_snf FLOAT NOT NULL,
+                    old_amount FLOAT NOT NULL,
+                    new_amount FLOAT NOT NULL,
+                    reason VARCHAR(300) NOT NULL,
+                    edited_by VARCHAR(100) NOT NULL DEFAULT 'Secretary',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(pour_id) REFERENCES dairy_collection_logs(id)
+                )
+            """))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_dairy_pour_audits_pour_id "
+                "ON dairy_pour_audits (pour_id)"
+            ))
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS dairy_security_alerts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    alert_type VARCHAR(40) NOT NULL,
+                    farmer_id VARCHAR(40),
+                    pour_id INTEGER,
+                    details TEXT NOT NULL,
+                    operator_name VARCHAR(100),
+                    sms_dispatched BOOLEAN NOT NULL DEFAULT 0,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_dairy_security_alerts_alert_type "
+                "ON dairy_security_alerts (alert_type)"
+            ))
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS milk_yield_certificates (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    cert_number VARCHAR(60) NOT NULL UNIQUE,
+                    farmer_id VARCHAR(40) NOT NULL,
+                    member_name VARCHAR(150) NOT NULL,
+                    village VARCHAR(120),
+                    society_code VARCHAR(60),
+                    pashu_aadhaar_tag VARCHAR(20),
+                    cattle_breed VARCHAR(80) NOT NULL,
+                    lactation_info VARCHAR(60) NOT NULL,
+                    period_days INTEGER NOT NULL,
+                    start_date VARCHAR(20) NOT NULL,
+                    end_date VARCHAR(20) NOT NULL,
+                    total_pours INTEGER NOT NULL DEFAULT 0,
+                    total_litres FLOAT NOT NULL DEFAULT 0.0,
+                    avg_daily_litres FLOAT NOT NULL DEFAULT 0.0,
+                    peak_day_litres FLOAT NOT NULL DEFAULT 0.0,
+                    avg_fat FLOAT NOT NULL DEFAULT 0.0,
+                    avg_snf FLOAT NOT NULL DEFAULT 0.0,
+                    authorized_by VARCHAR(120) NOT NULL,
+                    ledger_digest_hash VARCHAR(64) NOT NULL,
+                    status VARCHAR(30) NOT NULL DEFAULT 'AUTHORIZED',
+                    issued_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_milk_yield_certificates_farmer_id "
+                "ON milk_yield_certificates (farmer_id)"
+            ))
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    role VARCHAR(40) NOT NULL,
+                    full_name VARCHAR(150) NOT NULL,
+                    phone_number VARCHAR(30) NOT NULL,
+                    pin_hash VARCHAR(128) NOT NULL,
+                    village_or_city VARCHAR(150),
+                    linked_entity_id VARCHAR(80),
+                    business_or_license_info VARCHAR(200),
+                    is_verified BOOLEAN NOT NULL DEFAULT 1,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(phone_number, role)
+                )
+            """))
+            conn.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_phone_role "
+                "ON users (phone_number, role)"
+            ))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_users_role_entity "
+                "ON users (role, linked_entity_id)"
+            ))
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS auth_otps (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    phone_number VARCHAR(30) NOT NULL,
+                    role VARCHAR(40) NOT NULL,
+                    otp_code VARCHAR(10) NOT NULL,
+                    expires_at TIMESTAMP NOT NULL,
+                    verified BOOLEAN NOT NULL DEFAULT 0,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_auth_otps_phone_role "
+                "ON auth_otps (phone_number, role)"
+            ))
+
+            # Seed initial commercial accounts idempotently
+            seeded_users = [
+                {
+                    "role": "farmer",
+                    "full_name": "Ramesh Gowda",
+                    "phone_number": "+919845011223",
+                    "pin_hash": hash_pin_salted("1234", "seed_farmer_salt_101"),
+                    "village_or_city": "Honnali, Davanagere",
+                    "linked_entity_id": "DCS-101",
+                    "business_or_license_info": None,
+                },
+                {
+                    "role": "amcs_operator",
+                    "full_name": "Suresh Naik",
+                    "phone_number": "+919845099887",
+                    "pin_hash": hash_pin_salted("1234", "seed_amcs_salt_101"),
+                    "village_or_city": "Honnali MPCS",
+                    "linked_entity_id": "DCS-KA-101",
+                    "business_or_license_info": "AMCS Secretary & Quality Officer",
+                },
+                {
+                    "role": "agri_shop",
+                    "full_name": "Annapurna Agro Kendra",
+                    "phone_number": "+919845077665",
+                    "pin_hash": hash_pin_salted("1234", "seed_shop_salt_01"),
+                    "village_or_city": "Hassan, Karnataka",
+                    "linked_entity_id": "SHOP-KA-01",
+                    "business_or_license_info": "LIC-KAR-88421",
+                },
+                {
+                    "role": "service_provider",
+                    "full_name": "Manjunath Borewells & Pumps",
+                    "phone_number": "+919845055443",
+                    "pin_hash": hash_pin_salted("1234", "seed_service_salt_01"),
+                    "village_or_city": "Tumakuru, Karnataka",
+                    "linked_entity_id": "SRV-KA-01",
+                    "business_or_license_info": "Borewell & Motor Specialist",
+                },
+            ]
+            for su in seeded_users:
+                conn.execute(
+                    text("""
+                        INSERT OR IGNORE INTO users (
+                            role, full_name, phone_number, pin_hash,
+                            village_or_city, linked_entity_id, business_or_license_info, is_verified
+                        ) VALUES (
+                            :role, :full_name, :phone_number, :pin_hash,
+                            :village_or_city, :linked_entity_id, :business_or_license_info, 1
+                        )
+                    """),
+                    su,
+                )
             for table_name, col_dict in table_column_specs.items():
                 rows = conn.execute(text(f"PRAGMA table_info({table_name})")).fetchall()
                 if not rows:
@@ -68,5 +371,57 @@ def ensure_sqlite_columns():
                     if col_name not in existing_cols:
                         conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}"))
                         logger.info("[DB Migration] Added column %s.%s (%s)", table_name, col_name, col_type)
+
+            # Backfill bank details for seeded/existing dairy_members missing bank metadata
+            seeded_banks = [
+                ("DCS-101", "Karnataka Gramin Bank", "482"),
+                ("DCS-102", "State Bank of India", "915"),
+                ("DCS-103", "Canara Bank", "307"),
+                ("DCS-104", "Karnataka Bank", "641"),
+                ("DCS-105", "Union Bank of India", "758"),
+            ]
+            for fid, b_name, last3 in seeded_banks:
+                conn.execute(
+                    text("""
+                        UPDATE dairy_members
+                        SET bank_name = COALESCE(NULLIF(TRIM(bank_name), ''), :b_name),
+                            bank_account_last3 = COALESCE(NULLIF(TRIM(bank_account_last3), ''), :last3)
+                        WHERE UPPER(farmer_id) = :fid
+                    """),
+                    {"fid": fid, "b_name": b_name, "last3": last3},
+                )
+            conn.execute(text("""
+                UPDATE dairy_members
+                SET bank_name = COALESCE(NULLIF(TRIM(bank_name), ''), 'Karnataka Gramin Bank'),
+                    bank_account_last3 = COALESCE(NULLIF(TRIM(bank_account_last3), ''), '482')
+                WHERE UPPER(farmer_id) IN ('DCS-101', 'DCS-102', 'DCS-103', 'DCS-104', 'DCS-105')
+                  AND (
+                      bank_name IS NULL OR TRIM(bank_name) = ''
+                      OR bank_account_last3 IS NULL OR TRIM(bank_account_last3) = ''
+                  )
+            """))
+
+            # Backfill dairy_collection_logs rows missing a valid farmer_id
+            active_row = conn.execute(text("""
+                SELECT farmer_id FROM dairy_members
+                WHERE user_id = 'default_farmer'
+                ORDER BY id ASC LIMIT 1
+            """)).fetchone()
+            if not active_row:
+                active_row = conn.execute(text("""
+                    SELECT farmer_id FROM dairy_members
+                    ORDER BY id ASC LIMIT 1
+                """)).fetchone()
+            active_farmer_id = active_row[0] if active_row and active_row[0] else "DCS-101"
+            conn.execute(
+                text("""
+                    UPDATE dairy_collection_logs
+                    SET farmer_id = :active_fid
+                    WHERE farmer_id IS NULL
+                       OR TRIM(farmer_id) = ''
+                       OR TRIM(farmer_id) = '-'
+                """),
+                {"active_fid": active_farmer_id},
+            )
     except Exception as exc:
         logger.error("[DB Migration] Failed ensuring SQLite columns: %s", exc, exc_info=True)

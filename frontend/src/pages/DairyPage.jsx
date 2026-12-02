@@ -25,11 +25,19 @@ import {
   User,
   Tag,
   ShoppingBag,
-  Stethoscope
+  Stethoscope,
+  Award,
+  Copy,
+  ExternalLink,
+  Printer,
+  ShieldCheck
 } from 'lucide-react'
 import { dairyApi, weatherApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
 import { useLocationContext } from '../context/LocationContext'
+import { useAuth } from '../context/AuthContext'
+import { BeneficiaryMemberCard, PassbookTable } from '../components/DairyPassbookComponents'
+import MilkYieldCertificateModal from '../components/MilkYieldCertificateModal'
 
 const CATTLE_BREED_OPTIONS = [
   'Hallikar',
@@ -42,9 +50,11 @@ const CATTLE_BREED_OPTIONS = [
 
 const CATTLE_ANIMAL_TYPES = ['Cow', 'Buffalo', 'Heifer', 'Calf']
 
-export default function DairyPage({ onAskVoice }) {
+export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCertificateVerifier }) {
   const { t, lang } = useI18n()
   const { location } = useLocationContext()
+  const { user } = useAuth()
+  const linkedFarmerId = user?.linked_entity_id || 'DCS-101'
   const activeState = location?.state || 'Karnataka'
   const activeDistrict = location?.district || location?.name || 'Bengaluru'
   const activeLocationName = location?.location_name || location?.name || activeDistrict
@@ -59,8 +69,109 @@ export default function DairyPage({ onAskVoice }) {
     language: lang,
   }
 
-  const [activeSubTab, setActiveSubTab] = useState('rates') // 'rates', 'breeds', 'feed', 'sire', 'disease', 'cattle'
+  const validDairyTabs = ['passbook', 'rates', 'disease', 'cattle', 'breeds', 'feed', 'sire']
+  const urlTab = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('tab') : null
+  const requestedTab = String(initialSubTab || urlTab || '').trim().toLowerCase()
+  const [activeSubTab, setActiveSubTab] = useState(
+    validDairyTabs.includes(requestedTab) ? requestedTab : 'passbook'
+  ) // 'passbook', 'rates', 'disease', 'cattle', 'breeds', 'feed', 'sire'
   const [advisory, setAdvisory] = useState(null)
+
+  // Farmer Passbook State (read-only milk pour history + beneficiary profile)
+  const [passbookLogs, setPassbookLogs] = useState([])
+  const [activeMember, setActiveMember] = useState({
+    name: user?.full_name || 'Ramesh Gowda',
+    farmer_id: linkedFarmerId,
+    bank_name: 'Karnataka Gramin Bank',
+    bank_account_last3: '482',
+  })
+  const [passbookSummary, setPassbookSummary] = useState({
+    month_to_date_total: 0,
+    month_to_date_litres: 0,
+    unsettled_total: 0,
+    unsettled_count: 0,
+    current_month: '',
+  })
+  const [passbookLoading, setPassbookLoading] = useState(false)
+  const [syncingFinance, setSyncingFinance] = useState(false)
+  const [syncMessage, setSyncMessage] = useState('')
+  const [expandedAuditId, setExpandedAuditId] = useState(null)
+  const [memberCertificates, setMemberCertificates] = useState([])
+  const [certificatesLoading, setCertificatesLoading] = useState(false)
+  const [activeCertificateModal, setActiveCertificateModal] = useState(null)
+  const [copiedCertNum, setCopiedCertNum] = useState('')
+
+  const loadPassbook = async () => {
+    setPassbookLoading(true)
+    setCertificatesLoading(true)
+    try {
+      const logsRes = await dairyApi.getCollectionLogs({
+        mine_only: true,
+        farmer_id: linkedFarmerId,
+      })
+      setPassbookLogs(logsRes.data?.logs || [])
+      const resolvedMember = logsRes.data?.active_member || activeMember
+      if (logsRes.data?.active_member) {
+        setActiveMember(logsRes.data.active_member)
+      }
+      setPassbookSummary({
+        month_to_date_total: logsRes.data?.month_to_date_total || 0,
+        month_to_date_litres: logsRes.data?.month_to_date_litres || 0,
+        unsettled_total: logsRes.data?.unsettled_total || 0,
+        unsettled_count: logsRes.data?.unsettled_count || 0,
+        current_month: logsRes.data?.current_month || '',
+      })
+      const targetFid = resolvedMember?.farmer_id || linkedFarmerId
+      try {
+        const certRes = await dairyApi.getMemberCertificates(targetFid)
+        setMemberCertificates(certRes.data?.certificates || [])
+      } catch {
+        setMemberCertificates([])
+      }
+    } catch (e) {
+      console.error('Failed to load dairy passbook:', e)
+    } finally {
+      setPassbookLoading(false)
+      setCertificatesLoading(false)
+    }
+  }
+
+  const handleCopyCertLink = async (cert) => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173'
+    const url = `${origin}${cert.verification_path || `/verify-certificate/${cert.cert_number}`}`
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopiedCertNum(cert.cert_number)
+      setTimeout(() => setCopiedCertNum(''), 2000)
+    } catch {
+      setCopiedCertNum('')
+    }
+  }
+
+  useEffect(() => {
+    if (activeSubTab === 'passbook') {
+      loadPassbook()
+    }
+  }, [activeSubTab, linkedFarmerId])
+
+  const handleSyncMonthToFinance = async () => {
+    setSyncingFinance(true)
+    setSyncMessage('')
+    try {
+      const res = await dairyApi.settleMonthToFinance()
+      if (res.data?.settled) {
+        const count = res.data.created_entries?.length || 1
+        setSyncMessage(`Synced ${count} month-end settlement(s) to Farm & Household Finances!`)
+      } else {
+        setSyncMessage(res.data?.message || 'No unsettled pours to sync.')
+      }
+      await loadPassbook()
+    } catch (err) {
+      setSyncMessage('Failed to sync month-end total to finances.')
+    } finally {
+      setSyncingFinance(false)
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -392,17 +503,27 @@ export default function DairyPage({ onAskVoice }) {
             </p>
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => onOpenCertificateVerifier?.('')}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs shrink-0 self-start sm:self-center cursor-pointer"
+        >
+          <ShieldCheck className="w-4 h-4" />
+          <span>Verify Yield Certificate</span>
+        </button>
       </div>
 
       {/* SUB-TABS NAVIGATION */}
       <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar border-b border-gray-200">
         {[
+          { id: 'passbook', label: 'Passbook & SMS', labelKn: 'ಹಾಲು ಪಾಸ್‌ಬುಕ್', icon: Layers },
           { id: 'rates', label: 'Milk Rate Board', labelKn: 'ಹಾಲು ದರ ಪಟ್ಟಿ', icon: Droplet },
+          { id: 'disease', label: 'Livestock Health', labelKn: 'ಆರೋಗ್ಯ & ಪ್ರಥಮ ಚಿಕಿತ್ಸೆ', icon: HeartPulse },
+          { id: 'cattle', label: t('cattle_market', 'Cattle Market'), labelKn: t('cattle_market_sub', 'ಜಾನುವಾರು ಮಾರುಕಟ್ಟೆ'), icon: ShoppingBag },
           { id: 'breeds', label: 'Climate Breeds', labelKn: 'ತಳಿ ಆಯ್ಕೆ', icon: Sparkles },
           { id: 'feed', label: 'Feed & Nutrition', labelKn: 'ಮೇವು ಮತ್ತು ಪೋಷಣೆ', icon: Layers },
           { id: 'sire', label: 'Sire Semen Guide', labelKn: 'ವೀರ್ಯ ತಳಿ ಮಾರ್ಗದರ್ಶಿ', icon: GitMerge },
-          { id: 'disease', label: 'Livestock Health', labelKn: 'ಆರೋಗ್ಯ & ಪ್ರಥಮ ಚಿಕಿತ್ಸೆ', icon: HeartPulse },
-          { id: 'cattle', label: t('cattle_market', 'Cattle Market'), labelKn: t('cattle_market_sub', 'ಜಾನುವಾರು ಮಾರುಕಟ್ಟೆ'), icon: ShoppingBag },
         ].map((tab) => {
           const Icon = tab.icon
           const isActive = activeSubTab === tab.id
@@ -427,6 +548,163 @@ export default function DairyPage({ onAskVoice }) {
           )
         })}
       </div>
+
+      {/* PASSBOOK & SMS ALERTS SUBSECTION */}
+      {activeSubTab === 'passbook' && (
+        <div className="space-y-5">
+          {/* Month-End Finance Sync Status & Action */}
+          <div className="bg-gradient-to-r from-emerald-600 to-teal-700 text-white rounded-2xl p-4 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <div className="inline-flex items-center gap-1.5 bg-white/20 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-full mb-1.5">
+                Auto-Syncs to Annual Balance Sheet at Month-End
+              </div>
+              <h2 className="text-lg font-bold">Milk Collection Passbook & History</h2>
+              <p className="text-xs text-emerald-100 mt-0.5">
+                Month-to-Date ({passbookSummary.current_month || 'Current'}):{' '}
+                <span className="font-bold text-white">
+                  Rs.{Number(passbookSummary.month_to_date_total || 0).toLocaleString()}
+                </span>{' '}
+                ({passbookSummary.month_to_date_litres || 0} L) · Unsettled:{' '}
+                <span className="font-bold text-white">
+                  Rs.{Number(passbookSummary.unsettled_total || 0).toLocaleString()}
+                </span>
+              </p>
+            </div>
+            <button
+              onClick={handleSyncMonthToFinance}
+              disabled={syncingFinance || passbookSummary.unsettled_count === 0}
+              className="px-4 py-2 rounded-xl bg-white text-emerald-800 font-bold text-xs shadow hover:bg-emerald-50 disabled:opacity-50 transition-all cursor-pointer whitespace-nowrap"
+            >
+              {syncingFinance ? 'Syncing...' : 'Sync Month-End Total to Finances Now'}
+            </button>
+          </div>
+
+          {syncMessage && (
+            <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold px-4 py-2.5 rounded-xl">
+              {syncMessage}
+            </div>
+          )}
+
+          {/* Beneficiary & Milk Union Member Card */}
+          <BeneficiaryMemberCard member={activeMember} />
+
+          {/* Authorized Cattle Yield Certificates Strip */}
+          <div className="bg-white border border-emerald-200 rounded-2xl p-4 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                  <Award className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-xs sm:text-sm font-bold text-gray-900">
+                    Authorized Cattle Yield Certificates
+                  </h3>
+                  <p className="text-[11px] text-gray-500">
+                    Society-sealed milk yield proof for cattle sale &amp; buyer verification ({activeMember?.farmer_id || 'DCS-101'})
+                  </p>
+                </div>
+              </div>
+              {onOpenCertificateVerifier && (
+                <button
+                  type="button"
+                  onClick={() => onOpenCertificateVerifier('')}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-900 hover:underline cursor-pointer"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>Buyer Verification Portal</span>
+                </button>
+              )}
+            </div>
+
+            {certificatesLoading ? (
+              <p className="text-xs text-gray-400 py-2">Loading authorized certificates...</p>
+            ) : memberCertificates.length === 0 ? (
+              <div className="bg-emerald-50/60 border border-emerald-100 rounded-xl p-3 text-xs text-emerald-900">
+                No yield certificates issued yet for <strong>{activeMember?.farmer_id || 'DCS-101'}</strong>.
+                Request your Milk Collection Center Secretary to issue an official SHA-256 sealed Milk Yield Certificate.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {memberCertificates.map((cert) => (
+                  <div
+                    key={cert.cert_number}
+                    className="bg-gradient-to-br from-emerald-50/70 to-white border border-emerald-200 rounded-xl p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                          {cert.cattle_breed} · {cert.lactation_info}
+                        </div>
+                        <div className="text-sm font-extrabold font-mono text-gray-900">
+                          {cert.cert_number}
+                        </div>
+                      </div>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                        <ShieldCheck className="w-3 h-3" />
+                        {cert.period_days}D Verified
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 text-center bg-white border border-emerald-100 rounded-lg p-2 text-xs">
+                      <div>
+                        <div className="text-[10px] text-gray-500">Avg Yield</div>
+                        <div className="font-extrabold text-emerald-900">
+                          {Number(cert.avg_daily_litres).toFixed(1)} L/d
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-gray-500">Peak Day</div>
+                        <div className="font-extrabold text-gray-900">
+                          {Number(cert.peak_day_litres).toFixed(1)} L
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-gray-500">Fat / SNF</div>
+                        <div className="font-bold text-amber-900">
+                          {Number(cert.avg_fat).toFixed(1)}% / {Number(cert.avg_snf).toFixed(1)}%
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="text-[10px] font-mono text-gray-500">
+                        Seal #{String(cert.ledger_digest_hash || '').slice(0, 10)}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyCertLink(cert)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 hover:bg-gray-50 text-[11px] font-bold text-gray-700 cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>{copiedCertNum === cert.cert_number ? 'Copied!' : 'Share Link'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveCertificateModal(cert)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-[11px] font-bold text-white cursor-pointer"
+                        >
+                          <Printer className="w-3 h-3" />
+                          <span>View / Print</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Verified Milk Pour History (read-only, IoT Verified & Locked) */}
+          <PassbookTable
+            logs={passbookLogs}
+            loading={passbookLoading}
+            fallbackMemberId={activeMember?.farmer_id || 'DCS-101'}
+            expandedAuditId={expandedAuditId}
+            onToggleAudit={(id) => setExpandedAuditId(expandedAuditId === id ? null : id)}
+          />
+        </div>
+      )}
 
       {/* 1. MILK RATE BOARD SUBSECTION */}
       {activeSubTab === 'rates' && (
@@ -1748,6 +2026,14 @@ export default function DairyPage({ onAskVoice }) {
           </div>
         </div>
       )}
+      {/* Farmer Official Certificate View / Print Modal */}
+      <MilkYieldCertificateModal
+        isOpen={!!activeCertificateModal}
+        onClose={() => setActiveCertificateModal(null)}
+        member={activeMember}
+        initialCertificate={activeCertificateModal}
+        onOpenVerifier={onOpenCertificateVerifier}
+      />
     </div>
   )
 }

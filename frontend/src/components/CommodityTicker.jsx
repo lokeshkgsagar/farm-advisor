@@ -6,12 +6,22 @@ import { useLocationContext } from '../context/LocationContext'
 
 const CURRENCY = '₹'
 
+const CATEGORY_PILLS = [
+  { id: 'all', label: 'All' },
+  { id: 'fruits', label: 'Fruits' },
+  { id: 'vegetables', label: 'Vegetables' },
+  { id: 'sugarcane_cash', label: 'Sugarcane & Cash' },
+  { id: 'grains_pulses', label: 'Grains & Pulses' },
+  { id: 'oilseeds_plantation', label: 'Oilseeds & Plantation' },
+]
+
 function PriceTag({ item, onClick }) {
   const { getCommodityName } = useI18n()
   const color = item.trend === 'up' ? 'text-emerald-400' : item.trend === 'down' ? 'text-red-400' : 'text-gray-300'
   const arrow = item.trend === 'up' ? '▲' : item.trend === 'down' ? '▼' : '—'
   const pct = Math.abs(item.change_pct)
   const displayName = getCommodityName(item.name) || item.name.split(' (')[0]
+  const unitLabel = item.unit === 'tonne' ? 'tonne' : (item.unit || 'quintal')
 
   return (
     <button
@@ -24,7 +34,7 @@ function PriceTag({ item, onClick }) {
       </span>
       <span className={`font-bold text-xs sm:text-sm ${color} shrink-0`}>
         {arrow} {CURRENCY}{item.current_price.toLocaleString('en-IN')}
-        <span className="text-[10px] sm:text-xs font-normal ml-0.5 opacity-80">/{item.unit}</span>
+        <span className="text-[10px] sm:text-xs font-normal ml-0.5 opacity-80">/{unitLabel}</span>
       </span>
       {pct > 0 && (
         <span className={`text-[10px] rounded px-1 py-0.5 font-semibold shrink-0 ${item.trend === 'up' ? 'bg-emerald-900/60 text-emerald-300' : 'bg-red-900/60 text-red-300'}`}>
@@ -42,6 +52,7 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
   const [commodities, setCommodities] = useState([])
   const [loading, setLoading] = useState(true)
   const [filterCat, setFilterCat] = useState('all')
+  const [searchTerm, setSearchTerm] = useState('')
 
   useEffect(() => {
     commodityApi.getAll(
@@ -57,42 +68,62 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
     }).catch(() => setLoading(false))
   }, [location?.state, location?.district, location?.location_name])
 
-  const categories = ['all', ...new Set(commodities.map(c => c.category))]
-  const filtered = filterCat === 'all' ? commodities : commodities.filter(c => c.category === filterCat)
+  const filtered = commodities.filter(c => {
+    const matchesCat = filterCat === 'all' || c.category === filterCat
+    const q = searchTerm.trim().toLowerCase()
+    const matchesSearch = !q ||
+      c.name.toLowerCase().includes(q) ||
+      (c.name_kannada && c.name_kannada.includes(searchTerm)) ||
+      (c.name_hindi && c.name_hindi.includes(searchTerm)) ||
+      (c.market && c.market.toLowerCase().includes(q)) ||
+      (Array.isArray(c.by_products) && c.by_products.some(bp => bp.name?.toLowerCase().includes(q)))
+    return matchesCat && matchesSearch
+  })
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm">
-      <div className="w-full sm:max-w-2xl bg-white rounded-t-2xl sm:rounded-2xl max-h-[90vh] flex flex-col shadow-2xl">
+      <div className="w-full sm:max-w-3xl bg-white rounded-t-2xl sm:rounded-2xl max-h-[90vh] flex flex-col shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b bg-emerald-800 text-white rounded-t-2xl sm:rounded-t-2xl">
           <div>
             <h2 className="text-white font-bold text-lg flex items-center gap-2">
               <BarChart2 className="w-5 h-5 text-emerald-300" />
-              {activeState || 'Regional'} APMC Market Rates
+              {activeState || 'Pan-India'} APMC & FRP Market Rates
             </h2>
-            <p className="text-emerald-200 text-xs">Click any row to open 6-Year Historical Analytics & Cross-Mandi Comparison</p>
+            <p className="text-emerald-200 text-xs">Click any crop to open 6-Year Analytics, By-Products & Cross-Mandi Comparison</p>
           </div>
           <button onClick={onClose} className="text-white/80 hover:text-white p-1 rounded-full hover:bg-white/10">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Category filter */}
-        <div className="px-4 py-2 flex gap-2 overflow-x-auto border-b bg-gray-50">
-          {categories.map(cat => (
-            <button key={cat}
-              onClick={() => setFilterCat(cat)}
-              className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-colors
-                ${filterCat === cat ? 'bg-emerald-600 text-white' : 'bg-white text-gray-600 border hover:bg-emerald-50'}`}>
-              {cat.charAt(0).toUpperCase() + cat.slice(1)}
-            </button>
-          ))}
+        {/* Category filter pills & search */}
+        <div className="px-4 py-2.5 space-y-2 border-b bg-gray-50">
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+            {CATEGORY_PILLS.map(cat => (
+              <button key={cat.id}
+                onClick={() => setFilterCat(cat.id)}
+                className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors
+                  ${filterCat === cat.id ? 'bg-emerald-600 text-white shadow-xs' : 'bg-white text-gray-600 border hover:bg-emerald-50'}`}>
+                {cat.label}
+              </button>
+            ))}
+          </div>
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search crop, mandi, or by-product (e.g. Sugarcane, Jaggery, Mango, Tur)…"
+            className="w-full px-3 py-1.5 text-xs bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
         </div>
 
         {/* Table */}
         <div className="overflow-y-auto flex-1">
           {loading ? (
             <div className="flex items-center justify-center h-32 text-gray-400">Loading rates…</div>
+          ) : filtered.length === 0 ? (
+            <div className="flex items-center justify-center h-32 text-gray-400 text-xs">No commodities match your filter.</div>
           ) : (
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-gray-100 z-10">
@@ -107,9 +138,10 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
                 {filtered.map(c => {
                   const color = c.trend === 'up' ? 'text-emerald-600' : c.trend === 'down' ? 'text-red-500' : 'text-gray-500'
                   const arrow = c.trend === 'up' ? '▲' : c.trend === 'down' ? '▼' : '—'
+                  const unitLabel = c.unit === 'tonne' ? 'tonne' : (c.unit || 'quintal')
                   return (
                     <tr
-                      key={c.id}
+                      key={c.id || c.name}
                       onClick={() => {
                         onClose()
                         onSelectCommodity && onSelectCommodity(c.name)
@@ -117,16 +149,25 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
                       className="hover:bg-emerald-50 cursor-pointer transition-colors"
                     >
                       <td className="px-4 py-3">
-                        <div className="font-semibold text-gray-800 flex items-center gap-1.5 hover:text-emerald-700">
+                        <div className="font-semibold text-gray-800 flex flex-wrap items-center gap-1.5 hover:text-emerald-700">
                           <span>{getCommodityName(c.name) || c.name}</span>
                           <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-medium">Analytics →</span>
                         </div>
                         {c.name_kannada && <div className="text-xs text-gray-400">{c.name_kannada}</div>}
+                        {Array.isArray(c.by_products) && c.by_products.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {c.by_products.slice(0, 2).map((bp, i) => (
+                              <span key={i} className="text-[10px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.2 rounded">
+                                {bp.name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-xs text-gray-500">{c.market}</td>
                       <td className={`px-4 py-3 text-right font-bold ${color}`}>
                         {CURRENCY}{c.current_price.toLocaleString('en-IN')}
-                        <div className="text-[10px] font-normal text-gray-400">/{c.unit}</div>
+                        <div className="text-[10px] font-normal text-gray-500">₹/{unitLabel}</div>
                       </td>
                       <td className={`px-4 py-3 text-right text-xs font-semibold ${color}`}>
                         {arrow} {Math.abs(c.change_pct)}%

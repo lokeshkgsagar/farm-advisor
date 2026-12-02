@@ -127,6 +127,57 @@ const SAMPLE_PRESETS = [
   { label: 'Soil',             mode: 4, file: '/samples/sample_soil.jpg',        name: 'sample_soil.jpg' },
 ]
 
+const QUICK_CROP_PRESETS = [
+  {
+    id: 'sugarcane_red_rot',
+    label: 'Sugarcane Red Rot / Shoot Borer',
+    mode: 2,
+    prompt: 'Check for Sugarcane Red Rot or Early Shoot Borer and give exact per-acre treatment & drainage steps.',
+  },
+  {
+    id: 'tomato_late_blight',
+    label: 'Tomato / Potato Late Blight',
+    mode: 2,
+    prompt: 'Diagnose Tomato or Potato Late Blight / Early Blight and give dosage per 15L knapsack & PHI waiting days.',
+  },
+  {
+    id: 'onion_purple_blotch',
+    label: 'Onion Purple Blotch',
+    mode: 2,
+    prompt: 'Check for Onion Purple Blotch or Stemphylium blight and recommend spray frequency.',
+  },
+  {
+    id: 'banana_sigatoka',
+    label: 'Banana Sigatoka',
+    mode: 2,
+    prompt: 'Diagnose Banana Yellow/Black Sigatoka leaf spot and give organic & chemical spray schedule.',
+  },
+  {
+    id: 'mango_anthracnose',
+    label: 'Mango Anthracnose',
+    mode: 2,
+    prompt: 'Check for Mango Anthracnose or Powdery Mildew / Hopper and give safe fruiting-stage treatment.',
+  },
+  {
+    id: 'tur_pod_borer',
+    label: 'Pulses (Tur / Chana) Pod Borer',
+    mode: 2,
+    prompt: 'Check Tur (Arhar) or Chana for Pod Borer / Wilt and give IPM dosage per acre.',
+  },
+  {
+    id: 'groundnut_tikka',
+    label: 'Oilseeds (Groundnut / Soybean)',
+    mode: 2,
+    prompt: 'Check Groundnut Tikka Leaf Spot or Soybean Rust and recommend control.',
+  },
+  {
+    id: 'horticulture_crop_guide',
+    label: 'Fruits / Veg / Sugarcane ID',
+    mode: 1,
+    prompt: 'Identify this Fruit, Vegetable, Sugarcane, Pulse, or Oilseed crop and share spacing, irrigation & yield.',
+  },
+]
+
 function formatRangeOrValue(val, unit = '') {
   if (val == null || val === '') return null
   if (typeof val === 'object') {
@@ -340,6 +391,7 @@ export default function CameraScanner() {
   const [imageFile, setImageFile] = useState(null)
   const [imagePreview, setImagePreview] = useState(null)
   const [question, setQuestion] = useState('')
+  const [activeQuickPreset, setActiveQuickPreset] = useState(null)
   const [isListeningQuestion, setIsListeningQuestion] = useState(false)
   const [scanning, setScanning] = useState(false)
   const [result, setResult] = useState(null)
@@ -348,6 +400,14 @@ export default function CameraScanner() {
   const fileInputRef = useRef(null)
   const cameraInputRef = useRef(null)
   const speechRecRef = useRef(null)
+
+  const applyQuickCropPreset = (preset) => {
+    setError(null)
+    setResult(null)
+    setMode(preset.mode)
+    setQuestion(preset.prompt)
+    setActiveQuickPreset(preset.id)
+  }
 
   const loadSamplePreset = async (preset) => {
     try {
@@ -431,6 +491,7 @@ export default function CameraScanner() {
     setImageFile(null)
     setImagePreview(null)
     setQuestion('')
+    setActiveQuickPreset(null)
     setResult(null)
     setError(null)
   }
@@ -507,6 +568,32 @@ export default function CameraScanner() {
           </div>
         </div>
 
+        {/* Pan-Indian Crop & Disease Quick-Select Presets */}
+        <div>
+          <p className="text-xs font-semibold text-gray-500 mb-1.5 uppercase tracking-wide">
+            Quick-Select Crop & Disease Prompt (Fruits, Veg, Sugarcane, Pulses, Oilseeds)
+          </p>
+          <div className="flex flex-wrap gap-1.5 items-center">
+            {QUICK_CROP_PRESETS.map((qp) => {
+              const isSelected = activeQuickPreset === qp.id
+              return (
+                <button
+                  key={qp.id}
+                  type="button"
+                  onClick={() => applyQuickCropPreset(qp)}
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded-full border transition-colors ${
+                    isSelected
+                      ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs'
+                      : 'bg-emerald-50/60 hover:bg-emerald-100 text-emerald-900 border-emerald-200'
+                  }`}
+                >
+                  {qp.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
         {/* Image input */}
         {!imagePreview ? (
           <div className="flex gap-2">
@@ -549,7 +636,7 @@ export default function CameraScanner() {
               type="text"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              placeholder='e.g., "Can I spray this on paddy during flowering?"'
+              placeholder='e.g., "Check for Tomato Late Blight / Sugarcane Red Rot / Mango Anthracnose"'
               disabled={scanning}
               className="flex-1 text-xs rounded-xl border border-gray-300 px-3 py-2 bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
             />

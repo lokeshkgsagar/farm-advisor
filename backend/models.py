@@ -1,5 +1,6 @@
 """SQLAlchemy ORM models for Farm Advisor (Sprint 1 & Sprint 2)."""
 from datetime import datetime
+from typing import Optional
 from sqlalchemy import Column, Integer, String, Float, DateTime, Text, Boolean, ForeignKey, JSON
 from database import Base
 
@@ -11,7 +12,7 @@ class Commodity(Base):
     name = Column(String(100), nullable=False, index=True)
     name_kannada = Column(String(100))
     name_hindi = Column(String(100))
-    category = Column(String(50))          # grain, spice, plantation, vegetable, oilseed
+    category = Column(String(50))          # fruits, vegetables, sugarcane_cash, grains_pulses, oilseeds_plantation
     unit = Column(String(20), default="quintal")
     current_price = Column(Float, nullable=False)
     previous_price = Column(Float, nullable=False)
@@ -19,6 +20,7 @@ class Commodity(Base):
     max_price = Column(Float)
     market = Column(String(100), default="APMC Bangalore")
     state = Column(String(50), default="Karnataka")
+    by_products = Column(JSON, nullable=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
@@ -52,6 +54,7 @@ class MandiPriceCache(Base):
     max_price = Column(Float, nullable=False)
     modal_price = Column(Float, nullable=False)
     previous_price = Column(Float, nullable=True)
+    by_products = Column(JSON, nullable=True)
     source = Column(String(30), default="fallback")  # "data_gov" | "fallback"
     cached_at = Column(DateTime, default=datetime.utcnow, index=True)
 
@@ -103,6 +106,18 @@ class NewsArticle(Base):
     key_takeaways = Column(Text) # JSON string array
     action_url = Column(String(255))
     voice_query_prompt = Column(String(255))
+
+
+class NewsCache(Base):
+    __tablename__ = "news_cache"
+
+    state = Column(String(80), primary_key=True)
+    lang = Column(String(20), primary_key=True)
+    articles_json = Column(Text, nullable=False)
+    source = Column(String(40), default="fallback")
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    expires_at = Column(DateTime, nullable=True)
 
 
 class DairyProcurementRate(Base):
@@ -251,6 +266,31 @@ class Notification(Base):
     is_read = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
+    # RTC Landholding & Eligibility Engine fields
+    scheme_code = Column(String(100), nullable=True, index=True)
+    state = Column(String(50), default="Karnataka")
+    min_hectares = Column(Float, default=0.0)
+    max_hectares = Column(Float, nullable=True)
+    requires_rtc_ownership = Column(Boolean, default=False)
+    eligible_ownership_types = Column(JSON, default=list)
+    benefit_per_hectare = Column(Float, nullable=True)
+    max_subsidy_hectares = Column(Float, default=2.0)
+    subsidy_slabs = Column(JSON, nullable=True)
+    application_start_date = Column(String(20), nullable=True)  # YYYY-MM-DD
+    application_end_date = Column(String(20), nullable=True)    # YYYY-MM-DD
+    required_documents = Column(JSON, default=list)
+    apply_url = Column(String(255), nullable=True)
+
+
+class FarmerSchemeChecklist(Base):
+    __tablename__ = "farmer_scheme_checklists"
+
+    id = Column(Integer, primary_key=True, index=True)
+    farmer_id = Column(String(100), nullable=False, index=True)
+    scheme_id = Column(Integer, ForeignKey("notifications.id"), nullable=False, index=True)
+    checked_documents = Column(JSON, nullable=False, default=list)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
 
 class NotificationChecklistProgress(Base):
     __tablename__ = "notification_checklist_progress"
@@ -286,6 +326,8 @@ class FarmLedgerEntry(Base):
     description = Column(String(255), nullable=False)
     amount = Column(Float, nullable=False)
     notes = Column(Text)
+    entity_id = Column(Integer, nullable=True, index=True)
+    product_or_provider_name = Column(String(200), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -429,7 +471,23 @@ class UserLocation(Base):
     location_name = Column(String(255), nullable=True)
     language_code = Column(String(20), nullable=True)
     awaiting_language_choice = Column(Boolean, default=False)
+    rtc_ownership_type = Column(String(30), default="landless")
+    land_acres = Column(Float, default=0.0)
+    land_guntas = Column(Float, default=0.0)
+    land_hectares = Column(Float, default=0.0)
+    farmer_category = Column(String(30), default="landless")
+    has_fruits_id = Column(Boolean, default=False)
+    social_category = Column(String(20), default="general")
+    whatsapp_onboarding_step = Column(String(50), nullable=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    @property
+    def language(self) -> Optional[str]:
+        return self.language_code
+
+    @language.setter
+    def language(self, value: Optional[str]) -> None:
+        self.language_code = value
 
 
 class WhatsAppUserState(Base):
@@ -441,3 +499,198 @@ class WhatsAppUserState(Base):
     awaiting_location = Column(Boolean, default=False)
     pending_question = Column(Text, nullable=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+# ============================================================================
+# PRODUCT & SERVICE SUCCESS RATE ENGINE + BUSINESS LEDGER PORTALS
+# ============================================================================
+
+class CatalogEntity(Base):
+    __tablename__ = "catalog_entities"
+
+    id = Column(Integer, primary_key=True, index=True)
+    entity_type = Column(String(30), nullable=False, index=True)  # "product" | "service_provider"
+    name = Column(String(200), nullable=False, index=True)
+    category = Column(String(50), nullable=False, index=True)
+    # "water_pump", "machinery", "tools", "borewell", "mechanic", "electrician", "contract_service"
+    brand_or_specialty = Column(String(200), nullable=True)
+    district = Column(String(100), nullable=True, index=True)
+    state = Column(String(100), default="Karnataka", index=True)
+    contact_phone = Column(String(50), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class VerifiedReview(Base):
+    __tablename__ = "verified_reviews"
+
+    id = Column(Integer, primary_key=True, index=True)
+    entity_id = Column(Integer, ForeignKey("catalog_entities.id"), nullable=False, index=True)
+    reviewer_role = Column(String(30), nullable=False, default="farmer", index=True)  # "farmer" | "shop_owner"
+    farmer_name = Column(String(150), nullable=False)
+    district = Column(String(100), nullable=True)
+    linked_expense_id = Column(Integer, nullable=True, index=True)
+    outcome_status = Column(String(30), nullable=False, default="success")  # "success" | "average" | "complaint"
+    rating_score = Column(Integer, nullable=False, default=5)  # 1 to 5
+    tags = Column(JSON, nullable=False, default=list)
+    comment_text = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class BusinessLedgerEntry(Base):
+    __tablename__ = "business_ledger_entries"
+
+    id = Column(Integer, primary_key=True, index=True)
+    business_role = Column(String(30), nullable=False, index=True)  # "shop_owner" | "service_provider"
+    business_name = Column(String(200), nullable=False, index=True)
+    district = Column(String(100), nullable=True, index=True)
+    entry_date = Column(String(20), nullable=False, index=True)  # YYYY-MM-DD
+    item_or_service_name = Column(String(200), nullable=False)
+    entity_id = Column(Integer, ForeignKey("catalog_entities.id"), nullable=True, index=True)
+    quantity_or_units = Column(Float, nullable=False, default=1.0)
+    revenue_amount = Column(Float, nullable=False, default=0.0)
+    expense_cost = Column(Float, nullable=False, default=0.0)
+    credit_pending = Column(Float, nullable=False, default=0.0)
+    customer_impression = Column(String(30), nullable=False, default="positive")  # "positive" | "neutral" | "complaint"
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class DairyCollectionLog(Base):
+    __tablename__ = "dairy_collection_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    collection_date = Column(String(20), nullable=False, index=True)  # YYYY-MM-DD
+    shift = Column(String(10), nullable=False, default="AM")          # AM or PM
+    farmer_id = Column(String(40), nullable=True, index=True)
+    society_code = Column(String(60), nullable=True)
+    operator_name = Column(String(100), nullable=True)
+    litres = Column(Float, nullable=False)
+    fat_pct = Column(Float, nullable=False)
+    snf_pct = Column(Float, nullable=False)
+    base_rate = Column(Float, nullable=False, default=0.0)
+    state_incentive = Column(Float, nullable=False, default=0.0)
+    total_amount = Column(Float, nullable=False)
+    settled_to_finance = Column(Boolean, default=False, index=True)
+    is_corrected = Column(Boolean, default=False, index=True)
+    last_correction_reason = Column(String(300), nullable=True)
+    is_locked = Column(Boolean, nullable=False, default=True)
+    source_device = Column(String(60), nullable=True, default="AMCS-IOT-SCALE")
+    integrity_hash = Column(String(64), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class DairyMember(Base):
+    __tablename__ = "dairy_members"
+
+    id = Column(Integer, primary_key=True, index=True)
+    farmer_id = Column(String(40), nullable=False, unique=True, index=True)  # e.g. DCS-101
+    user_id = Column(String(100), nullable=True, index=True)  # links primary demo profile e.g. default_farmer
+    name = Column(String(150), nullable=False, index=True)
+    phone_number = Column(String(30), nullable=False, index=True)
+    village = Column(String(120), nullable=True)
+    cattle_count = Column(Integer, nullable=False, default=1)
+    bank_name = Column(String(120), nullable=True)
+    bank_account_last3 = Column(String(3), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class DairyPourAudit(Base):
+    __tablename__ = "dairy_pour_audits"
+
+    id = Column(Integer, primary_key=True, index=True)
+    pour_id = Column(Integer, ForeignKey("dairy_collection_logs.id"), nullable=False, index=True)
+    farmer_id = Column(String(40), nullable=True, index=True)
+    old_litres = Column(Float, nullable=False)
+    new_litres = Column(Float, nullable=False)
+    old_fat = Column(Float, nullable=False)
+    new_fat = Column(Float, nullable=False)
+    old_snf = Column(Float, nullable=False)
+    new_snf = Column(Float, nullable=False)
+    old_amount = Column(Float, nullable=False)
+    new_amount = Column(Float, nullable=False)
+    reason = Column(String(300), nullable=False)
+    edited_by = Column(String(100), nullable=False, default="Secretary")
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class DairySecurityAlert(Base):
+    __tablename__ = "dairy_security_alerts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    alert_type = Column(String(40), nullable=False, index=True)  # "TAMPER_ATTEMPT" | "HARDWARE_MALFUNCTION"
+    farmer_id = Column(String(40), nullable=True, index=True)
+    pour_id = Column(Integer, nullable=True, index=True)
+    details = Column(Text, nullable=False)
+    operator_name = Column(String(100), nullable=True)
+    sms_dispatched = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class MilkYieldCertificate(Base):
+    __tablename__ = "milk_yield_certificates"
+
+    id = Column(Integer, primary_key=True, index=True)
+    cert_number = Column(String(60), nullable=False, unique=True, index=True)
+    farmer_id = Column(String(40), nullable=False, index=True)
+    member_name = Column(String(150), nullable=False)
+    village = Column(String(120), nullable=True)
+    society_code = Column(String(60), nullable=True)
+    pashu_aadhaar_tag = Column(String(20), nullable=True)
+    cattle_breed = Column(String(80), nullable=False)
+    lactation_info = Column(String(60), nullable=False)
+    period_days = Column(Integer, nullable=False)
+    start_date = Column(String(20), nullable=False)
+    end_date = Column(String(20), nullable=False)
+    total_pours = Column(Integer, nullable=False, default=0)
+    total_litres = Column(Float, nullable=False, default=0.0)
+    avg_daily_litres = Column(Float, nullable=False, default=0.0)
+    peak_day_litres = Column(Float, nullable=False, default=0.0)
+    avg_fat = Column(Float, nullable=False, default=0.0)
+    avg_snf = Column(Float, nullable=False, default=0.0)
+    authorized_by = Column(String(120), nullable=False)
+    ledger_digest_hash = Column(String(64), nullable=False)
+    status = Column(String(30), nullable=False, default="AUTHORIZED")
+    issued_at = Column(DateTime, default=datetime.utcnow)
+
+
+class SmsOutboxLog(Base):
+    __tablename__ = "sms_outbox_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    recipient_phone = Column(String(30), nullable=False, default="+919999999999")
+    message_text = Column(String(320), nullable=False)
+    provider = Column(String(30), nullable=False, default="local_outbox")
+    status = Column(String(150), nullable=False, default="sent")
+    provider_message_id = Column(String(120), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+# ============================================================================
+# ROLE-BASED AUTHENTICATION & USER DIRECTORY
+# ============================================================================
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    role = Column(String(40), nullable=False, index=True)  # farmer | amcs_operator | agri_shop | service_provider
+    full_name = Column(String(150), nullable=False)
+    phone_number = Column(String(30), nullable=False, index=True)
+    pin_hash = Column(String(128), nullable=False)
+    village_or_city = Column(String(150), nullable=True)
+    linked_entity_id = Column(String(80), nullable=True, index=True)
+    business_or_license_info = Column(String(200), nullable=True)
+    is_verified = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class AuthOtp(Base):
+    __tablename__ = "auth_otps"
+
+    id = Column(Integer, primary_key=True, index=True)
+    phone_number = Column(String(30), nullable=False, index=True)
+    role = Column(String(40), nullable=False, index=True)
+    otp_code = Column(String(10), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    verified = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)

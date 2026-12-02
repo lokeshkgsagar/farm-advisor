@@ -17,6 +17,15 @@ WHATSAPP_VERIFY_TOKEN: str = os.getenv("WHATSAPP_VERIFY_TOKEN", "krishimitra_ver
 WHATSAPP_ACCESS_TOKEN: str = os.getenv("WHATSAPP_ACCESS_TOKEN", "").strip()
 WHATSAPP_PHONE_NUMBER_ID: str = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
 
+# Auth & RBAC configuration
+JWT_SECRET: str = (
+    os.getenv("JWT_SECRET", "").strip()
+    or "krishimitra-farm-advisor-jwt-secret-key-2026-dev-fallback"
+)
+JWT_ALGORITHM: str = "HS256"
+JWT_EXPIRE_HOURS: int = int(os.getenv("JWT_EXPIRE_HOURS", "168") or "168")
+AMCS_API_KEY: str = os.getenv("AMCS_API_KEY", "amcs-local-bridge-key").strip()
+
 
 def has_gemini() -> bool:
     return bool(GEMINI_API_KEY)

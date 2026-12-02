@@ -18,7 +18,7 @@ SUPPORTED_LANGUAGES: Dict[str, Dict[str, object]] = {
         "edge_tts_voice": "kn-IN-SapnaNeural",
         "edge_tts_fallback": "en-IN-NeerjaNeural",
         "aliases": [
-            "kn", "kn-in", "kannada", "kanada", "karnataka", "ಕನ್ನಡ",
+            "kn", "kn-in", "kannada", "kanada", "kannad", "karnataka", "ಕನ್ನಡ", "ಕನ್ನಡದಲ್ಲಿ",
         ],
     },
     "hi-IN": {
@@ -42,7 +42,7 @@ SUPPORTED_LANGUAGES: Dict[str, Dict[str, object]] = {
         "edge_tts_voice": "te-IN-ShrutiNeural",
         "edge_tts_fallback": "en-IN-NeerjaNeural",
         "aliases": [
-            "te", "te-in", "telugu", "telgu", "తెలుగు",
+            "te", "te-in", "telugu", "telgu", "telagu", "తెలుగు",
         ],
     },
     "ta-IN": {
@@ -54,7 +54,7 @@ SUPPORTED_LANGUAGES: Dict[str, Dict[str, object]] = {
         "edge_tts_voice": "ta-IN-PallaviNeural",
         "edge_tts_fallback": "en-IN-NeerjaNeural",
         "aliases": [
-            "ta", "ta-in", "tamil", "tamizh", "தமிழ்",
+            "ta", "ta-in", "tamil", "tamizh", "thamil", "தமிழ்",
         ],
     },
     "mr-IN": {
@@ -148,12 +148,28 @@ STATE_DEFAULT_LANGUAGE: Dict[str, str] = {
     "bihar": "hi-IN",
     "odisha": "en-IN",
     "delhi": "hi-IN",
+    "new delhi": "hi-IN",
     "jharkhand": "hi-IN",
     "chhattisgarh": "hi-IN",
     "uttarakhand": "hi-IN",
     "himachal pradesh": "hi-IN",
+    "jammu and kashmir": "hi-IN",
+    "ladakh": "hi-IN",
+    "chandigarh": "pa-IN",
+    "puducherry": "ta-IN",
     "goa": "mr-IN",
     "assam": "bn-IN",
+    "tripura": "bn-IN",
+    "lakshadweep": "ml-IN",
+    "dadra and nagar haveli and daman and diu": "gu-IN",
+    "daman and diu": "gu-IN",
+    "andaman and nicobar islands": "en-IN",
+    "sikkim": "en-IN",
+    "meghalaya": "en-IN",
+    "mizoram": "en-IN",
+    "nagaland": "en-IN",
+    "manipur": "en-IN",
+    "arunachal pradesh": "en-IN",
 }
 
 MAJOR_INDIAN_STATES: List[str] = [
@@ -230,10 +246,55 @@ def match_language_from_text(text: Optional[str]) -> Optional[str]:
 
 
 def get_default_language_for_state(state: Optional[str], default: str = "en-IN") -> str:
-    """Return default regional language code for an Indian state."""
+    """Return default regional language code for an Indian state or UT."""
     if not state:
         return default
-    return STATE_DEFAULT_LANGUAGE.get(state.strip().lower(), default)
+    cleaned = state.strip().lower()
+    if cleaned in STATE_DEFAULT_LANGUAGE:
+        return STATE_DEFAULT_LANGUAGE[cleaned]
+    for state_key, lang_code in STATE_DEFAULT_LANGUAGE.items():
+        if state_key in cleaned or cleaned in state_key:
+            return lang_code
+    return default
+
+
+def get_state_language(state: Optional[str], default: str = "en-IN") -> str:
+    """Alias for get_default_language_for_state."""
+    return get_default_language_for_state(state, default=default)
+
+
+def resolve_language_name(text: Optional[str], default: Optional[str] = None) -> Optional[str]:
+    """
+    Resolve a spoken or typed language name (English or native script, e.g.
+    'Kannada', 'ಕನ್ನಡ', 'Tamil', 'Hindi', 'Telugu', 'Marathi') to its exact
+    BCP-47 language code ('kn-IN', 'ta-IN', 'hi-IN', 'te-IN', 'mr-IN', etc.).
+    """
+    if not text or not text.strip():
+        return default
+    matched = match_language_from_text(text)
+    if matched:
+        return matched
+    # Also check cross-script Indic language names (e.g. "ಕನ್ನಡ", "हिंदी", "తెలుగు", etc.)
+    cross_script_aliases = {
+        "kn-IN": ("कन्नड़", "कन्नड", "కన్నడ", "கன்னடம்", "കന്നഡ", "ಕನ್ನಡದಲ್ಲಿ"),
+        "hi-IN": ("ಹಿಂದಿ", "హిందీ", "హింది", "ஹிந்தி", "இந்தி", "ഹിന്ദി", "हिंदी में", "हिन्दी में"),
+        "te-IN": ("ತೆಲುಗು", "तेलुगु", "तेलुगू", "தெலுங்கு", "തെലുങ്ക്", "తెలుగులో"),
+        "ta-IN": ("ತಮಿಳು", "तमिल", "तमिळ", "తమిళం", "തമിഴ്", "தமிழில்"),
+        "mr-IN": ("ಮರಾಠಿ", "मराठी", "మరాఠీ", "மராத்தி", "മറാത്തി", "मराठीत"),
+        "ml-IN": ("ಮಲಯಾಳಂ", "मलयालम", "మలయాళం", "மலையாளம்", "മലയാളത്തിൽ"),
+        "bn-IN": ("ಬಂಗಾಳಿ", "बंगाली", "बांग्ला", "బెంగాలీ", "வங்காளம்", "ബംഗാളി", "বাংলায়"),
+        "gu-IN": ("ಗುಜರಾತಿ", "गुजराती", "గుజరాతీ", "குஜராத்தி", "ഗുജറാത്തി", "ગુજરાતીમાં"),
+        "pa-IN": ("ಪಂಜಾಬಿ", "पंजाबी", "పంజాబీ", "பஞ்சாபி", "പഞ്ചാബി", "ਪੰਜਾਬੀ ਵਿੱਚ"),
+    }
+    stripped = text.strip()
+    for code, terms in cross_script_aliases.items():
+        if any(term in stripped for term in terms):
+            return code
+    # Try exact code normalization (e.g. 'kn', 'ta-IN')
+    norm = normalize_language_code(stripped, default="__UNKNOWN__")
+    if norm not in ("__UNKNOWN__", "auto"):
+        return norm
+    return default
 
 
 def get_edge_tts_voice(lang_code: Optional[str]) -> str:

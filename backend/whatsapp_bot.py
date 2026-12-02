@@ -11,6 +11,7 @@ Handles:
 """
 import asyncio
 import base64
+import json
 import logging
 import os
 import re
@@ -28,8 +29,10 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 import config
+import database
 import language_config
 import location_service
+import scheme_service
 from routers import scan, voice
 
 logger = logging.getLogger("whatsapp_bot")
@@ -155,6 +158,9 @@ class WhatsAppSimulateRequest(BaseModel):
     latitude: Optional[float] = Field(default=None, description="Latitude for simulated location message")
     longitude: Optional[float] = Field(default=None, description="Longitude for simulated location message")
     location_name: Optional[str] = Field(default=None, description="Optional location label")
+    button_id: Optional[str] = Field(default=None, description="Optional interactive button reply ID")
+    interactive: Optional[Dict[str, Any]] = Field(default=None, description="Optional raw interactive payload")
+    simulated_transcript: Optional[str] = Field(default=None, description="Optional transcript for UI simulator voice-note presets")
     entry: Optional[List[Dict[str, Any]]] = Field(default=None, description="Standard Meta Graph API webhook entry payload")
 
     class Config:
@@ -214,13 +220,36 @@ def format_scan_result_for_whatsapp(scan_data: Dict[str, Any], language: str = "
         if retake_msg:
             return retake_msg
 
+    mode = scan_data.get("mode", "crop")
+
+    # 1b. Bhoomi RTC (Pahani) Auto-Fill confirmation
+    if mode == "rtc" or result.get("is_bhoomi_rtc"):
+        prof = result.get("profile_updated") or {}
+        acres = prof.get("land_acres", result.get("rtc_acres", 0.0))
+        guntas = prof.get("land_guntas", result.get("rtc_guntas", 0.0))
+        hectares = prof.get("land_hectares", 0.0)
+        cat = (prof.get("farmer_category") or "").replace("_", " ").title()
+        rtc_lines = [
+            "📜 *Bhoomi RTC (Pahani) Verified & Profile Updated!*",
+            f"• *Land Extent:* {acres:g} Acres {guntas:g} Guntas ({hectares:.2f} ha)",
+        ]
+        if cat:
+            rtc_lines.append(f"• *Farmer Category:* {cat}")
+        if result.get("rtc_survey_number"):
+            rtc_lines.append(f"• *Survey / Hissa No.:* {result['rtc_survey_number']}")
+        if result.get("rtc_owner_name"):
+            rtc_lines.append(f"• *Pattadar / Owner:* {result['rtc_owner_name']}")
+        if result.get("rtc_checklist_marked"):
+            rtc_lines.append("• *Checklist Updated:* ✅ Digitally Signed RTC marked ready across schemes")
+        rtc_lines.append("\nReply *schemes* anytime to see your eligible subsidies & pending documents.")
+        return "\n".join(rtc_lines)
+
     # 2. Prefer Gemini's native-language formatted_whatsapp_reply when rich & present
     formatted = (result.get("formatted_whatsapp_reply") or "").strip()
     if formatted:
         return formatted
 
     # 3. Fallback structural formatting purely from Gemini's JSON output
-    mode = scan_data.get("mode", "crop")
     lines = []
     if result.get("direct_answer_to_question"):
         lines.append(f"💬 {result['direct_answer_to_question']}\n")
@@ -509,76 +538,86 @@ MIME_TO_EXT = {
     "image/png": ".png",
 }
 
-GREETING_TRIGGERS = {"hi", "hello", "namaskara", "namaste", "start", "hey", "ನಮಸ್ಕಾರ", "नमस्ते"}
+GREETING_TRIGGERS = {
+    "hi", "hello", "namaskara", "namaste", "reset", "update profile",
+    "start", "hey", "ನಮಸ್ಕಾರ", "नमस्ते",
+}
+PROFILE_ONBOARDING_TRIGGERS = {"profile", "land", "schemes", "scheme", "rtc", "my profile", "my schemes"}
 
-STATE_TO_LANGUAGE = {
-    "karnataka": "kn-IN",
-    "maharashtra": "mr-IN",
-    "goa": "mr-IN",
-    "andhra pradesh": "te-IN",
-    "telangana": "te-IN",
-    "tamil nadu": "ta-IN",
-    "puducherry": "ta-IN",
-    "uttar pradesh": "hi-IN",
-    "madhya pradesh": "hi-IN",
-    "rajasthan": "hi-IN",
-    "bihar": "hi-IN",
-    "haryana": "hi-IN",
-    "chhattisgarh": "hi-IN",
-    "jharkhand": "hi-IN",
-    "uttarakhand": "hi-IN",
-    "himachal pradesh": "hi-IN",
-    "delhi": "hi-IN",
-    "kerala": "ml-IN",
-    "lakshadweep": "ml-IN",
+STATE_TO_LANGUAGE = dict(language_config.STATE_DEFAULT_LANGUAGE)
+
+STAGE1_LOCATION_PROMPTS = {
+    "en-IN": (
+        "🙏 Namaskara! Welcome to KrishiMitra Farm Advisor.\n"
+        "Please send a *voice note*, type, or share your *GPS location pin* telling me your "
+        "*current village, district, or state* (e.g., 'Shivamogga, Karnataka' or 'Pune, Maharashtra')."
+    ),
+    "kn-IN": (
+        "🙏 ನಮಸ್ಕಾರ! ಕೃಷಿ ಮಿತ್ರ ಫಾರ್ಮ್ ಅಡ್ವೈಸರ್‌ಗೆ ಸ್ವಾಗತ.\n"
+        "ದಯವಿಟ್ಟು ನಿಮ್ಮ *ಪ್ರಸ್ತುತ ಗ್ರಾಮ, ಜಿಲ್ಲೆ ಅಥವಾ ರಾಜ್ಯದ ಹೆಸರನ್ನು* *ಧ್ವನಿ ಸಂದೇಶ (Voice Note)*, "
+        "ಪಠ್ಯ ಅಥವಾ *GPS ಲೊಕೇಶನ್ ಪಿನ್* ಮೂಲಕ ತಿಳಿಸಿ (ಉದಾ: 'Shivamogga, Karnataka')."
+    ),
+    "hi-IN": (
+        "🙏 नमस्ते! कृषि मित्र फार्म एडवाइजर में आपका स्वागत है।\n"
+        "कृपया *वॉइस नोट*, टेक्स्ट या *GPS लोकेशन पिन* द्वारा अपना *वर्तमान गाँव, जिला या राज्य* बताएं "
+        "(जैसे 'Pune, Maharashtra' या 'Lucknow, Uttar Pradesh')।"
+    ),
 }
 
 NATIVE_ONBOARDING_PROMPTS = {
     "kn-IN": (
-        "ನಿಮ್ಮ ಸ್ಥಳ {district}, {state} ಎಂದು ಗುರುತಿಸಲಾಗಿದೆ. "
-        "ನಿಮ್ಮ ಭಾಷೆ ಕನ್ನಡವಾಗಿದ್ದರೆ ಕೆಳಗಿನ ಬಟನ್ ಒತ್ತಿ ಮತ್ತು ನಿಮ್ಮ ಪ್ರಶ್ನೆಯನ್ನು ಕೇಳಿ. "
-        "ನಿಮ್ಮ ಭಾಷೆ ಕನ್ನಡವಲ್ಲದಿದ್ದರೆ, ಧ್ವನಿ ಸಂದೇಶದ ಮೂಲಕ ನಿಮ್ಮ ಭಾಷೆಯನ್ನು ತಿಳಿಸಿ."
+        "📍 ನಿಮ್ಮ ಸ್ಥಳ *{district}, {state}* ಎಂದು ಗುರುತಿಸಲಾಗಿದೆ. "
+        "ನೀವು *ಕನ್ನಡ* ಭಾಷೆಯಲ್ಲಿ ಮುಂದುವರಿಯಲು ಬಯಸುವಿರಾ? ಅಥವಾ ಧ್ವನಿ ಸಂದೇಶದ ಮೂಲಕ ಬೇರೆ ಭಾಷೆಯ ಹೆಸರನ್ನು ತಿಳಿಸಿ."
     ),
     "mr-IN": (
-        "तुमचे ठिकाण {district}, {state} म्हणून ओळखले गेले आहे. "
-        "तुमची भाषा मराठी असल्यास खालील बटण दाबा आणि तुमचा प्रश्न विचारा. "
-        "जर तुमची भाषा मराठी नसेल, तर व्हॉइस मेसेजद्वारे तुमची भाषा सांगा."
+        "📍 तुमचे ठिकाण *{district}, {state}* म्हणून ओळखले गेले आहे. "
+        "तुम्हाला *मराठी* भाषेत पुढे जायचे आहे का? किंवा व्हॉइस मेसेजद्वारे दुसऱ्या भाषेचे नाव सांगा."
     ),
     "te-IN": (
-        "మీ స్థానం {district}, {state} గా గుర్తించబడింది. "
-        "మీ భాష తెలుగు అయితే కింది బటన్ నొక్కి మీ ప్రశ్న అడగండి. "
-        "మీ భాష తెలుగు కాకపోతే, వాయిస్ మెసేజ్ ద్వారా మీ భాషను తెలియజేయండి."
+        "📍 మీ స్థానం *{district}, {state}* గా గుర్తించబడింది. "
+        "మీరు *తెలుగు* భాషలో కొనసాగాలనుకుంటున్నారా? లేదా వాయిస్ మెసేజ్ ద్వారా మరో భాష పేరు చెప్పండి."
     ),
     "ta-IN": (
-        "உங்கள் இடம் {district}, {state} என கண்டறியப்பட்டது. "
-        "உங்கள் மொழி தமிழ் என்றால் கீழே உள்ள பொத்தானை அழுத்தி உங்கள் கேள்வியைக் கேளுங்கள். "
-        "உங்கள் மொழி தமிழ் இல்லையென்றால், குரல் செய்தி மூலம் உங்கள் மொழியைத் தெரிவிக்கவும்."
+        "📍 உங்கள் இடம் *{district}, {state}* என கண்டறியப்பட்டது. "
+        "நீங்கள் *தமிழ்* மொழியில் தொடர விரும்புகிறீர்களா? அல்லது குரல் செய்தி மூலம் வேறு மொழியின் பெயரைச் சொல்லுங்கள்."
     ),
     "hi-IN": (
-        "आपका स्थान {district}, {state} के रूप में पहचाना गया है। "
-        "यदि आपकी भाषा हिंदी है तो नीचे दिया गया बटन दबाएं और अपना प्रश्न पूछें। "
-        "यदि आपकी भाषा हिंदी नहीं है, तो वॉइस मैसेज द्वारा अपनी भाषा बताएं।"
+        "📍 आपका स्थान *{district}, {state}* के रूप में पहचाना गया है। "
+        "क्या आप *हिन्दी* में जारी रखना चाहते हैं? या वॉइस नोट में किसी अन्य भाषा का नाम बताएं।"
     ),
     "ml-IN": (
-        "നിങ്ങളുടെ സ്ഥലം {district}, {state} ആയി കണ്ടെത്തിയിട്ടുണ്ട്. "
-        "നിങ്ങളുടെ ഭാഷ മലയാളം ആണെങ്കിൽ താഴെയുള്ള ബട്ടൺ അമർത്തി ചോദ്യം ചോദിക്കുക. "
-        "നിങ്ങളുടെ ഭാഷ മലയാളം അല്ലെങ്കിൽ, വോയ്‌സ് മെസ്സേജിലൂടെ നിങ്ങളുടെ ഭാഷ അറിയിക്കുക."
+        "📍 നിങ്ങളുടെ സ്ഥലം *{district}, {state}* ആയി കണ്ടെത്തിയിട്ടുണ്ട്. "
+        "നിങ്ങൾക്ക് *മലയാളം* ഭാഷയിൽ തുടരണോ? അല്ലെങ്കിൽ വോയ്‌സ് നോട്ടിൽ മറ്റൊരു ഭാഷയുടെ പേര് പറയുക."
+    ),
+    "bn-IN": (
+        "📍 আপনার স্থান *{district}, {state}* হিসেবে চিহ্নিত হয়েছে। "
+        "আপনি কি *বাংলা* ভাষায় এগিয়ে যেতে চান? অথবা ভয়েস নোটে অন্য কোনো ভাষার নাম বলুন।"
+    ),
+    "gu-IN": (
+        "📍 તમારું સ્થળ *{district}, {state}* તરીકે ઓળખાયું છે. "
+        "શું તમે *ગુજરાતી* ભાષામાં આગળ વધવા માંગો છો? અથવા વૉઇસ નોટમાં બીજી ભાષાનું નામ જણાવો."
+    ),
+    "pa-IN": (
+        "📍 ਤੁਹਾਡਾ ਸਥਾਨ *{district}, {state}* ਵਜੋਂ ਪਛਾਣਿਆ ਗਿਆ ਹੈ। "
+        "ਕੀ ਤੁਸੀਂ *ਪੰਜਾਬੀ* ਭਾਸ਼ਾ ਵਿੱਚ ਜਾਰੀ ਰੱਖਣਾ ਚਾਹੁੰਦੇ ਹੋ? ਜਾਂ ਵੌਇਸ ਨੋਟ ਵਿੱਚ ਕਿਸੇ ਹੋਰ ਭਾਸ਼ਾ ਦਾ ਨਾਮ ਦੱਸੋ।"
     ),
     "en-IN": (
-        "Your location has been detected as {district}, {state}. "
-        "If your preferred language is English, tap the button below and ask your question. "
-        "Otherwise, tap Other Language and tell me your preferred language."
+        "📍 Your location has been detected as *{district}, {state}*. "
+        "Would you like to continue in *English*, or send another language name in a voice note?"
     ),
 }
 
-NATIVE_LANGUAGE_BUTTONS = {
-    "kn-IN": ("ಹೌದು, ಕನ್ನಡ", "ಬೇರೆ ಭಾಷೆ"),
-    "mr-IN": ("होय, मराठी", "इतर भाषा"),
-    "te-IN": ("అవును, తెలుగు", "ఇతర భాష"),
-    "ta-IN": ("ஆம், தமிழ்", "வேறு மொழி"),
-    "hi-IN": ("हाँ, हिंदी", "अन्य भाषा"),
-    "ml-IN": ("അതെ, മലയാളം", "മറ്റൊരു ഭാഷ"),
-    "en-IN": ("Yes, English", "Other Language"),
+LANGUAGE_CONFIRMED_THANKS = {
+    "kn-IN": "✅ ಧನ್ಯವಾದಗಳು! ನಿಮ್ಮ ಭಾಷೆ *ಕನ್ನಡ* ಎಂದು ಉಳಿಸಲಾಗಿದೆ.",
+    "mr-IN": "✅ धन्यवाद! तुमची भाषा *मराठी* म्हणून सेव्ह केली आहे.",
+    "te-IN": "✅ ధన్యవాదాలు! మీ భాష *తెలుగు* గా సేవ్ చేయబడింది.",
+    "ta-IN": "✅ நன்றி! உங்கள் மொழி *தமிழ்* என சேமிக்கப்பட்டது.",
+    "hi-IN": "✅ धन्यवाद! आपकी भाषा *हिन्दी* के रूप में सेव हो गई है।",
+    "ml-IN": "✅ നന്ദി! നിങ്ങളുടെ ഭാഷ *മലയാളം* ആയി സേവ് ചെയ്തിട്ടുണ്ട്.",
+    "bn-IN": "✅ ধন্যবাদ! আপনার ভাষা *বাংলা* হিসেবে সংরক্ষণ করা হয়েছে।",
+    "gu-IN": "✅ આભાર! તમારી ભાષા *ગુજરાતી* તરીકે સાચવવામાં આવી છે.",
+    "pa-IN": "✅ ਧੰਨਵਾਦ! ਤੁਹਾਡੀ ਭਾਸ਼ਾ *ਪੰਜਾਬੀ* ਵਜੋਂ ਸੁਰੱਖਿਅਤ ਕੀਤੀ ਗਈ ਹੈ।",
+    "en-IN": "✅ Thank you! Your language has been set to *English*.",
 }
 
 LANGUAGE_CONFIRMED_MESSAGES = {
@@ -588,11 +627,157 @@ LANGUAGE_CONFIRMED_MESSAGES = {
     "ta-IN": "✅ உங்கள் மொழி (தமிழ்) மற்றும் இடம் சேமிக்கப்பட்டது. இப்போது நீங்கள் குரல் செய்தி அல்லது பயிர்/மருந்து புகைப்படம் அனுப்பி கேள்வி கேட்கலாம்.",
     "hi-IN": "✅ आपकी भाषा (हिंदी) और स्थान सेव हो गया है। अब आप कोई भी वॉइस सवाल या फसल/कीटनाशक की फोटो भेज सकते हैं।",
     "ml-IN": "✅ നിങ്ങളുടെ ഭാഷയും (മലയാളം) സ്ഥലവും സേവ് ചെയ്തിട്ടുണ്ട്. ഇപ്പോൾ നിങ്ങൾക്ക് ശബ്ദ സന്ദേശമോ വിളയുടെ/കീടനാശിനിയുടെ ഫോട്ടോയോ അയച്ച് ചോദ്യങ്ങൾ ചോദിക്കാം.",
+    "bn-IN": "✅ আপনার ভাষা (বাংলা) এবং অবস্থান সংরক্ষণ করা হয়েছে। এখন আপনি ভয়েস বা ফসলের ছবি পাঠিয়ে প্রশ্ন করতে পারেন।",
+    "gu-IN": "✅ તમારી ભાષા (ગુજરાતી) અને સ્થાન સાચવવામાં આવ્યું છે. હવે તમે વૉઇસ અથવા પાકનો ફોટો મોકલીને પ્રશ્ન પૂછી શકો છો.",
+    "pa-IN": "✅ ਤੁਹਾਡੀ ਭਾਸ਼ਾ (ਪੰਜਾਬੀ) ਅਤੇ ਸਥਾਨ ਸੁਰੱਖਿਅਤ ਹੋ ਗਿਆ ਹੈ। ਹੁਣ ਤੁਸੀਂ ਵੌਇਸ ਜਾਂ ਫ਼ਸਲ ਦੀ ਫੋਟੋ ਭੇਜ ਕੇ ਸਵਾਲ ਪੁੱਛ ਸਕਦੇ ਹੋ।",
     "en-IN": "✅ Your language (English) and location are set! You can now send any voice question or crop/pesticide photo.",
 }
 
+RTC_OWNERSHIP_PROMPTS = {
+    "kn-IN": (
+        "🌾 *ಭೂಮಿ ದಾಖಲೆ / RTC (ಪಹಣಿ) ವಿವರ (ಹಂತ 1/3)*\n\n"
+        "ನಿಮ್ಮ ಹೆಸರಿನಲ್ಲಿ Bhoomi RTC / ಜಮೀನು ದಾಖಲೆ ಇದೆಯೇ? ಕೆಳಗಿನ ಬಟನ್ ಆಯ್ಕೆಮಾಡಿ:"
+    ),
+    "hi-IN": (
+        "🌾 *भूमि रिकॉर्ड / RTC खतौनी विवरण (चरण 1/3)*\n\n"
+        "क्या आपके नाम पर जमीन का RTC / खतौनी रिकॉर्ड है? नीचे एक विकल्प चुनें:"
+    ),
+    "te-IN": (
+        "🌾 *భూమి రికార్డులు / RTC వివరాలు (దశ 1/3)*\n\n"
+        "మీ పేరు మీద భూమి పట్టా / RTC రికార్డు ఉందా? దిగువ బటన్‌ను ఎంచుకోండి:"
+    ),
+    "ta-IN": (
+        "🌾 *நில ஆவணம் / RTC விவரம் (படி 1/3)*\n\n"
+        "உங்கள் பெயரில் நில பட்டா / RTC ஆவணம் உள்ளதா? கீழே உள்ள பொத்தானைத் தேர்ந்தெடுக்கவும்:"
+    ),
+    "mr-IN": (
+        "🌾 *जमीन नोंद / RTC (७/१२) तपशील (टप्पा १/३)*\n\n"
+        "तुमच्या नावावर जमीन RTC / ७/१२ उतारा आहे का? खालील बटण निवडा:"
+    ),
+    "ml-IN": (
+        "🌾 *ഭൂമി രേഖകൾ / RTC വിവരം (ഘട്ടം 1/3)*\n\n"
+        "നിങ്ങളുടെ പേരിൽ ഭൂമി രേഖ / RTC ഉണ്ടോ? താഴെയുള്ള ബട്ടൺ തിരഞ്ഞെടുക്കുക:"
+    ),
+    "bn-IN": (
+        "🌾 *জমির রেকর্ড / RTC তথ্য (ধাপ ১/৩)*\n\n"
+        "আপনার নামে কি জমির রেকর্ড / RTC আছে? নিচের একটি বোতাম নির্বাচন করুন:"
+    ),
+    "gu-IN": (
+        "🌾 *જમીન રેકોર્ડ / RTC વિગત (તબક્કો ૧/૩)*\n\n"
+        "શું તમારા નામે જમીનનો રેકોર્ડ / ૭/૧૨ RTC છે? નીચેનો વિકલ્પ પસંદ કરો:"
+    ),
+    "pa-IN": (
+        "🌾 *ਜ਼ਮੀਨੀ ਰਿਕਾਰਡ / RTC ਵੇਰਵਾ (ਪੜਾਅ 1/3)*\n\n"
+        "ਕੀ ਤੁਹਾਡੇ ਨਾਮ 'ਤੇ ਜ਼ਮੀਨ ਦੀ ਜਮ੍ਹਾਂਬੰਦੀ / RTC ਹੈ? ਹੇਠਾਂ ਦਿੱਤਾ ਬਟਨ ਚੁਣੋ:"
+    ),
+    "en-IN": (
+        "🌾 *RTC / Land Records Profile (Step 1/3)*\n\n"
+        "Let's check which government schemes match your landholding.\n"
+        "Do you have a Bhoomi RTC (Pahani) / Land Record in your name?"
+    ),
+}
+
+LAND_EXTENT_PROMPTS = {
+    "kn-IN": (
+        "📏 *ಹಂತ 2/3: ಸಾಗುವಳಿ ಜಮೀನಿನ ವಿಸ್ತೀರ್ಣ*\n\n"
+        "ನಿಮ್ಮ ಕೃಷಿ ಭೂಮಿ ಎಷ್ಟು *ಎಕರೆ ಮತ್ತು ಗುಂಟೆ* ಇದೆ?\n"
+        "• *ಧ್ವನಿ ಸಂದೇಶ (Voice Note)* ಕಳುಹಿಸಿ (ಉದಾ: '3 ಎಕರೆ 10 ಗುಂಟೆ')\n"
+        "• ಅಥವಾ ಟೈಪ್ ಮಾಡಿ (ಉದಾ: `3 acres 10 guntas`)\n"
+        "• ಅಥವಾ ನಿಮ್ಮ *Bhoomi RTC (ಪಹಣಿ) ಫೋಟೋ* ಕಳುಹಿಸಿ."
+    ),
+    "hi-IN": (
+        "📏 *चरण 2/3: कृषि भूमि का क्षेत्रफल*\n\n"
+        "आपके पास कितने *एकड़ और गुंठा* खेती की जमीन है?\n"
+        "• *वॉइस नोट* भेजें, टेक्स्ट टाइप करें (`3 acres 10 guntas`), या अपनी *Bhoomi RTC / खतौनी की फोटो* भेजें।"
+    ),
+    "te-IN": (
+        "📏 *దశ 2/3: సాగు భూమి విస్తీర్ణం*\n\n"
+        "మీ వద్ద ఎన్ని *ఎకరాలు మరియు గుంటలు* భూమి ఉంది?\n"
+        "• *వాయిస్ నోట్* పంపండి, టైప్ చేయండి (`3 acres 10 guntas`), లేదా *Bhoomi RTC ఫోటో* పంపండి."
+    ),
+    "ta-IN": (
+        "📏 *படி 2/3: சாகுபடி நில அளவு*\n\n"
+        "உங்களிடம் எத்தனை *ஏக்கர் மற்றும் குண்டா* நிலம் உள்ளது?\n"
+        "• *குரல் செய்தி* அனுப்பவும், தட்டச்சு செய்யவும் (`3 acres 10 guntas`), அல்லது *Bhoomi RTC புகைப்படம்* அனுப்பவும்."
+    ),
+    "mr-IN": (
+        "📏 *टप्पा २/३: लागवडीयोग्य जमिनीचे क्षेत्रफळ*\n\n"
+        "तुमच्याकडे किती *एकर आणि गुंठे* जमीन आहे?\n"
+        "• *व्हॉइस नोट* पाठवा, टाइप करा (`3 acres 10 guntas`), किंवा *Bhoomi RTC फोटो* पाठवा."
+    ),
+    "ml-IN": (
+        "📏 *ഘട്ടം 2/3: കൃഷിഭൂമിയുടെ വിസ്തീർണ്ണം*\n\n"
+        "നിങ്ങൾക്ക് എത്ര *ഏക്കറും ഗുണ്ടയും* ഭൂമിയുണ്ട്?\n"
+        "• *വോയ്‌സ് നോട്ട്* അയയ്ക്കുക, ടൈപ്പ് ചെയ്യുക (`3 acres 10 guntas`), അല്ലെങ്കിൽ *Bhoomi RTC ഫോട്ടോ* അയയ്ക്കുക."
+    ),
+    "bn-IN": (
+        "📏 *ধাপ ২/৩: চাষযোগ্য জমির পরিমাণ*\n\n"
+        "আপনার কত *একর ও গুন্ঠা* জমি আছে?\n"
+        "• *ভয়েস নোট* পাঠান, টাইপ করুন (`3 acres 10 guntas`), অথবা *Bhoomi RTC ছবি* পাঠান।"
+    ),
+    "gu-IN": (
+        "📏 *તબક્કો ૨/૩: ખેતીલાયક જમીનનું ક્ષેત્રફળ*\n\n"
+        "તમારી પાસે કેટલા *એકર અને ગુંઠા* જમીન છે?\n"
+        "• *વૉઇસ નોટ* મોકલો, ટાઇપ કરો (`3 acres 10 guntas`), અથવા *Bhoomi RTC ફોટો* મોકલો."
+    ),
+    "pa-IN": (
+        "📏 *ਪੜਾਅ 2/3: ਖੇਤੀਬਾੜੀ ਜ਼ਮੀਨ ਦਾ ਰਕਬਾ*\n\n"
+        "ਤੁਹਾਡੇ ਕੋਲ ਕਿੰਨੇ *ਏਕੜ ਅਤੇ ਗੁੰਠੇ* ਜ਼ਮੀਨ ਹੈ?\n"
+        "• *ਵੌਇਸ ਨੋਟ* ਭੇਜੋ, ਟਾਈਪ ਕਰੋ (`3 acres 10 guntas`), ਜਾਂ *Bhoomi RTC ਫੋਟੋ* ਭੇਜੋ।"
+    ),
+    "en-IN": (
+        "📏 *Step 2/3: Cultivable Land Extent*\n\n"
+        "How much cultivable land do you have in *Acres & Guntas*?\n"
+        "Reply with a *voice note*, *text* (e.g., `3 acres 10 guntas`), or send a *photo of your Bhoomi RTC (Pahani)*."
+    ),
+}
+
+FRUITS_ID_PROMPTS = {
+    "kn-IN": (
+        "📏 *ದಾಖಲಾದ ಜಮೀನು:* {acres:g} ಎಕರೆ {guntas:g} ಗುಂಟೆ ({hectares:.2f} ha • {cat_label})\n\n"
+        "*ಹಂತ 3/3:* ನಿಮ್ಮ ಬಳಿ *FRUITS Farmer ID (FID)* ಇದೆಯೇ?"
+    ),
+    "hi-IN": (
+        "📏 *दर्ज भूमि:* {acres:g} एकड़ {guntas:g} गुंठा ({hectares:.2f} ha • {cat_label})\n\n"
+        "*चरण 3/3:* क्या आपके पास *FRUITS Farmer ID (FID)* है?"
+    ),
+    "te-IN": (
+        "📏 *నమోదైన భూమి:* {acres:g} ఎకరాలు {guntas:g} గుంటలు ({hectares:.2f} ha • {cat_label})\n\n"
+        "*దశ 3/3:* మీ వద్ద *FRUITS Farmer ID (FID)* ఉందా?"
+    ),
+    "ta-IN": (
+        "📏 *பதிவு செய்யப்பட்ட நிலம்:* {acres:g} ஏக்கர் {guntas:g} குண்டா ({hectares:.2f} ha • {cat_label})\n\n"
+        "*படி 3/3:* உங்களிடம் *FRUITS Farmer ID (FID)* உள்ளதா?"
+    ),
+    "mr-IN": (
+        "📏 *नोंदवलेली जमीन:* {acres:g} एकर {guntas:g} गुंठे ({hectares:.2f} ha • {cat_label})\n\n"
+        "*टप्पा ३/३:* तुमच्याकडे *FRUITS Farmer ID (FID)* आहे का?"
+    ),
+    "ml-IN": (
+        "📏 *രേഖപ്പെടുത്തിയ ഭൂമി:* {acres:g} ഏക്കർ {guntas:g} ഗുണ്ട ({hectares:.2f} ha • {cat_label})\n\n"
+        "*ഘട്ടം 3/3:* നിങ്ങൾക്ക് *FRUITS Farmer ID (FID)* ഉണ്ടോ?"
+    ),
+    "bn-IN": (
+        "📏 *নথিভুক্ত জমি:* {acres:g} একর {guntas:g} গুন্ঠা ({hectares:.2f} ha • {cat_label})\n\n"
+        "*ধাপ ৩/৩:* আপনার কি *FRUITS Farmer ID (FID)* আছে?"
+    ),
+    "gu-IN": (
+        "📏 *નોંધાયેલી જમીન:* {acres:g} એકર {guntas:g} ગુંઠા ({hectares:.2f} ha • {cat_label})\n\n"
+        "*તબક્કો ૩/૩:* શું તમારી પાસે *FRUITS Farmer ID (FID)* છે?"
+    ),
+    "pa-IN": (
+        "📏 *ਦਰਜ ਜ਼ਮੀਨ:* {acres:g} ਏਕੜ {guntas:g} ਗੁੰਠੇ ({hectares:.2f} ha • {cat_label})\n\n"
+        "*ਪੜਾਅ 3/3:* ਕੀ ਤੁਹਾਡੇ ਕੋਲ *FRUITS Farmer ID (FID)* ਹੈ?"
+    ),
+    "en-IN": (
+        "📏 *Land Recorded:* {acres:g} Acres {guntas:g} Guntas ({hectares:.2f} ha • {cat_label})\n\n"
+        "*Step 3/3:* Do you have a *FRUITS Farmer ID (FID)*?"
+    ),
+}
+
 ASK_OTHER_LANGUAGE_MESSAGE = (
-    "🗣️ Please speak or type your preferred language: Kannada, Hindi, Telugu, Tamil, Marathi, Malayalam, or English."
+    "🗣️ Please send a *voice note* (or type) saying your preferred language name: "
+    "Kannada, Hindi, Telugu, Tamil, Marathi, Malayalam, Bengali, Gujarati, Punjabi, or English."
 )
 
 
@@ -740,24 +925,1099 @@ async def send_whatsapp_location_request(recipient_phone: str, dry_run: bool = F
     return await send_whatsapp_interactive(recipient_phone, interactive, dry_run=dry_run)
 
 
+def _get_short_lang_name(language_code: str) -> str:
+    cfg = language_config.get_language_config(language_code, default="en-IN")
+    return str(cfg.get("english_name") or "English")
+
+
 async def send_whatsapp_language_buttons(
     recipient_phone: str, language_code: str, district: str, state: str, dry_run: bool = False
 ) -> Dict[str, Any]:
-    """Send Step 2 Interactive Reply Buttons in the state's native language (titles <= 20 chars)."""
-    yes_title, other_title = NATIVE_LANGUAGE_BUTTONS.get(language_code, NATIVE_LANGUAGE_BUTTONS["en-IN"])
+    """Send 2 Interactive Reply Buttons for language confirmation (titles <= 20 chars)."""
     body_template = NATIVE_ONBOARDING_PROMPTS.get(language_code, NATIVE_ONBOARDING_PROMPTS["en-IN"])
     body_text = body_template.format(district=district or "your area", state=state or "India")
-    interactive = {
+    short_lang = _get_short_lang_name(language_code)
+    yes_title = f"Yes, {short_lang}"[:20]
+    interactive = build_whatsapp_reply_buttons(
+        body_text,
+        [
+            ("lang_confirm_native", yes_title),
+            ("lang_other_voice", "Other (Voice Note)"),
+        ],
+    )
+    res = await send_whatsapp_interactive(recipient_phone, interactive, dry_run=dry_run)
+    if isinstance(res, dict) and "interactive" not in res:
+        res["interactive"] = interactive
+    return res
+
+
+# ───────────── RTC LANDHOLDING & SCHEME ONBOARDING HELPERS ───────────────────
+
+RTC_OWNERSHIP_BUTTONS: List[Tuple[str, str]] = [
+    ("rtc_sole", "Sole RTC Owner"),
+    ("rtc_joint", "Joint Family RTC"),
+    ("rtc_lease", "Lease / No RTC"),
+]
+
+FRUITS_ID_BUTTONS: List[Tuple[str, str]] = [
+    ("fruits_yes", "Yes, Have FID"),
+    ("fruits_no", "No / Need Help"),
+]
+
+
+def build_whatsapp_reply_buttons(
+    body_text: str, buttons: List[Tuple[str, str]]
+) -> Dict[str, Any]:
+    """Build Meta Cloud API interactive button payload (<= 3 buttons, title <= 20 chars)."""
+    if len(buttons) > 3:
+        raise ValueError("Meta WhatsApp Cloud API allows at most 3 reply buttons.")
+    formatted_buttons = []
+    for btn_id, title in buttons:
+        clean_title = (title or "").strip()[:20]
+        formatted_buttons.append({
+            "type": "reply",
+            "reply": {"id": btn_id, "title": clean_title},
+        })
+    return {
         "type": "button",
         "body": {"text": body_text},
-        "action": {
-            "buttons": [
-                {"type": "reply", "reply": {"id": "lang_confirm_native", "title": yes_title[:20]}},
-                {"type": "reply", "reply": {"id": "lang_other_voice", "title": other_title[:20]}},
-            ]
-        },
+        "action": {"buttons": formatted_buttons},
     }
-    return await send_whatsapp_interactive(recipient_phone, interactive, dry_run=dry_run)
+
+
+async def send_whatsapp_rtc_ownership_buttons(
+    recipient_phone: str, language_code: str = "en-IN", dry_run: bool = False
+) -> Dict[str, Any]:
+    """Step 1 of RTC onboarding: Send RTC ownership interactive buttons (<= 20 chars each)."""
+    body_text = RTC_OWNERSHIP_PROMPTS.get(language_code, RTC_OWNERSHIP_PROMPTS["en-IN"])
+    interactive = build_whatsapp_reply_buttons(body_text, RTC_OWNERSHIP_BUTTONS)
+    res = await send_whatsapp_interactive(recipient_phone, interactive, dry_run=dry_run)
+    if isinstance(res, dict) and "interactive" not in res:
+        res["interactive"] = interactive
+    return res
+
+
+async def send_whatsapp_fruits_id_buttons(
+    recipient_phone: str,
+    acres: float,
+    guntas: float,
+    hectares: float,
+    farmer_category: str,
+    language_code: str = "en-IN",
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """Step 3 of RTC onboarding: Send FRUITS ID status interactive buttons (<= 20 chars each)."""
+    cat_label = (farmer_category or "landless").replace("_", " ").title()
+    template = FRUITS_ID_PROMPTS.get(language_code, FRUITS_ID_PROMPTS["en-IN"])
+    body_text = template.format(
+        acres=acres,
+        guntas=guntas,
+        hectares=hectares,
+        cat_label=cat_label,
+    )
+    interactive = build_whatsapp_reply_buttons(body_text, FRUITS_ID_BUTTONS)
+    res = await send_whatsapp_interactive(recipient_phone, interactive, dry_run=dry_run)
+    if isinstance(res, dict) and "interactive" not in res:
+        res["interactive"] = interactive
+    return res
+
+
+class LandAreaParseSchema(BaseModel):
+    acres: float = 0.0
+    guntas: float = 0.0
+
+
+def _regex_parse_land_area(text: str) -> Dict[str, float]:
+    """Deterministic fallback parser for Acres & Guntas from text/transcript."""
+    cleaned = (text or "").lower().strip()
+    if any(kw in cleaned for kw in ("landless", "no land", "zero land", "nothing", "ಭೂರಹಿತ", "जमीन नहीं")):
+        return {"acres": 0.0, "guntas": 0.0}
+
+    acres = 0.0
+    guntas = 0.0
+
+    ac_match = re.search(r"(\d+(?:\.\d+)?)\s*(?:acres?|ac\b|ಎಕರೆ|एकड़|एकर|ఎకరాలు|ஏக்கர்|ഏക്കർ|একর|એકર|ਏਕੜ)", cleaned)
+    gn_match = re.search(r"(\d+(?:\.\d+)?)\s*(?:guntas?|gunthas?|gn\b|ಗುಂಟೆ|गुंठा|गुंठे|గుంటలు|குண்டா|ഗുണ്ട|গুন্ঠা|ગુંઠા|ਗੁੰਠੇ)", cleaned)
+
+    if ac_match:
+        acres = float(ac_match.group(1))
+    if gn_match:
+        guntas = float(gn_match.group(1))
+
+    # Handle bare number like "2.5" or "0" when no unit word was matched
+    if not ac_match and not gn_match:
+        nums = re.findall(r"\d+(?:\.\d+)?", cleaned)
+        if len(nums) == 1:
+            acres = float(nums[0])
+        elif len(nums) >= 2:
+            acres = float(nums[0])
+            guntas = float(nums[1])
+
+    return {"acres": max(0.0, acres), "guntas": max(0.0, guntas)}
+
+
+def _has_land_input_signal(text: str, parsed_area: Dict[str, float]) -> bool:
+    """Return True if input explicitly specifies landless/zero or numeric acres/guntas."""
+    if parsed_area.get("acres", 0.0) > 0.0 or parsed_area.get("guntas", 0.0) > 0.0:
+        return True
+    cleaned = (text or "").lower().strip()
+    if re.search(r"\b0(?:\.0+)?\b", cleaned):
+        return True
+    return any(
+        kw in cleaned
+        for kw in ("landless", "no land", "zero", "nil", "none", "nothing", "ಭೂರಹಿತ", "जमीन नहीं")
+    )
+
+
+async def parse_land_area_with_gemini(text: str) -> Dict[str, float]:
+    """
+    Parse cultivable land in Acres & Guntas into {"acres": float, "guntas": float}
+    using Gemini structured JSON output, with regex fallback when offline.
+    """
+    if not config.has_gemini():
+        return _regex_parse_land_area(text)
+
+    try:
+        client = genai.Client(
+            api_key=config.GEMINI_API_KEY,
+            http_options=types.HttpOptions(
+                timeout=12000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
+        prompt = (
+            "Extract the agricultural land area mentioned by this farmer into acres and guntas "
+            "(40 guntas = 1 acre; if landless or no land, return acres=0.0, guntas=0.0). "
+            f'Farmer message: "{text}"'
+        )
+        resp = await asyncio.to_thread(
+            client.models.generate_content,
+            model="gemini-3.5-flash-lite",
+            contents=[prompt],
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=LandAreaParseSchema,
+                thinking_config=types.ThinkingConfig(thinking_level="LOW"),
+            ),
+        )
+        parsed = json.loads((resp.text or "{}").strip())
+        return {
+            "acres": max(0.0, float(parsed.get("acres", 0.0) or 0.0)),
+            "guntas": max(0.0, float(parsed.get("guntas", 0.0) or 0.0)),
+        }
+    except Exception as exc:
+        logger.warning("[Land Area Parse] Gemini structured parse failed (%s); using regex fallback", exc)
+        return _regex_parse_land_area(text)
+
+
+def _format_onboarding_schemes_summary(
+    profile: Dict[str, Any],
+    eligible_result: Dict[str, Any],
+) -> str:
+    """Format profile confirmation + top 3 eligible schemes with benefit, dates & checklist."""
+    acres = float(profile.get("land_acres") or 0.0)
+    guntas = float(profile.get("land_guntas") or 0.0)
+    ha = float(profile.get("land_hectares") or 0.0)
+    cat = (profile.get("farmer_category") or "landless").replace("_", " ").title()
+    ownership = (profile.get("rtc_ownership_type") or "landless").replace("_", " ").title()
+    has_fid = bool(profile.get("has_fruits_id"))
+    loc_label = profile.get("location_name") or ", ".join(
+        p for p in (profile.get("district"), profile.get("state")) if p
+    ) or "India"
+
+    lines = [
+        "✅ *Your Farm & RTC Profile Saved!*",
+        f"• *Location:* {loc_label}",
+        f"• *Ownership:* {ownership}",
+        f"• *Land:* {acres:g} Acres {guntas:g} Guntas ({ha:.2f} ha • {cat})",
+        f"• *FRUITS ID:* {'Yes' if has_fid else 'Not Yet'}",
+    ]
+    if not has_fid:
+        lines.append(
+            "\n⚠️ *Step 0 Priority:* Generate your FRUITS ID (FID) at your nearest Raitha Samparka Kendra "
+            "with Aadhaar, Bhoomi RTC, and NPCI-seeded Bank Passbook."
+        )
+
+    top_schemes = (eligible_result.get("eligible_schemes") or [])[:3]
+    if not top_schemes:
+        lines.append("\nNo matching schemes found for your current profile.")
+        return "\n".join(lines)
+
+    lines.append(f"\n🎯 *Top {len(top_schemes)} Eligible Schemes For You:*")
+    for idx, sch in enumerate(top_schemes, start=1):
+        est = sch.get("estimated_benefit_text") or sch.get("benefit_amount") or "See portal"
+        start_dt = sch.get("application_start_date") or "Open"
+        end_dt = sch.get("application_end_date") or sch.get("deadline_date") or "TBD"
+        badge = sch.get("status_badge") or "Open Now"
+        req_docs = sch.get("required_documents") or []
+        checked = set(sch.get("checked_documents") or [])
+        doc_lines = " | ".join(
+            f"{'✅' if d in checked else '⬜'} {d}" for d in req_docs[:5]
+        )
+        lines.append(
+            f"\n*{idx}. {sch['title']}* ({badge})\n"
+            f"   💰 *Est. Benefit:* {est}\n"
+            f"   📅 *Window:* {start_dt} to {end_dt}\n"
+            f"   📋 *Docs:* {doc_lines}"
+        )
+
+    lines.append(
+        "\n💬 You can now send any farming question, voice note, or crop/fertilizer photo!"
+    )
+    return "\n".join(lines)
+
+
+def _format_onboarding_schemes_voice_summary(
+    profile: Dict[str, Any],
+    eligible_result: Dict[str, Any],
+    language_code: str = "en-IN",
+) -> str:
+    """Format a concise spoken voice summary of top 3 eligible schemes in farmer's confirmed language."""
+    top_schemes = (eligible_result.get("eligible_schemes") or [])[:3]
+    intros = {
+        "kn-IN": "ನಿಮ್ಮ ಜಮೀನು ಮತ್ತು ಪ್ರೊಫೈಲ್ ಉಳಿಸಲಾಗಿದೆ. ನಿಮಗೆ ಅರ್ಹವಾಗಿರುವ ಪ್ರಮುಖ ಯೋಜನೆಗಳು:",
+        "hi-IN": "आपकी भूमि और प्रोफ़ाइल सेव हो गई है। आपके लिए शीर्ष पात्र योजनाएं हैं:",
+        "te-IN": "మీ భూమి మరియు ప్రొఫైల్ సేవ్ చేయబడ్డాయి. మీకు అర్హమైన ముఖ్య పథకాలు:",
+        "ta-IN": "உங்கள் நிலம் மற்றும் சுயவிவரம் சேமிக்கப்பட்டது. உங்களுக்கு தகுதியான முக்கிய திட்டங்கள்:",
+        "mr-IN": "तुमची जमीन आणि प्रोफाइल सेव्ह केले आहे. तुमच्यासाठी प्रमुख पात्र योजना:",
+        "ml-IN": "നിങ്ങളുടെ ഭൂമി വിവരങ്ങൾ സേവ് ചെയ്തിട്ടുണ്ട്. നിങ്ങൾക്ക് അർഹമായ പ്രധാന പദ്ധതികൾ:",
+        "bn-IN": "আপনার জমি ও প্রোফাইল সংরক্ষণ করা হয়েছে। আপনার জন্য সেরা যোগ্য প্রকল্পগুলি হলো:",
+        "gu-IN": "તમારી જમીન અને પ્રોફાઇલ સાચવવામાં આવી છે. તમારા માટે મુખ્ય પાત્ર યોજનાઓ:",
+        "pa-IN": "ਤੁਹਾਡੀ ਜ਼ਮੀਨ ਅਤੇ ਪ੍ਰੋਫਾਈਲ ਸੁਰੱਖਿਅਤ ਹੋ ਗਈ ਹੈ। ਤੁਹਾਡੇ ਲਈ ਮੁੱਖ ਯੋਗ ਸਕੀਮਾਂ:",
+        "en-IN": "Your farm profile is saved. Your top eligible government schemes are:",
+    }
+    intro = intros.get(language_code, intros["en-IN"])
+    if not top_schemes:
+        return intro + " None matched right now. You can now ask any farming question."
+
+    parts = [intro]
+    for idx, sch in enumerate(top_schemes, start=1):
+        est = sch.get("estimated_benefit_text") or sch.get("benefit_amount") or ""
+        start_dt = sch.get("application_start_date") or ""
+        end_dt = sch.get("application_end_date") or sch.get("deadline_date") or ""
+        docs = ", ".join((sch.get("required_documents") or [])[:3])
+        parts.append(
+            f"{idx}. {sch['title']}. Benefit: {est}. Dates: {start_dt} to {end_dt}. Documents: {docs}."
+        )
+    return " ".join(parts)
+
+
+def _get_db_farmer_row(from_number: str):
+    db = database.SessionLocal()
+    try:
+        return scheme_service.find_farmer_profile(db, user_id=from_number, phone_number=from_number)
+    finally:
+        db.close()
+
+
+def _get_farmer_confirmed_lang(farmer_row: Any, saved_loc: Optional[Dict[str, Any]], user_state: Dict[str, Any]) -> str:
+    return (
+        (farmer_row.language_code if farmer_row else None)
+        or (saved_loc.get("language_code") if saved_loc else None)
+        or user_state.get("preferred_language")
+        or "en-IN"
+    )
+
+
+async def _start_rtc_onboarding(
+    from_number: str,
+    dry_run: bool,
+    language_code: Optional[str] = None,
+) -> Dict[str, Any]:
+    db = database.SessionLocal()
+    try:
+        existing = scheme_service.find_farmer_profile(db, user_id=from_number, phone_number=from_number)
+        eff_lang = language_code or (existing.language_code if existing else None) or "en-IN"
+        scheme_service.upsert_farmer_land_profile(
+            db=db,
+            user_id=from_number,
+            phone_number=from_number,
+            rtc_ownership_type=existing.rtc_ownership_type if existing else "landless",
+            land_acres=existing.land_acres if existing else 0.0,
+            land_guntas=existing.land_guntas if existing else 0.0,
+            has_fruits_id=existing.has_fruits_id if existing else False,
+            social_category=existing.social_category if existing else "general",
+            language_code=eff_lang,
+            whatsapp_onboarding_step="awaiting_rtc_ownership",
+        )
+    finally:
+        db.close()
+
+    send_res = await send_whatsapp_rtc_ownership_buttons(
+        from_number, language_code=eff_lang, dry_run=dry_run
+    )
+    body_text = send_res.get("interactive", {}).get("body", {}).get("text", "")
+    return {
+        "onboarding": "step_1_rtc_ownership",
+        "whatsapp_onboarding_step": "awaiting_rtc_ownership",
+        "language": eff_lang,
+        "interactive": send_res.get("interactive"),
+        "reply_text": body_text,
+        "send_status": send_res,
+    }
+
+
+def _map_rtc_ownership_input(raw_val: str) -> Optional[str]:
+    val = (raw_val or "").strip().lower()
+    mapping = {
+        "rtc_sole": "sole_owner",
+        "sole": "sole_owner",
+        "sole rtc owner": "sole_owner",
+        "sole_owner": "sole_owner",
+        "rtc_joint": "joint_family",
+        "joint": "joint_family",
+        "joint family rtc": "joint_family",
+        "joint_family": "joint_family",
+        "rtc_lease": "lease_tenant",
+        "lease": "lease_tenant",
+        "lease / no rtc": "lease_tenant",
+        "no rtc": "lease_tenant",
+        "lease_tenant": "lease_tenant",
+        "landless": "landless",
+    }
+    if val in mapping:
+        return mapping[val]
+    if "sole" in val:
+        return "sole_owner"
+    if "joint" in val:
+        return "joint_family"
+    if "lease" in val or "tenant" in val or "no rtc" in val or "landless" in val:
+        return "lease_tenant"
+    return None
+
+
+async def _handle_rtc_ownership_step(
+    from_number: str,
+    raw_input: str,
+    dry_run: bool,
+) -> Dict[str, Any]:
+    farmer_row = _get_db_farmer_row(from_number)
+    confirmed_lang = (farmer_row.language_code if farmer_row else None) or "en-IN"
+    ownership = _map_rtc_ownership_input(raw_input)
+    if not ownership:
+        send_res = await send_whatsapp_rtc_ownership_buttons(
+            from_number, language_code=confirmed_lang, dry_run=dry_run
+        )
+        body_text = send_res.get("interactive", {}).get("body", {}).get("text", "")
+        return {
+            "onboarding": "step_1_rtc_ownership_retry",
+            "whatsapp_onboarding_step": "awaiting_rtc_ownership",
+            "language": confirmed_lang,
+            "interactive": send_res.get("interactive"),
+            "reply_text": body_text,
+            "send_status": send_res,
+        }
+
+    if ownership in ("lease_tenant", "landless"):
+        db = database.SessionLocal()
+        try:
+            existing = scheme_service.find_farmer_profile(db, user_id=from_number, phone_number=from_number)
+            profile = scheme_service.upsert_farmer_land_profile(
+                db=db,
+                user_id=from_number,
+                phone_number=from_number,
+                rtc_ownership_type=ownership,
+                land_acres=0.0,
+                land_guntas=0.0,
+                has_fruits_id=existing.has_fruits_id if existing else False,
+                social_category=existing.social_category if existing else "general",
+                whatsapp_onboarding_step="awaiting_fruits_id",
+            )
+        finally:
+            db.close()
+
+        send_res = await send_whatsapp_fruits_id_buttons(
+            recipient_phone=from_number,
+            acres=0.0,
+            guntas=0.0,
+            hectares=0.0,
+            farmer_category=profile["farmer_category"],
+            language_code=confirmed_lang,
+            dry_run=dry_run,
+        )
+        body_text = send_res.get("interactive", {}).get("body", {}).get("text", "")
+        audio_b64 = await _send_voice_note_text(
+            from_number, body_text, confirmed_lang, dry_run=dry_run
+        )
+        res: Dict[str, Any] = {
+            "onboarding": "step_3_fruits_id_prompt",
+            "whatsapp_onboarding_step": "awaiting_fruits_id",
+            "language": confirmed_lang,
+            "profile": profile,
+            "interactive": send_res.get("interactive"),
+            "reply_text": body_text,
+            "send_status": send_res,
+        }
+        if audio_b64:
+            res["reply_audio_base64"] = audio_b64
+            res["voice"] = True
+        return res
+
+    db = database.SessionLocal()
+    try:
+        existing = scheme_service.find_farmer_profile(db, user_id=from_number, phone_number=from_number)
+        profile = scheme_service.upsert_farmer_land_profile(
+            db=db,
+            user_id=from_number,
+            phone_number=from_number,
+            rtc_ownership_type=ownership,
+            land_acres=existing.land_acres if existing else 0.0,
+            land_guntas=existing.land_guntas if existing else 0.0,
+            has_fruits_id=existing.has_fruits_id if existing else False,
+            social_category=existing.social_category if existing else "general",
+            whatsapp_onboarding_step="awaiting_land_extent",
+        )
+    finally:
+        db.close()
+
+    prompt_text = LAND_EXTENT_PROMPTS.get(confirmed_lang, LAND_EXTENT_PROMPTS["en-IN"])
+    audio_b64 = await _send_voice_note_text(
+        from_number, prompt_text, confirmed_lang, dry_run=dry_run
+    )
+    send_status = await _deliver_text(from_number, prompt_text, dry_run)
+    res = {
+        "onboarding": "step_2_land_extent_prompt",
+        "whatsapp_onboarding_step": "awaiting_land_extent",
+        "language": confirmed_lang,
+        "profile": profile,
+        "reply_text": prompt_text,
+        "send_status": send_status,
+    }
+    if audio_b64:
+        res["reply_audio_base64"] = audio_b64
+        res["voice"] = True
+    return res
+
+
+async def _handle_land_extent_step(
+    from_number: str,
+    land_text: str,
+    dry_run: bool,
+) -> Dict[str, Any]:
+    farmer_row = _get_db_farmer_row(from_number)
+    confirmed_lang = (farmer_row.language_code if farmer_row else None) or "en-IN"
+    parsed_area = await parse_land_area_with_gemini(land_text)
+    if not _has_land_input_signal(land_text, parsed_area):
+        retry_text = LAND_EXTENT_PROMPTS.get(confirmed_lang, LAND_EXTENT_PROMPTS["en-IN"])
+        audio_b64 = await _send_voice_note_text(
+            from_number, retry_text, confirmed_lang, dry_run=dry_run
+        )
+        send_status = await _deliver_text(from_number, retry_text, dry_run)
+        retry_res: Dict[str, Any] = {
+            "onboarding": "step_2_land_extent_retry",
+            "whatsapp_onboarding_step": "awaiting_land_extent",
+            "language": confirmed_lang,
+            "reply_text": retry_text,
+            "send_status": send_status,
+        }
+        if audio_b64:
+            retry_res["reply_audio_base64"] = audio_b64
+            retry_res["voice"] = True
+        return retry_res
+
+    acres = float(parsed_area.get("acres", 0.0) or 0.0)
+    guntas = float(parsed_area.get("guntas", 0.0) or 0.0)
+
+    db = database.SessionLocal()
+    try:
+        existing = scheme_service.find_farmer_profile(db, user_id=from_number, phone_number=from_number)
+        curr_ownership = existing.rtc_ownership_type if existing else "sole_owner"
+        if acres == 0.0 and guntas == 0.0 and curr_ownership in ("lease_tenant", "landless"):
+            curr_ownership = "landless"
+        profile = scheme_service.upsert_farmer_land_profile(
+            db=db,
+            user_id=from_number,
+            phone_number=from_number,
+            rtc_ownership_type=curr_ownership,
+            land_acres=acres,
+            land_guntas=guntas,
+            has_fruits_id=existing.has_fruits_id if existing else False,
+            social_category=existing.social_category if existing else "general",
+            whatsapp_onboarding_step="awaiting_fruits_id",
+        )
+    finally:
+        db.close()
+
+    send_res = await send_whatsapp_fruits_id_buttons(
+        recipient_phone=from_number,
+        acres=profile["land_acres"],
+        guntas=profile["land_guntas"],
+        hectares=profile["land_hectares"],
+        farmer_category=profile["farmer_category"],
+        language_code=confirmed_lang,
+        dry_run=dry_run,
+    )
+    body_text = send_res.get("interactive", {}).get("body", {}).get("text", "")
+    audio_b64 = await _send_voice_note_text(
+        from_number, body_text, confirmed_lang, dry_run=dry_run
+    )
+    res: Dict[str, Any] = {
+        "onboarding": "step_3_fruits_id_prompt",
+        "whatsapp_onboarding_step": "awaiting_fruits_id",
+        "language": confirmed_lang,
+        "parsed_land": parsed_area,
+        "profile": profile,
+        "interactive": send_res.get("interactive"),
+        "reply_text": body_text,
+        "send_status": send_res,
+    }
+    if audio_b64:
+        res["reply_audio_base64"] = audio_b64
+        res["voice"] = True
+    return res
+
+
+def _map_fruits_id_input(raw_val: str) -> Optional[bool]:
+    val = (raw_val or "").strip().lower()
+    if val in ("fruits_yes", "yes", "y", "have fid", "yes, have fid", "ಹೌದು", "हाँ", "అవును", "ஆம்", "होय", "അതെ"):
+        return True
+    if val in ("fruits_no", "no", "n", "need help", "no / need help", "ಇಲ್ಲ", "नहीं", "లేదు", "இல்லை", "नाही", "ഇല്ല"):
+        return False
+    if "yes" in val or "have" in val:
+        return True
+    if "no" in val or "help" in val:
+        return False
+    return None
+
+
+async def _handle_fruits_id_step(
+    from_number: str,
+    raw_input: str,
+    dry_run: bool,
+) -> Dict[str, Any]:
+    farmer_row = _get_db_farmer_row(from_number)
+    confirmed_lang = (farmer_row.language_code if farmer_row else None) or "en-IN"
+    has_fid = _map_fruits_id_input(raw_input)
+    if has_fid is None:
+        acres = float(farmer_row.land_acres or 0.0) if farmer_row else 0.0
+        guntas = float(farmer_row.land_guntas or 0.0) if farmer_row else 0.0
+        ha = float(farmer_row.land_hectares or 0.0) if farmer_row else 0.0
+        cat = (farmer_row.farmer_category if farmer_row else "landless") or "landless"
+        send_res = await send_whatsapp_fruits_id_buttons(
+            recipient_phone=from_number,
+            acres=acres,
+            guntas=guntas,
+            hectares=ha,
+            farmer_category=cat,
+            language_code=confirmed_lang,
+            dry_run=dry_run,
+        )
+        body_text = send_res.get("interactive", {}).get("body", {}).get("text", "")
+        return {
+            "onboarding": "step_3_fruits_id_retry",
+            "whatsapp_onboarding_step": "awaiting_fruits_id",
+            "language": confirmed_lang,
+            "interactive": send_res.get("interactive"),
+            "reply_text": body_text,
+            "send_status": send_res,
+        }
+
+    db = database.SessionLocal()
+    try:
+        existing = scheme_service.find_farmer_profile(db, user_id=from_number, phone_number=from_number)
+        profile = scheme_service.upsert_farmer_land_profile(
+            db=db,
+            user_id=from_number,
+            phone_number=from_number,
+            rtc_ownership_type=existing.rtc_ownership_type if existing else "sole_owner",
+            land_acres=existing.land_acres if existing else 0.0,
+            land_guntas=existing.land_guntas if existing else 0.0,
+            has_fruits_id=has_fid,
+            social_category=existing.social_category if existing else "general",
+            whatsapp_onboarding_step="completed",
+        )
+        eligible_result = scheme_service.get_farmer_eligible_schemes(
+            db=db,
+            user_id=from_number,
+            phone_number=from_number,
+            state=existing.state if (existing and existing.state) else None,
+        )
+    finally:
+        db.close()
+
+    reply_text = _format_onboarding_schemes_summary(profile, eligible_result)
+    voice_summary = _format_onboarding_schemes_voice_summary(
+        profile, eligible_result, language_code=confirmed_lang
+    )
+    audio_b64 = await _send_voice_note_text(
+        from_number, voice_summary, confirmed_lang, dry_run=dry_run
+    )
+    send_status = await _deliver_text(from_number, reply_text, dry_run)
+    res: Dict[str, Any] = {
+        "onboarding": "completed",
+        "whatsapp_onboarding_step": "completed",
+        "language": confirmed_lang,
+        "profile": profile,
+        "eligible_schemes": (eligible_result.get("eligible_schemes") or [])[:3],
+        "reply_text": reply_text,
+        "send_status": send_status,
+    }
+    if audio_b64:
+        res["reply_audio_base64"] = audio_b64
+        res["voice"] = True
+    return res
+
+
+# ─────── VOICE-FIRST LOCATION & NATIVE LANGUAGE ONBOARDING HELPERS ──────────
+
+class LocationExtractSchema(BaseModel):
+    state: str = ""
+    district: str = ""
+
+
+def _resolve_lat_lon_from_place(district: str, state: str) -> Tuple[Optional[float], Optional[float]]:
+    for cand in (district, state):
+        low = (cand or "").strip().lower()
+        if not low:
+            continue
+        for key, (k_lat, k_lon, _, _) in location_service.KARNATAKA_DISTRICT_COORDS.items():
+            if key in low or low in key:
+                return k_lat, k_lon
+    return None, None
+
+
+def _fallback_extract_location(text: str) -> Dict[str, str]:
+    """Deterministic fallback extracting (state, district) from text."""
+    from routers import schemes as schemes_router
+    from routers import weather as weather_router
+
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return {"state": "", "district": ""}
+
+    # Strip common conversational prefixes
+    prefixes = [
+        r"^(my\s+(village|town|city|taluk|district|location|place)\s*(is|:)?\s*)",
+        r"^(i\s+(am\s+from|live\s+in|stay\s+in)\s+)",
+        r"^(location\s*:\s*)",
+        r"^(from\s+)",
+    ]
+    candidate = cleaned
+    for pat in prefixes:
+        candidate = re.sub(pat, "", candidate, flags=re.IGNORECASE).strip()
+
+    low = candidate.lower()
+    if "?" in candidate or any(kw in low for kw in LOCATION_DEPENDENT_KEYWORDS) or low in PROFILE_ONBOARDING_TRIGGERS:
+        return {"state": "", "district": ""}
+
+    found_state = ""
+    found_district = ""
+
+    for loc in getattr(weather_router, "PAN_INDIA_LOCATIONS", []):
+        name = (loc.get("name") or "").lower()
+        dist = (loc.get("district") or "").lower()
+        if (dist and dist in low) or (name and name.split("(")[0].strip() in low):
+            found_district = loc.get("district") or loc.get("name") or ""
+            found_state = loc.get("state") or "Karnataka"
+            return {"state": found_state, "district": found_district}
+
+    for key, (_, _, dist, st) in location_service.KARNATAKA_DISTRICT_COORDS.items():
+        if re.search(rf"\b{re.escape(key)}\b", low):
+            return {"state": st, "district": dist}
+
+    for kw, st in getattr(schemes_router, "LOCATION_TO_STATE", {}).items():
+        if re.search(rf"\b{re.escape(kw)}\b", low):
+            found_district = kw.title()
+            found_state = st
+            return {"state": found_state, "district": found_district}
+
+    for st_key in language_config.STATE_DEFAULT_LANGUAGE.keys():
+        if re.search(rf"\b{re.escape(st_key)}\b", low):
+            found_state = st_key.title()
+            break
+
+    # If user typed "District, State" or "Village, District, State", split on comma
+    if "," in candidate and not found_district:
+        parts = [p.strip() for p in candidate.split(",") if p.strip()]
+        if len(parts) >= 2:
+            last_low = parts[-1].lower()
+            if not found_state:
+                for st_key in language_config.STATE_DEFAULT_LANGUAGE.keys():
+                    if st_key in last_low:
+                        found_state = st_key.title()
+                        break
+            if found_state:
+                found_district = parts[-2] if len(parts) >= 2 else parts[0]
+
+    if not found_district and found_state:
+        found_district = found_state
+
+    return {"state": found_state, "district": found_district}
+
+
+async def extract_location_with_gemini(text: str) -> Dict[str, str]:
+    """
+    Extract Indian state and district from spoken/typed location text using
+    Gemini structured JSON output, with deterministic fallback when offline.
+    """
+    cleaned = (text or "").strip()
+    low = cleaned.lower()
+    if not cleaned or "?" in cleaned or low in PROFILE_ONBOARDING_TRIGGERS or any(kw in low for kw in LOCATION_DEPENDENT_KEYWORDS):
+        return {"state": "", "district": ""}
+
+    if not config.has_gemini():
+        return _fallback_extract_location(cleaned)
+
+    try:
+        client = genai.Client(
+            api_key=config.GEMINI_API_KEY,
+            http_options=types.HttpOptions(
+                timeout=12000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
+        prompt = (
+            "Extract the Indian state and district (or village/city/taluk) from this farmer's location message. "
+            "Normalize state names to canonical Indian state/UT names (e.g., Karnataka, Maharashtra, Tamil Nadu, Telangana, Andhra Pradesh, Uttar Pradesh, West Bengal, Gujarat, Punjab, Kerala). "
+            "If the message does NOT mention a place/location, return empty strings for both state and district. "
+            f'Farmer message: "{cleaned}"'
+        )
+        resp = await asyncio.to_thread(
+            client.models.generate_content,
+            model="gemini-3.5-flash-lite",
+            contents=[prompt],
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=LocationExtractSchema,
+                thinking_config=types.ThinkingConfig(thinking_level="LOW"),
+            ),
+        )
+        parsed = json.loads((resp.text or "{}").strip())
+        state = (parsed.get("state") or "").strip()
+        district = (parsed.get("district") or "").strip()
+        if state or district:
+            if not state:
+                fb = _fallback_extract_location(district)
+                state = fb.get("state", "")
+            return {"state": state, "district": district}
+    except Exception as exc:
+        logger.warning("[Location Extract] Gemini structured parse failed (%s); using fallback", exc)
+
+    return _fallback_extract_location(cleaned)
+
+
+async def _start_location_onboarding(
+    from_number: str,
+    dry_run: bool,
+    trigger_text: str = "",
+) -> Dict[str, Any]:
+    """Stage 1 (hi -> awaiting_location): greet via Sarvam TTS voice note + short text asking for village, district, or state."""
+    db = database.SessionLocal()
+    try:
+        existing = scheme_service.find_farmer_profile(db, user_id=from_number, phone_number=from_number)
+        scheme_service.upsert_farmer_land_profile(
+            db=db,
+            user_id=from_number,
+            phone_number=from_number,
+            rtc_ownership_type=existing.rtc_ownership_type if existing else "landless",
+            land_acres=existing.land_acres if existing else 0.0,
+            land_guntas=existing.land_guntas if existing else 0.0,
+            has_fruits_id=existing.has_fruits_id if existing else False,
+            social_category=existing.social_category if existing else "general",
+            whatsapp_onboarding_step="awaiting_location",
+        )
+    finally:
+        db.close()
+
+    greet_lang = "en-IN"
+    if trigger_text and any("\u0c80" <= ch <= "\u0cff" for ch in trigger_text):
+        greet_lang = "kn-IN"
+    elif trigger_text and any("\u0900" <= ch <= "\u097f" for ch in trigger_text):
+        greet_lang = "hi-IN"
+
+    prompt_text = STAGE1_LOCATION_PROMPTS.get(greet_lang, STAGE1_LOCATION_PROMPTS["en-IN"])
+    audio_b64 = await _send_voice_note_text(from_number, prompt_text, greet_lang, dry_run=dry_run)
+    send_status = await _deliver_text(from_number, prompt_text, dry_run)
+    res: Dict[str, Any] = {
+        "onboarding": "step_0_location",
+        "whatsapp_onboarding_step": "awaiting_location",
+        "language": greet_lang,
+        "reply_text": prompt_text,
+        "send_status": send_status,
+    }
+    if audio_b64:
+        res["reply_audio_base64"] = audio_b64
+        res["voice"] = True
+    return res
+
+
+async def _handle_location_step(
+    from_number: str,
+    location_text: Optional[str] = None,
+    lat: Optional[float] = None,
+    lon: Optional[float] = None,
+    loc_label: Optional[str] = None,
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """
+    Stage 2 (awaiting_location -> awaiting_language_confirm):
+    Accept voice note (Sarvam saaras:v4), text, or WhatsApp location object ->
+    extract state & district -> save to SQLite -> resolve state's native language ->
+    send Message A (voice note in native language) and Message B (2 confirmation buttons).
+    """
+    state = ""
+    district = ""
+
+    if lat is not None and lon is not None:
+        district, state = await _reverse_geocode_nominatim(float(lat), float(lon))
+        if (state in ("", "India") or district in ("", "Your Area")) and loc_label:
+            fb = await extract_location_with_gemini(loc_label)
+            if fb.get("state"):
+                state = fb["state"]
+            if fb.get("district"):
+                district = fb["district"]
+    else:
+        extracted = await extract_location_with_gemini(location_text or "")
+        state = (extracted.get("state") or "").strip()
+        district = (extracted.get("district") or "").strip()
+
+    if not state and not district:
+        retry_text = (
+            "Sorry, I could not catch your village, district, or state. "
+            "Please send a voice note, type, or share your GPS location pin "
+            "(e.g., 'Shivamogga, Karnataka' or 'Pune, Maharashtra')."
+        )
+        audio_b64 = await _send_voice_note_text(from_number, retry_text, "en-IN", dry_run=dry_run)
+        send_status = await _deliver_text(from_number, retry_text, dry_run)
+        res: Dict[str, Any] = {
+            "onboarding": "step_0_location_retry",
+            "whatsapp_onboarding_step": "awaiting_location",
+            "reply_text": retry_text,
+            "send_status": send_status,
+        }
+        if audio_b64:
+            res["reply_audio_base64"] = audio_b64
+            res["voice"] = True
+        return res
+
+    if not state:
+        state = "Karnataka"
+    if not district:
+        district = state
+    display_name = f"{district}, {state}" if district.lower() != state.lower() else state
+    suggested_lang = language_config.get_state_language(state, default="en-IN")
+
+    if lat is None or lon is None:
+        lat, lon = _resolve_lat_lon_from_place(district, state)
+
+    db = database.SessionLocal()
+    try:
+        existing = scheme_service.find_farmer_profile(db, user_id=from_number, phone_number=from_number)
+        profile = scheme_service.upsert_farmer_land_profile(
+            db=db,
+            user_id=from_number,
+            phone_number=from_number,
+            rtc_ownership_type=existing.rtc_ownership_type if existing else "landless",
+            land_acres=existing.land_acres if existing else 0.0,
+            land_guntas=existing.land_guntas if existing else 0.0,
+            has_fruits_id=existing.has_fruits_id if existing else False,
+            social_category=existing.social_category if existing else "general",
+            state=state,
+            district=district,
+            location_name=display_name,
+            latitude=float(lat) if lat is not None else None,
+            longitude=float(lon) if lon is not None else None,
+            language_code=suggested_lang,
+            awaiting_language_choice=True,
+            whatsapp_onboarding_step="awaiting_language_confirm",
+        )
+    finally:
+        db.close()
+
+    location_service.update_whatsapp_state(
+        phone_number=from_number,
+        preferred_language=suggested_lang,
+        clear_pending=True,
+    )
+
+    # Message A: Voice note synthesized in that native language
+    voice_prompt = NATIVE_ONBOARDING_PROMPTS.get(suggested_lang, NATIVE_ONBOARDING_PROMPTS["en-IN"]).format(
+        district=district, state=state
+    )
+    audio_b64 = await _send_voice_note_text(from_number, voice_prompt, suggested_lang, dry_run=dry_run)
+    # Message B: Interactive 2-Button message (titles <= 20 chars)
+    btn_res = await send_whatsapp_language_buttons(
+        from_number, suggested_lang, district, state, dry_run=dry_run
+    )
+
+    res = {
+        "onboarding": "step_0_language_confirm",
+        "whatsapp_onboarding_step": "awaiting_language_confirm",
+        "state": state,
+        "district": district,
+        "suggested_lang": suggested_lang,
+        "language": suggested_lang,
+        "profile": profile,
+        "interactive": btn_res.get("interactive"),
+        "reply_text": voice_prompt,
+        "send_status": btn_res,
+    }
+    if audio_b64:
+        res["reply_audio_base64"] = audio_b64
+        res["voice"] = True
+    return res
+
+
+async def _handle_confirm_native_language(
+    from_number: str,
+    suggested_lang: str,
+    dry_run: bool,
+) -> Dict[str, Any]:
+    """Stage 3: Save confirmed language, send thank-you voice note in confirmed language, and advance to awaiting_rtc_ownership."""
+    db = database.SessionLocal()
+    try:
+        existing = scheme_service.find_farmer_profile(db, user_id=from_number, phone_number=from_number)
+        scheme_service.upsert_farmer_land_profile(
+            db=db,
+            user_id=from_number,
+            phone_number=from_number,
+            rtc_ownership_type=existing.rtc_ownership_type if existing else "landless",
+            land_acres=existing.land_acres if existing else 0.0,
+            land_guntas=existing.land_guntas if existing else 0.0,
+            has_fruits_id=existing.has_fruits_id if existing else False,
+            social_category=existing.social_category if existing else "general",
+            language_code=suggested_lang,
+            awaiting_language_choice=False,
+            whatsapp_onboarding_step="awaiting_rtc_ownership",
+        )
+    finally:
+        db.close()
+
+    location_service.update_whatsapp_state(
+        phone_number=from_number,
+        preferred_language=suggested_lang,
+    )
+
+    confirm_msg = LANGUAGE_CONFIRMED_THANKS.get(suggested_lang, LANGUAGE_CONFIRMED_THANKS["en-IN"])
+    audio_b64 = await _send_voice_note_text(from_number, confirm_msg, suggested_lang, dry_run=dry_run)
+    await _deliver_text(from_number, confirm_msg, dry_run)
+
+    rtc_res = await _start_rtc_onboarding(from_number, dry_run=dry_run, language_code=suggested_lang)
+    result: Dict[str, Any] = {
+        "button_id": "lang_confirm_native",
+        "language": suggested_lang,
+        "confirmation_text": confirm_msg,
+        **rtc_res,
+    }
+    if audio_b64:
+        result["reply_audio_base64"] = audio_b64
+        result["voice"] = True
+    return result
+
+
+async def _handle_request_custom_language(
+    from_number: str,
+    current_lang: str,
+    dry_run: bool,
+) -> Dict[str, Any]:
+    """Stage 3b: Set whatsapp_onboarding_step = awaiting_custom_language and send voice + text prompt."""
+    db = database.SessionLocal()
+    try:
+        existing = scheme_service.find_farmer_profile(db, user_id=from_number, phone_number=from_number)
+        scheme_service.upsert_farmer_land_profile(
+            db=db,
+            user_id=from_number,
+            phone_number=from_number,
+            rtc_ownership_type=existing.rtc_ownership_type if existing else "landless",
+            land_acres=existing.land_acres if existing else 0.0,
+            land_guntas=existing.land_guntas if existing else 0.0,
+            has_fruits_id=existing.has_fruits_id if existing else False,
+            social_category=existing.social_category if existing else "general",
+            awaiting_language_choice=True,
+            whatsapp_onboarding_step="awaiting_custom_language",
+        )
+    finally:
+        db.close()
+
+    audio_b64 = await _send_voice_note_text(
+        from_number, ASK_OTHER_LANGUAGE_MESSAGE, current_lang or "en-IN", dry_run=dry_run
+    )
+    send_status = await _deliver_text(from_number, ASK_OTHER_LANGUAGE_MESSAGE, dry_run)
+    res: Dict[str, Any] = {
+        "button_id": "lang_other_voice",
+        "onboarding": "step_0_custom_language",
+        "whatsapp_onboarding_step": "awaiting_custom_language",
+        "awaiting_language_choice": True,
+        "language": current_lang or "en-IN",
+        "reply_text": ASK_OTHER_LANGUAGE_MESSAGE,
+        "send_status": send_status,
+    }
+    if audio_b64:
+        res["reply_audio_base64"] = audio_b64
+        res["voice"] = True
+    return res
+
+
+def _resolve_spoken_or_typed_language(user_input: str) -> Optional[str]:
+    return language_config.resolve_language_name(user_input) or _parse_requested_language(user_input)
+
+
+async def _handle_custom_language_step(
+    from_number: str,
+    user_input: str,
+    current_lang: str = "en-IN",
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """Resolve spoken/typed language name, save farmer.language, send thank-you voice note, advance to RTC step."""
+    chosen_lang = _resolve_spoken_or_typed_language(user_input)
+    if not chosen_lang:
+        audio_b64 = await _send_voice_note_text(
+            from_number, ASK_OTHER_LANGUAGE_MESSAGE, current_lang or "en-IN", dry_run=dry_run
+        )
+        send_status = await _deliver_text(from_number, ASK_OTHER_LANGUAGE_MESSAGE, dry_run)
+        retry_res: Dict[str, Any] = {
+            "onboarding": "step_0_custom_language_retry",
+            "whatsapp_onboarding_step": "awaiting_custom_language",
+            "awaiting_language_choice": True,
+            "language": current_lang or "en-IN",
+            "reply_text": ASK_OTHER_LANGUAGE_MESSAGE,
+            "send_status": send_status,
+        }
+        if audio_b64:
+            retry_res["reply_audio_base64"] = audio_b64
+            retry_res["voice"] = True
+        return retry_res
+
+    db = database.SessionLocal()
+    try:
+        existing = scheme_service.find_farmer_profile(db, user_id=from_number, phone_number=from_number)
+        scheme_service.upsert_farmer_land_profile(
+            db=db,
+            user_id=from_number,
+            phone_number=from_number,
+            rtc_ownership_type=existing.rtc_ownership_type if existing else "landless",
+            land_acres=existing.land_acres if existing else 0.0,
+            land_guntas=existing.land_guntas if existing else 0.0,
+            has_fruits_id=existing.has_fruits_id if existing else False,
+            social_category=existing.social_category if existing else "general",
+            language_code=chosen_lang,
+            awaiting_language_choice=False,
+            whatsapp_onboarding_step="awaiting_rtc_ownership",
+        )
+    finally:
+        db.close()
+
+    location_service.update_whatsapp_state(
+        phone_number=from_number,
+        preferred_language=chosen_lang,
+    )
+
+    confirm_msg = LANGUAGE_CONFIRMED_THANKS.get(chosen_lang, LANGUAGE_CONFIRMED_THANKS["en-IN"])
+    audio_b64 = await _send_voice_note_text(from_number, confirm_msg, chosen_lang, dry_run=dry_run)
+    await _deliver_text(from_number, confirm_msg, dry_run)
+
+    rtc_res = await _start_rtc_onboarding(from_number, dry_run=dry_run, language_code=chosen_lang)
+    res: Dict[str, Any] = {
+        "transcript": user_input,
+        "language": chosen_lang,
+        "awaiting_language_choice": False,
+        "confirmation_text": confirm_msg,
+        **rtc_res,
+    }
+    if audio_b64:
+        res["reply_audio_base64"] = audio_b64
+        res["voice"] = True
+    return res
 
 
 def _is_valid_mp3(mp3_bytes: bytes) -> bool:
@@ -770,7 +2030,7 @@ def _is_valid_mp3(mp3_bytes: bytes) -> bool:
 async def _send_voice_note_text(
     recipient_phone: str, text: str, language_code: str, dry_run: bool = False
 ) -> Optional[str]:
-    """Synthesize plain text via free edge-tts (MP3) and send as WhatsApp audio message."""
+    """Synthesize plain text via Sarvam AI TTS (when configured) or edge-tts and send as WhatsApp audio."""
     target_lang = language_code or "kn-IN"
     clean_text = _clean_tts_text(text)
     if len(clean_text) > 450:
@@ -780,62 +2040,56 @@ async def _send_voice_note_text(
         print(f"[WhatsApp TTS SKIP] Empty text after stripping markdown (lang={target_lang})", flush=True)
         return None
 
-    mp3_bytes = b""
+    audio_bytes = b""
     audio_b64: Optional[str] = None
     try:
-        audio_b64 = await voice.synthesize_speech(clean_text, language_code=target_lang)
+        if config.has_sarvam():
+            try:
+                audio_b64 = await voice._sarvam_tts(clean_text, language_code=target_lang)
+            except Exception as sarvam_tts_exc:
+                logger.warning("[WhatsApp TTS] Sarvam TTS failed (%s); falling back to edge-tts", sarvam_tts_exc)
+                audio_b64 = None
+
         if not audio_b64:
-            logger.warning("[WhatsApp TTS] edge-tts returned empty audio (lang=%s, chars=%d)", target_lang, len(clean_text))
-            print(f"[WhatsApp TTS ERROR] edge-tts returned empty audio | lang={target_lang} | chars={len(clean_text)}", flush=True)
+            audio_b64 = await voice.synthesize_speech(clean_text, language_code=target_lang)
+
+        if not audio_b64:
+            logger.warning("[WhatsApp TTS] TTS returned empty audio (lang=%s, chars=%d)", target_lang, len(clean_text))
             return None
-        mp3_bytes = base64.b64decode(audio_b64)
-        byte_len = len(mp3_bytes)
-        if not _is_valid_mp3(mp3_bytes):
-            logger.warning("[WhatsApp TTS] Invalid or empty MP3 bytes (byte_len=%d, lang=%s); skipping audio send", byte_len, target_lang)
-            print(f"[WhatsApp TTS ERROR] Invalid MP3 bytes | byte_len={byte_len} | lang={target_lang}", flush=True)
+
+        audio_bytes = base64.b64decode(audio_b64)
+        byte_len = len(audio_bytes)
+        if not (_is_valid_mp3(audio_bytes) or audio_bytes.startswith(b"RIFF") or audio_bytes.startswith(b"OggS")):
+            logger.warning("[WhatsApp TTS] Invalid audio bytes (byte_len=%d, lang=%s); skipping audio send", byte_len, target_lang)
             return None
-        print(f"[WhatsApp TTS] Synthesized MP3 | lang={target_lang} | chars={len(clean_text)} | byte_len={byte_len}", flush=True)
+        print(f"[WhatsApp TTS] Synthesized audio | lang={target_lang} | chars={len(clean_text)} | byte_len={byte_len}", flush=True)
     except Exception as tts_exc:
-        logger.error("[WhatsApp TTS ERROR] edge-tts synthesis failed (lang=%s): %s", target_lang, tts_exc, exc_info=True)
-        print(
-            f"[WhatsApp TTS ERROR] edge-tts synthesis failed | lang={target_lang} | byte_len={len(mp3_bytes)} | exc={type(tts_exc).__name__}: {tts_exc}",
-            flush=True,
-        )
+        logger.error("[WhatsApp TTS ERROR] TTS synthesis failed (lang=%s): %s", target_lang, tts_exc, exc_info=True)
         return None
 
     if not dry_run and config.has_whatsapp():
-        byte_len = len(mp3_bytes)
+        upload_bytes = audio_bytes
+        upload_mime = "audio/mpeg"
+        if audio_bytes.startswith(b"RIFF"):
+            upload_bytes = await asyncio.to_thread(convert_audio_to_ogg_opus, audio_bytes)
+            upload_mime = "audio/ogg" if upload_bytes.startswith(b"OggS") else "audio/wav"
+        elif audio_bytes.startswith(b"OggS"):
+            upload_mime = "audio/ogg"
+
+        byte_len = len(upload_bytes)
         up_id: Optional[str] = None
         try:
-            up_id = await upload_whatsapp_media(mp3_bytes, mime_type="audio/mpeg")
+            up_id = await upload_whatsapp_media(upload_bytes, mime_type=upload_mime)
             if not up_id:
-                logger.error("[WhatsApp TTS Media Upload ERROR] media_id=None | byte_len=%d | lang=%s", byte_len, target_lang)
-                print(f"[WhatsApp TTS Media Upload ERROR] media_id=None | byte_len={byte_len} | lang={target_lang}", flush=True)
                 return audio_b64
         except Exception as up_exc:
-            status_code = getattr(getattr(up_exc, "response", None), "status_code", "N/A")
-            logger.error("[WhatsApp TTS Media Upload ERROR] byte_len=%d | status=%s | exc=%s", byte_len, status_code, up_exc, exc_info=True)
-            print(
-                f"[WhatsApp TTS Media Upload ERROR] byte_len={byte_len} | media_id={up_id} | status={status_code} | exc={type(up_exc).__name__}: {up_exc}",
-                flush=True,
-            )
+            logger.error("[WhatsApp TTS Media Upload ERROR] byte_len=%d | exc=%s", byte_len, up_exc, exc_info=True)
             return audio_b64
 
         try:
-            send_res = await send_whatsapp_audio(recipient_phone, up_id)
-            if isinstance(send_res, dict) and send_res.get("sent") is False:
-                logger.error("[WhatsApp TTS Audio Send ERROR] media_id=%s | byte_len=%d | res=%s", up_id, byte_len, send_res)
-                print(
-                    f"[WhatsApp TTS Audio Send ERROR] media_id={up_id} | byte_len={byte_len} | status={send_res.get('status', 'N/A')} | error={send_res.get('error')}",
-                    flush=True,
-                )
+            await send_whatsapp_audio(recipient_phone, up_id)
         except Exception as send_exc:
-            status_code = getattr(getattr(send_exc, "response", None), "status_code", "N/A")
-            logger.error("[WhatsApp TTS Audio Send ERROR] media_id=%s | byte_len=%d | status=%s | exc=%s", up_id, byte_len, status_code, send_exc, exc_info=True)
-            print(
-                f"[WhatsApp TTS Audio Send ERROR] media_id={up_id} | byte_len={byte_len} | status={status_code} | exc={type(send_exc).__name__}: {send_exc}",
-                flush=True,
-            )
+            logger.error("[WhatsApp TTS Audio Send ERROR] media_id=%s | exc=%s", up_id, send_exc, exc_info=True)
 
     return audio_b64
 
@@ -867,9 +2121,7 @@ async def _reverse_geocode_nominatim(lat: float, lon: float) -> Tuple[str, str]:
 
 def _map_state_to_language(state: str) -> str:
     """Map Indian state name to its native Sarvam/WhatsApp language code."""
-    if not state:
-        return "en-IN"
-    return STATE_TO_LANGUAGE.get(state.strip().lower(), "en-IN")
+    return language_config.get_state_language(state, default="en-IN")
 
 
 LANGUAGE_MATCH_RULES: List[Tuple[str, Tuple[str, ...], Tuple[str, ...]]] = [
@@ -923,6 +2175,30 @@ LANGUAGE_MATCH_RULES: List[Tuple[str, Tuple[str, ...], Tuple[str, ...]]] = [
         ),
     ),
     (
+        "bn-IN",
+        ("bn", "bn-in"),
+        (
+            "bengali", "bangla", "bangali",
+            "বাংলা", "बंगाली", "बांग्ला", "ಬಂಗಾಳಿ", "బెంగాలీ", "வங்காளம்", "ബംഗാളി",
+        ),
+    ),
+    (
+        "gu-IN",
+        ("gu", "gu-in"),
+        (
+            "gujarati", "gujrati",
+            "ગુજરાતી", "गुजराती", "ಗುಜರಾತಿ", "గుజరాతీ", "குஜராத்தி", "ഗുജറാത്തി",
+        ),
+    ),
+    (
+        "pa-IN",
+        ("pa", "pa-in"),
+        (
+            "punjabi", "panjabi",
+            "ਪੰਜਾਬੀ", "पंजाबी", "ಪಂಜಾಬಿ", "పంజాబీ", "பஞ்சாபி", "പഞ്ചാബി",
+        ),
+    ),
+    (
         "en-IN",
         ("en", "eng", "en-in"),
         (
@@ -952,8 +2228,6 @@ def _parse_requested_language(text: str) -> Optional[str]:
         return None
     token_set = set(tokens)
 
-    # Match full names, native scripts, and phonetic variants before 2-letter codes
-    # so e.g. "marathi" never collides with "hi".
     for lang_code, _, terms in LANGUAGE_MATCH_RULES:
         if any(term in cleaned for term in terms):
             return lang_code
@@ -963,6 +2237,29 @@ def _parse_requested_language(text: str) -> Optional[str]:
             return lang_code
 
     return None
+
+
+async def _sarvam_stt_saaras(audio_bytes: bytes, language_code: str = "unknown", ext: str = ".ogg") -> Tuple[str, str]:
+    """Transcribe audio using Sarvam AI STT (saaras:v4)."""
+    if not config.has_sarvam():
+        raise RuntimeError("SARVAM_API_KEY not configured")
+    url = "https://api.sarvam.ai/speech-to-text"
+    headers = {"api-subscription-key": config.SARVAM_API_KEY}
+    filename = f"voice{ext or '.ogg'}"
+    files = {"file": (filename, audio_bytes, "audio/ogg")}
+    data = {
+        "model": "saaras:v4",
+        "mode": "transcribe",
+        "language_code": language_code or "unknown",
+    }
+    timeout = httpx.Timeout(connect=3.0, read=14.0, write=10.0, pool=15.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        resp = await client.post(url, headers=headers, files=files, data=data)
+        resp.raise_for_status()
+        res = resp.json()
+        transcript = (res.get("transcript") or "").strip()
+        detected_lang = res.get("language_code") or (language_code if language_code != "unknown" else "kn-IN")
+        return transcript, detected_lang
 
 
 async def _sarvam_stt_saarika(audio_bytes: bytes, language_code: str = "unknown", ext: str = ".ogg") -> Tuple[str, str]:
@@ -993,16 +2290,10 @@ async def _gemini_audio_fallback(
     language_code: str,
     expected_hint: Optional[str] = None,
 ) -> Tuple[str, str]:
-    """
-    Pass audio bytes directly to Gemini via types.Part.from_bytes(data=audio_bytes, mime_type=mime_type)
-    using candidate models ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"]
-    with thinking_config=types.ThinkingConfig(thinking_level="LOW").
-    Falls back cleanly with detailed failure logging.
-    """
+    """Pass audio bytes directly to Gemini via types.Part.from_bytes."""
     if not config.has_gemini():
         err_msg = "GEMINI_API_KEY is missing; cannot analyze audio."
         logger.error("[Gemini Audio] %s", err_msg)
-        print(f"[Gemini Audio ERROR] {err_msg}", flush=True)
         raise RuntimeError(err_msg)
 
     client = genai.Client(
@@ -1020,22 +2311,15 @@ async def _gemini_audio_fallback(
         f"(expected language: {expected}). "
         "Return ONLY the transcribed text, nothing else. If unintelligible, return an empty string."
     )
-
     contents = [
         prompt,
         types.Part.from_bytes(data=audio_bytes, mime_type=clean_mime),
     ]
-
     candidate_models = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"]
     last_error: Optional[Exception] = None
 
     for model_name in candidate_models:
         try:
-            t0 = time.perf_counter()
-            logger.info(
-                "[Gemini Audio] Calling %s (mime=%s, bytes=%d, lang=%s)...",
-                model_name, clean_mime, len(audio_bytes), language_code,
-            )
             response = await asyncio.to_thread(
                 client.models.generate_content,
                 model=model_name,
@@ -1045,137 +2329,182 @@ async def _gemini_audio_fallback(
                     thinking_config=types.ThinkingConfig(thinking_level="LOW"),
                 ),
             )
-            raw_text = response.text or ""
-            transcript = raw_text.strip()
-            elapsed = time.perf_counter() - t0
-            print(
-                f"[Gemini Audio] Model {model_name} responded in {elapsed:.2f}s | byte_len={len(audio_bytes)} | transcript_len={len(transcript)}",
-                flush=True,
-            )
+            transcript = (response.text or "").strip()
             if transcript:
                 return transcript, language_code or "kn-IN"
-            logger.warning("[Gemini Audio] Model %s returned empty text, trying next model...", model_name)
         except Exception as exc:
             last_error = exc
-            status_code = getattr(getattr(exc, "response", None), "status_code", "N/A")
-            resp_body = getattr(getattr(exc, "response", None), "text", "N/A")
-            logger.error(
-                "[Gemini Audio ERROR] Model %s failed: status=%s, body=%s, exc=%s",
-                model_name, status_code, resp_body, exc, exc_info=True,
-            )
-            print(
-                f"[Gemini Audio ERROR] Model {model_name} failed | status={status_code} | body={resp_body} | exc={type(exc).__name__}: {exc}",
-                flush=True,
-            )
+            logger.error("[Gemini Audio ERROR] Model %s failed: %s", model_name, exc)
             continue
 
     raise RuntimeError(f"All Gemini Audio models failed ({candidate_models}): {last_error}")
 
 
-async def _handle_location_saved_and_pending(
-    from_number: str,
-    lat: float,
-    lon: float,
-    district: str,
-    state: str,
-    location_name: str,
-    user_lang: str,
-    pending_question: Optional[str],
+async def _download_or_validate_audio(
+    msg: Dict[str, Any],
+    raw_audio_bytes: Optional[bytes],
     dry_run: bool,
-) -> Dict[str, Any]:
-    saved = location_service.save_user_location(
-        user_id=from_number,
-        phone_number=from_number,
-        latitude=lat,
-        longitude=lon,
-        district=district,
-        state=state,
-        location_name=location_name,
-    )
-    location_service.update_whatsapp_state(
-        phone_number=from_number,
-        preferred_language=user_lang,
-        clear_pending=True,
-    )
+    simulated_transcript: Optional[str] = None,
+) -> Tuple[bytes, str, str, Optional[str]]:
+    """Extract raw audio bytes from incoming message or simulated transcript."""
+    if dry_run and simulated_transcript and not raw_audio_bytes:
+        return b"", "audio/ogg", ".ogg", simulated_transcript.strip()
 
-    template = LOCATION_SAVED_MESSAGES.get(user_lang, LOCATION_SAVED_MESSAGES["en-IN"])
-    confirm_text = template.format(loc=saved["location_name"], lat=lat, lon=lon)
-    reply_text = confirm_text
+    audio_obj = msg.get("audio", {})
+    media_id = audio_obj.get("id") if isinstance(audio_obj, dict) else None
+    audio_bytes = raw_audio_bytes
+    audio_mime = "audio/ogg"
+    audio_ext = ".ogg"
 
-    if pending_question:
+    if not audio_bytes and not dry_run and media_id:
         try:
-            advisor_res = await voice.process_voice_or_text(
-                query_text=pending_question,
-                audio_bytes=None,
-                language=user_lang,
-                lat=lat,
-                lon=lon,
-                location_name=saved["location_name"],
-                user_id=from_number,
-                skip_tts=True,
+            audio_bytes, audio_mime, audio_ext = await download_whatsapp_media(media_id)
+        except Exception as dl_exc:
+            logger.error("[WhatsApp Audio Download FAILURE] media_id=%s | exc=%s", media_id, dl_exc, exc_info=True)
+            audio_bytes = b""
+
+    return audio_bytes or b"", audio_mime, audio_ext, None
+
+
+async def _transcribe_whatsapp_audio(
+    audio_bytes: bytes,
+    audio_mime: str,
+    audio_ext: str,
+    lang_code: str,
+    expected_hint: Optional[str] = None,
+) -> Tuple[str, str]:
+    """Transcribe WhatsApp audio via Sarvam saaras:v4 (or Gemini audio fallback)."""
+    transcript = ""
+    detected_lang = lang_code if lang_code != "unknown" else "kn-IN"
+    last_exc: Optional[Exception] = None
+
+    if config.has_sarvam():
+        try:
+            transcript, detected_lang = await _sarvam_stt_saaras(
+                audio_bytes,
+                language_code=lang_code or "unknown",
+                ext=audio_ext or ".ogg",
             )
-            answer = advisor_res.get("response", "").strip()
-            if answer:
-                reply_text = f"{confirm_text}\n\n{answer}"
+            if transcript:
+                return transcript, detected_lang
         except Exception as exc:
-            logger.error("[WhatsApp] Failed answering pending question after location save: %s", exc, exc_info=True)
-            print(f"[WhatsApp Pending Query ERROR] {exc}", flush=True)
-            err_note = ERROR_MESSAGES.get(user_lang, ERROR_MESSAGES["en-IN"])
-            reply_text = f"{confirm_text}\n\n{err_note}"
+            last_exc = exc
+            logger.warning("[WhatsApp STT] Sarvam saaras:v4 failed (%s); trying fallback", exc)
 
-    send_status = await _deliver_text(from_number, reply_text, dry_run)
-    return {
-        "location": saved,
-        "language": user_lang,
-        "reply_text": reply_text,
-        "send_status": send_status,
-    }
+    if config.has_gemini():
+        try:
+            transcript, detected_lang = await _gemini_audio_fallback(
+                audio_bytes,
+                audio_mime or "audio/ogg",
+                detected_lang,
+                expected_hint=expected_hint,
+            )
+            if transcript:
+                return transcript, detected_lang
+        except Exception as exc:
+            last_exc = exc
+            logger.warning("[WhatsApp STT] Gemini audio fallback failed (%s)", exc)
+
+    if last_exc:
+        raise last_exc
+    raise ValueError("Transcription returned empty text")
 
 
-async def _handle_awaiting_language_choice(
+async def _handle_rtc_image_in_land_extent_step(
     from_number: str,
-    saved_loc: Dict[str, Any],
-    user_input: str,
+    image_bytes: bytes,
+    caption: str,
+    confirmed_lang: str,
     dry_run: bool,
 ) -> Dict[str, Any]:
-    """
-    Shared handler for Step 3 (`awaiting_language_choice == True`) across text and voice replies.
-    Matches the requested language, saves it to SQLite (`user_locations` and `whatsapp_user_states`),
-    clears `awaiting_language_choice`, and sends the confirmation message + edge-tts voice note
-    in the newly selected native language.
-    """
-    chosen_lang = _parse_requested_language(user_input) or voice.detect_language_from_text(
-        user_input, default="en-IN"
-    )
-    location_service.save_user_location(
+    """Handle a Bhoomi RTC / Pahani photo submitted during awaiting_land_extent."""
+    if not image_bytes or len(image_bytes) <= 100:
+        reply_text = RESEND_MEDIA_MESSAGES.get(confirmed_lang, RESEND_MEDIA_MESSAGES["en-IN"])
+        send_status = await _deliver_text(from_number, reply_text, dry_run)
+        return {
+            "onboarding": "step_2_rtc_image_error",
+            "whatsapp_onboarding_step": "awaiting_land_extent",
+            "language": confirmed_lang,
+            "status": "error",
+            "reply_text": reply_text,
+            "send_status": send_status,
+        }
+
+    scan_data = await asyncio.to_thread(
+        scan.process_scan_bytes,
+        image_bytes=image_bytes,
+        mode="auto",
+        filename="whatsapp_rtc.jpg",
+        question=caption or "Extract Bhoomi RTC Pahani acres, guntas, and ownership",
+        language=confirmed_lang,
         user_id=from_number,
-        phone_number=from_number,
-        latitude=saved_loc["latitude"],
-        longitude=saved_loc["longitude"],
-        district=saved_loc.get("district"),
-        state=saved_loc.get("state"),
-        location_name=saved_loc.get("location_name"),
-        language_code=chosen_lang,
-        awaiting_language_choice=False,
     )
-    location_service.update_whatsapp_state(
-        phone_number=from_number,
-        preferred_language=chosen_lang,
+    scan_res = scan_data.get("result") or {}
+    is_rtc = (scan_data.get("mode") == "rtc" or bool(scan_res.get("is_bhoomi_rtc"))) and not scan_res.get("is_blurry_or_unreadable")
+
+    if not is_rtc:
+        retry_text = LAND_EXTENT_PROMPTS.get(confirmed_lang, LAND_EXTENT_PROMPTS["en-IN"])
+        audio_b64 = await _send_voice_note_text(from_number, retry_text, confirmed_lang, dry_run=dry_run)
+        send_status = await _deliver_text(from_number, retry_text, dry_run)
+        res: Dict[str, Any] = {
+            "onboarding": "step_2_land_extent_retry",
+            "whatsapp_onboarding_step": "awaiting_land_extent",
+            "mode": scan_data.get("mode"),
+            "scan_result": scan_res,
+            "language": confirmed_lang,
+            "reply_text": retry_text,
+            "send_status": send_status,
+        }
+        if audio_b64:
+            res["reply_audio_base64"] = audio_b64
+            res["voice"] = True
+        return res
+
+    db = database.SessionLocal()
+    try:
+        existing = scheme_service.find_farmer_profile(db, user_id=from_number, phone_number=from_number)
+        profile = scheme_service.upsert_farmer_land_profile(
+            db=db,
+            user_id=from_number,
+            phone_number=from_number,
+            rtc_ownership_type=existing.rtc_ownership_type if existing else (scan_res.get("rtc_ownership_type") or "sole_owner"),
+            land_acres=float(existing.land_acres if existing else (scan_res.get("rtc_acres") or 0.0)),
+            land_guntas=float(existing.land_guntas if existing else (scan_res.get("rtc_guntas") or 0.0)),
+            has_fruits_id=existing.has_fruits_id if existing else False,
+            social_category=existing.social_category if existing else "general",
+            whatsapp_onboarding_step="awaiting_fruits_id",
+        )
+    finally:
+        db.close()
+
+    send_res = await send_whatsapp_fruits_id_buttons(
+        recipient_phone=from_number,
+        acres=profile["land_acres"],
+        guntas=profile["land_guntas"],
+        hectares=profile["land_hectares"],
+        farmer_category=profile["farmer_category"],
+        language_code=confirmed_lang,
+        dry_run=dry_run,
     )
-    confirm_msg = LANGUAGE_CONFIRMED_MESSAGES.get(chosen_lang, LANGUAGE_CONFIRMED_MESSAGES["en-IN"])
-    audio_b64 = await _send_voice_note_text(from_number, confirm_msg, chosen_lang, dry_run=dry_run)
-    send_status = await _deliver_text(from_number, confirm_msg, dry_run)
-    result: Dict[str, Any] = {
-        "transcript": user_input,
-        "language": chosen_lang,
-        "awaiting_language_choice": False,
-        "reply_text": confirm_msg,
-        "send_status": send_status,
+    rtc_summary = format_scan_result_for_whatsapp(scan_data, language=confirmed_lang)
+    fruits_body = send_res.get("interactive", {}).get("body", {}).get("text", "")
+    combined_reply = f"{rtc_summary}\n\n{fruits_body}".strip()
+    audio_b64 = await _send_voice_note_text(from_number, fruits_body, confirmed_lang, dry_run=dry_run)
+    res = {
+        "onboarding": "step_3_fruits_id_prompt",
+        "whatsapp_onboarding_step": "awaiting_fruits_id",
+        "mode": "rtc",
+        "scan_result": scan_res,
+        "profile": profile,
+        "language": confirmed_lang,
+        "interactive": send_res.get("interactive"),
+        "reply_text": combined_reply,
+        "send_status": send_res,
     }
     if audio_b64:
-        result["reply_audio_base64"] = audio_b64
-        result["voice"] = True
-    return result
+        res["reply_audio_base64"] = audio_b64
+        res["voice"] = True
+    return res
 
 
 async def process_whatsapp_incoming_message(
@@ -1184,13 +2513,13 @@ async def process_whatsapp_incoming_message(
     raw_audio_bytes: Optional[bytes] = None,
     raw_image_bytes: Optional[bytes] = None,
     dry_run: bool = False,
+    simulated_transcript: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Process an incoming parsed WhatsApp message:
-    - Location message (type == "location")
-    - Text message
-    - Audio message (Sarvam saaras:v4 -> Gemini -> Sarvam TTS + OGG/Opus voice note + localized summary)
-    - Image message (Live Gemini Vision prompt-first multimodal analysis)
+    Process an incoming parsed WhatsApp message with strict sequential onboarding:
+    hi -> awaiting_location -> awaiting_language_confirm (or awaiting_custom_language)
+       -> awaiting_rtc_ownership -> awaiting_land_extent -> awaiting_fruits_id -> completed.
+    Only after `completed` do messages route to normal KrishiMitra multimodal AI advisory.
     """
     msg_type = msg.get("type", "text")
     message_id = msg.get("id")
@@ -1209,53 +2538,387 @@ async def process_whatsapp_incoming_message(
 
     user_state = location_service.get_whatsapp_state(from_number)
     saved_loc = location_service.get_saved_user_location(from_number)
+    farmer_row = _get_db_farmer_row(from_number)
+    onboarding_step = farmer_row.whatsapp_onboarding_step if farmer_row else None
+    confirmed_lang = _get_farmer_confirmed_lang(farmer_row, saved_loc, user_state)
 
-    # ── 0. INTERACTIVE BUTTON CLICKS ──────────────────────────────────────────
-    if msg_type == "interactive":
-        button_reply = msg.get("interactive", {}).get("button_reply", {})
-        button_id = button_reply.get("id")
-        native_lang = (saved_loc.get("language_code") if saved_loc else None) or user_state.get("preferred_language") or "en-IN"
+    # Extract text body early for global greeting / reset checks
+    user_text = ""
+    low_text = ""
+    if msg_type == "text":
+        if isinstance(msg.get("text"), dict):
+            user_text = msg["text"].get("body", "")
+        elif isinstance(msg.get("text"), str):
+            user_text = msg["text"]
+        user_text = user_text.strip()
+        low_text = user_text.lower()
 
-        if button_id == "lang_confirm_native":
-            confirm_msg = LANGUAGE_CONFIRMED_MESSAGES.get(native_lang, LANGUAGE_CONFIRMED_MESSAGES["en-IN"])
-            await _send_voice_note_text(from_number, confirm_msg, native_lang, dry_run=dry_run)
-            send_status = await _deliver_text(from_number, confirm_msg, dry_run)
-            metadata.update({"button_id": button_id, "language": native_lang, "reply_text": confirm_msg, "send_status": send_status})
-            return metadata
+    # ── STAGE 1 TRIGGER: Greeting / Reset or Unstarted Onboarding ─────────────
+    if msg_type == "text" and low_text in GREETING_TRIGGERS:
+        res = await _start_location_onboarding(from_number, dry_run=dry_run, trigger_text=user_text)
+        metadata["transcript"] = user_text
+        metadata.update(res)
+        return metadata
 
-        if button_id == "lang_other_voice":
-            if saved_loc:
-                location_service.save_user_location(
-                    user_id=from_number,
-                    phone_number=from_number,
-                    latitude=saved_loc["latitude"],
-                    longitude=saved_loc["longitude"],
-                    district=saved_loc.get("district"),
-                    state=saved_loc.get("state"),
-                    location_name=saved_loc.get("location_name"),
-                    language_code=saved_loc.get("language_code"),
-                    awaiting_language_choice=True,
+    if onboarding_step in (None, ""):
+        res = await _start_location_onboarding(from_number, dry_run=dry_run, trigger_text=user_text)
+        if user_text:
+            metadata["transcript"] = user_text
+        metadata.update(res)
+        return metadata
+
+    # ── STAGE 2: awaiting_location -> awaiting_language_confirm ───────────────
+    if onboarding_step == "awaiting_location":
+        if msg_type == "location":
+            loc_obj = msg.get("location", {})
+            lat = loc_obj.get("latitude")
+            lon = loc_obj.get("longitude")
+            loc_label = loc_obj.get("name") or loc_obj.get("address")
+            if lat is None or lon is None:
+                res = await _start_location_onboarding(from_number, dry_run=dry_run)
+            else:
+                res = await _handle_location_step(
+                    from_number, lat=float(lat), lon=float(lon), loc_label=loc_label, dry_run=dry_run
                 )
-            send_status = await _deliver_text(from_number, ASK_OTHER_LANGUAGE_MESSAGE, dry_run)
-            metadata.update({"button_id": button_id, "awaiting_language_choice": True, "reply_text": ASK_OTHER_LANGUAGE_MESSAGE, "send_status": send_status})
+            metadata.update(res)
             return metadata
 
-    # ── 1. WHATSAPP LOCATION PIN ──────────────────────────────────────────────
+        if msg_type == "audio":
+            audio_bytes, audio_mime, audio_ext, sim_txt = await _download_or_validate_audio(
+                msg, raw_audio_bytes, dry_run=dry_run, simulated_transcript=simulated_transcript
+            )
+            if sim_txt is not None:
+                transcript = sim_txt
+            elif not audio_bytes or len(audio_bytes) <= 100:
+                reply_text = RESEND_MEDIA_MESSAGES.get("en-IN")
+                send_status = await _deliver_text(from_number, reply_text, dry_run)
+                metadata.update({
+                    "status": "error",
+                    "whatsapp_onboarding_step": "awaiting_location",
+                    "reply_text": reply_text,
+                    "send_status": send_status,
+                })
+                return metadata
+            else:
+                try:
+                    transcript, _ = await _transcribe_whatsapp_audio(
+                        audio_bytes, audio_mime, audio_ext, lang_code="unknown",
+                        expected_hint="Indian village, district, or state name",
+                    )
+                except Exception as exc:
+                    res = await _start_location_onboarding(from_number, dry_run=dry_run)
+                    metadata.update({"status": "error", "error": str(exc), **res})
+                    return metadata
+
+            res = await _handle_location_step(from_number, location_text=transcript, dry_run=dry_run)
+            metadata["transcript"] = transcript
+            metadata.update(res)
+            return metadata
+
+        if msg_type == "text":
+            res = await _handle_location_step(from_number, location_text=user_text, dry_run=dry_run)
+            metadata["transcript"] = user_text
+            metadata.update(res)
+            return metadata
+
+        res = await _start_location_onboarding(from_number, dry_run=dry_run)
+        metadata.update(res)
+        return metadata
+
+    # ── STAGE 3a: awaiting_language_confirm -> awaiting_custom_language / rtc ─
+    if onboarding_step == "awaiting_language_confirm":
+        suggested_lang = (
+            (farmer_row.language_code if farmer_row else None)
+            or language_config.get_state_language(farmer_row.state if farmer_row else None, default="en-IN")
+        )
+        district = (farmer_row.district if farmer_row else None) or "your area"
+        state = (farmer_row.state if farmer_row else None) or "India"
+
+        if msg_type == "interactive":
+            button_id = msg.get("interactive", {}).get("button_reply", {}).get("id")
+            metadata["button_id"] = button_id
+            if button_id == "lang_confirm_native":
+                res = await _handle_confirm_native_language(from_number, suggested_lang, dry_run=dry_run)
+                metadata.update(res)
+                return metadata
+            if button_id == "lang_other_voice":
+                res = await _handle_request_custom_language(from_number, suggested_lang, dry_run=dry_run)
+                metadata.update(res)
+                return metadata
+
+        if msg_type == "text":
+            metadata["transcript"] = user_text
+            if low_text in ("yes", "y", "ok", "confirm", "ಹೌದು", "हाँ", "అవును", "ஆம்", "होय", "അതെ", "হ্যাঁ", "હા", "ਹਾਂ"):
+                res = await _handle_confirm_native_language(from_number, suggested_lang, dry_run=dry_run)
+                metadata.update(res)
+                return metadata
+            if _resolve_spoken_or_typed_language(user_text):
+                res = await _handle_custom_language_step(
+                    from_number, user_text, current_lang=suggested_lang, dry_run=dry_run
+                )
+                metadata.update(res)
+                return metadata
+
+        if msg_type == "audio":
+            audio_bytes, audio_mime, audio_ext, sim_txt = await _download_or_validate_audio(
+                msg, raw_audio_bytes, dry_run=dry_run, simulated_transcript=simulated_transcript
+            )
+            transcript = sim_txt or ""
+            if sim_txt is None and audio_bytes and len(audio_bytes) > 100:
+                try:
+                    transcript, _ = await _transcribe_whatsapp_audio(
+                        audio_bytes, audio_mime, audio_ext, lang_code="unknown",
+                        expected_hint="Yes or an Indian language name",
+                    )
+                except Exception:
+                    transcript = ""
+            if transcript:
+                metadata["transcript"] = transcript
+                t_low = transcript.strip().lower()
+                if t_low in ("yes", "y", "ok", "confirm", "ಹೌದು", "हाँ", "అవును", "ஆம்", "होय", "അതെ"):
+                    res = await _handle_confirm_native_language(from_number, suggested_lang, dry_run=dry_run)
+                    metadata.update(res)
+                    return metadata
+                if _resolve_spoken_or_typed_language(transcript):
+                    res = await _handle_custom_language_step(
+                        from_number, transcript, current_lang=suggested_lang, dry_run=dry_run
+                    )
+                    metadata.update(res)
+                    return metadata
+
+        btn_res = await send_whatsapp_language_buttons(
+            from_number, suggested_lang, district, state, dry_run=dry_run
+        )
+        body_text = btn_res.get("interactive", {}).get("body", {}).get("text", "")
+        metadata.update({
+            "onboarding": "step_0_language_confirm_retry",
+            "whatsapp_onboarding_step": "awaiting_language_confirm",
+            "language": suggested_lang,
+            "interactive": btn_res.get("interactive"),
+            "reply_text": body_text,
+            "send_status": btn_res,
+        })
+        return metadata
+
+    # ── STAGE 3b: awaiting_custom_language -> awaiting_rtc_ownership ──────────
+    if onboarding_step == "awaiting_custom_language":
+        if msg_type == "audio":
+            audio_bytes, audio_mime, audio_ext, sim_txt = await _download_or_validate_audio(
+                msg, raw_audio_bytes, dry_run=dry_run, simulated_transcript=simulated_transcript
+            )
+            if sim_txt is not None:
+                transcript = sim_txt
+            elif not audio_bytes or len(audio_bytes) <= 100:
+                reply_text = RESEND_MEDIA_MESSAGES.get(confirmed_lang, RESEND_MEDIA_MESSAGES["en-IN"])
+                send_status = await _deliver_text(from_number, reply_text, dry_run)
+                metadata.update({
+                    "status": "error",
+                    "whatsapp_onboarding_step": "awaiting_custom_language",
+                    "reply_text": reply_text,
+                    "send_status": send_status,
+                })
+                return metadata
+            else:
+                try:
+                    transcript, _ = await _transcribe_whatsapp_audio(
+                        audio_bytes, audio_mime, audio_ext, lang_code="unknown",
+                        expected_hint="Indian language name (Kannada, Hindi, Telugu, Tamil, Marathi, Malayalam, Bengali, Gujarati, Punjabi, English)",
+                    )
+                except Exception as exc:
+                    res = await _handle_request_custom_language(from_number, confirmed_lang, dry_run=dry_run)
+                    metadata.update({"status": "error", "error": str(exc), **res})
+                    return metadata
+
+            res = await _handle_custom_language_step(
+                from_number, transcript, current_lang=confirmed_lang, dry_run=dry_run
+            )
+            metadata["transcript"] = transcript
+            metadata.update(res)
+            return metadata
+
+        if msg_type == "text":
+            res = await _handle_custom_language_step(
+                from_number, user_text, current_lang=confirmed_lang, dry_run=dry_run
+            )
+            metadata["transcript"] = user_text
+            metadata.update(res)
+            return metadata
+
+        res = await _handle_request_custom_language(from_number, confirmed_lang, dry_run=dry_run)
+        metadata.update(res)
+        return metadata
+
+    # ── STAGE 4a: awaiting_rtc_ownership -> awaiting_land_extent / fruits_id ──
+    if onboarding_step == "awaiting_rtc_ownership":
+        if msg_type == "interactive":
+            button_id = msg.get("interactive", {}).get("button_reply", {}).get("id") or ""
+            metadata["button_id"] = button_id
+            res = await _handle_rtc_ownership_step(from_number, button_id, dry_run=dry_run)
+            metadata.update(res)
+            return metadata
+
+        if msg_type == "text":
+            res = await _handle_rtc_ownership_step(from_number, user_text, dry_run=dry_run)
+            metadata["transcript"] = user_text
+            metadata.update(res)
+            return metadata
+
+        if msg_type == "audio":
+            audio_bytes, audio_mime, audio_ext, sim_txt = await _download_or_validate_audio(
+                msg, raw_audio_bytes, dry_run=dry_run, simulated_transcript=simulated_transcript
+            )
+            transcript = sim_txt or ""
+            if sim_txt is None and audio_bytes and len(audio_bytes) > 100:
+                try:
+                    transcript, _ = await _transcribe_whatsapp_audio(
+                        audio_bytes, audio_mime, audio_ext, lang_code=confirmed_lang
+                    )
+                except Exception:
+                    transcript = ""
+            res = await _handle_rtc_ownership_step(from_number, transcript, dry_run=dry_run)
+            metadata["transcript"] = transcript
+            metadata.update(res)
+            return metadata
+
+        res = await _handle_rtc_ownership_step(from_number, "", dry_run=dry_run)
+        metadata.update(res)
+        return metadata
+
+    # ── STAGE 4b: awaiting_land_extent -> awaiting_fruits_id ──────────────────
+    if onboarding_step == "awaiting_land_extent":
+        if msg_type == "text":
+            res = await _handle_land_extent_step(from_number, user_text, dry_run=dry_run)
+            metadata["transcript"] = user_text
+            metadata.update(res)
+            return metadata
+
+        if msg_type == "audio":
+            audio_bytes, audio_mime, audio_ext, sim_txt = await _download_or_validate_audio(
+                msg, raw_audio_bytes, dry_run=dry_run, simulated_transcript=simulated_transcript
+            )
+            if sim_txt is not None:
+                transcript = sim_txt
+            elif not audio_bytes or len(audio_bytes) <= 100:
+                reply_text = RESEND_MEDIA_MESSAGES.get(confirmed_lang, RESEND_MEDIA_MESSAGES["en-IN"])
+                send_status = await _deliver_text(from_number, reply_text, dry_run)
+                metadata.update({
+                    "status": "error",
+                    "whatsapp_onboarding_step": "awaiting_land_extent",
+                    "reply_text": reply_text,
+                    "send_status": send_status,
+                })
+                return metadata
+            else:
+                try:
+                    transcript, _ = await _transcribe_whatsapp_audio(
+                        audio_bytes, audio_mime, audio_ext, lang_code=confirmed_lang,
+                        expected_hint="Land extent in acres and guntas",
+                    )
+                except Exception as exc:
+                    retry_text = LAND_EXTENT_PROMPTS.get(confirmed_lang, LAND_EXTENT_PROMPTS["en-IN"])
+                    send_status = await _deliver_text(from_number, retry_text, dry_run)
+                    metadata.update({
+                        "status": "error",
+                        "error": str(exc),
+                        "whatsapp_onboarding_step": "awaiting_land_extent",
+                        "reply_text": retry_text,
+                        "send_status": send_status,
+                    })
+                    return metadata
+
+            res = await _handle_land_extent_step(from_number, transcript, dry_run=dry_run)
+            metadata["transcript"] = transcript
+            metadata.update(res)
+            return metadata
+
+        if msg_type == "image":
+            img_obj = msg.get("image", {})
+            caption = img_obj.get("caption", "") if isinstance(img_obj, dict) else msg.get("caption", "")
+            media_id = img_obj.get("id") if isinstance(img_obj, dict) else None
+            image_bytes = raw_image_bytes
+            if not image_bytes and not dry_run and media_id:
+                try:
+                    image_bytes, _, _ = await download_whatsapp_media(media_id)
+                except Exception:
+                    image_bytes = b""
+            res = await _handle_rtc_image_in_land_extent_step(
+                from_number=from_number,
+                image_bytes=image_bytes or b"",
+                caption=caption,
+                confirmed_lang=confirmed_lang,
+                dry_run=dry_run,
+            )
+            metadata.update(res)
+            return metadata
+
+        prompt_text = LAND_EXTENT_PROMPTS.get(confirmed_lang, LAND_EXTENT_PROMPTS["en-IN"])
+        audio_b64 = await _send_voice_note_text(from_number, prompt_text, confirmed_lang, dry_run=dry_run)
+        send_status = await _deliver_text(from_number, prompt_text, dry_run)
+        metadata.update({
+            "onboarding": "step_2_land_extent_prompt",
+            "whatsapp_onboarding_step": "awaiting_land_extent",
+            "language": confirmed_lang,
+            "reply_text": prompt_text,
+            "send_status": send_status,
+        })
+        if audio_b64:
+            metadata["reply_audio_base64"] = audio_b64
+            metadata["voice"] = True
+        return metadata
+
+    # ── STAGE 4c: awaiting_fruits_id -> completed ─────────────────────────────
+    if onboarding_step == "awaiting_fruits_id":
+        if msg_type == "interactive":
+            button_id = msg.get("interactive", {}).get("button_reply", {}).get("id") or ""
+            metadata["button_id"] = button_id
+            res = await _handle_fruits_id_step(from_number, button_id, dry_run=dry_run)
+            metadata.update(res)
+            return metadata
+
+        if msg_type == "text":
+            res = await _handle_fruits_id_step(from_number, user_text, dry_run=dry_run)
+            metadata["transcript"] = user_text
+            metadata.update(res)
+            return metadata
+
+        if msg_type == "audio":
+            audio_bytes, audio_mime, audio_ext, sim_txt = await _download_or_validate_audio(
+                msg, raw_audio_bytes, dry_run=dry_run, simulated_transcript=simulated_transcript
+            )
+            transcript = sim_txt or ""
+            if sim_txt is None and audio_bytes and len(audio_bytes) > 100:
+                try:
+                    transcript, _ = await _transcribe_whatsapp_audio(
+                        audio_bytes, audio_mime, audio_ext, lang_code=confirmed_lang
+                    )
+                except Exception:
+                    transcript = ""
+            res = await _handle_fruits_id_step(from_number, transcript, dry_run=dry_run)
+            metadata["transcript"] = transcript
+            metadata.update(res)
+            return metadata
+
+        res = await _handle_fruits_id_step(from_number, "", dry_run=dry_run)
+        metadata.update(res)
+        return metadata
+
+    # ── COMPLETED: NORMAL KRISHIMITRA MULTIMODAL AI ADVISORY ──────────────────
+    metadata["whatsapp_onboarding_step"] = "completed"
+
+    # 1. Location pin update when completed
     if msg_type == "location":
         loc_obj = msg.get("location", {})
         lat = loc_obj.get("latitude")
         lon = loc_obj.get("longitude")
         if lat is None or lon is None:
-            reply_text = LOCATION_ASK_MESSAGES.get(user_state["preferred_language"], LOCATION_ASK_MESSAGES["en-IN"])
+            reply_text = LOCATION_ASK_MESSAGES.get(confirmed_lang, LOCATION_ASK_MESSAGES["en-IN"])
             send_status = await _deliver_text(from_number, reply_text, dry_run)
             metadata["reply_text"] = reply_text
             metadata["send_status"] = send_status
             return metadata
 
         district, state = await _reverse_geocode_nominatim(float(lat), float(lon))
-        native_lang = _map_state_to_language(state)
         display_name = f"{district}, {state}"
-
         saved = location_service.save_user_location(
             user_id=from_number,
             phone_number=from_number,
@@ -1264,110 +2927,65 @@ async def process_whatsapp_incoming_message(
             district=district,
             state=state,
             location_name=display_name,
-            language_code=native_lang,
+            language_code=confirmed_lang,
             awaiting_language_choice=False,
         )
-        location_service.update_whatsapp_state(
-            phone_number=from_number,
-            preferred_language=native_lang,
-            clear_pending=True,
-        )
-
-        voice_prompt = NATIVE_ONBOARDING_PROMPTS.get(native_lang, NATIVE_ONBOARDING_PROMPTS["en-IN"]).format(
-            district=district, state=state
-        )
-        await _send_voice_note_text(from_number, voice_prompt, native_lang, dry_run=dry_run)
-        btn_status = await send_whatsapp_language_buttons(
-            from_number, native_lang, district, state, dry_run=dry_run
-        )
+        template = LOCATION_SAVED_MESSAGES.get(confirmed_lang, LOCATION_SAVED_MESSAGES["en-IN"])
+        reply_text = template.format(loc=saved["location_name"], lat=float(lat), lon=float(lon))
+        audio_b64 = await _send_voice_note_text(from_number, reply_text, confirmed_lang, dry_run=dry_run)
+        send_status = await _deliver_text(from_number, reply_text, dry_run)
         metadata.update({
             "location": saved,
-            "language": native_lang,
-            "reply_text": voice_prompt,
-            "send_status": btn_status,
+            "language": confirmed_lang,
+            "reply_text": reply_text,
+            "send_status": send_status,
         })
+        if audio_b64:
+            metadata["reply_audio_base64"] = audio_b64
+            metadata["voice"] = True
         return metadata
 
-    # ── 2. TEXT MESSAGE ───────────────────────────────────────────────────────
+    # 2. Text query when completed
     if msg_type == "text":
-        user_text = ""
-        if isinstance(msg.get("text"), dict):
-            user_text = msg["text"].get("body", "")
-        elif isinstance(msg.get("text"), str):
-            user_text = msg["text"]
-        user_text = user_text.strip()
-
-        # Step 3: Handle awaiting_language_choice
-        if saved_loc and saved_loc.get("awaiting_language_choice"):
-            lang_res = await _handle_awaiting_language_choice(
-                from_number=from_number,
-                saved_loc=saved_loc,
-                user_input=user_text,
-                dry_run=dry_run,
-            )
-            metadata.update(lang_res)
-            return metadata
-
-        # Step 1 Onboarding: Greeting or first message without saved location
-        if user_text.lower() in GREETING_TRIGGERS or (not saved_loc and not user_state.get("awaiting_location")):
-            welcome_voice = (
-                "Welcome to Farm Advisor! Please tap the Send Location button below "
-                "so I can check your local weather, mandi rates, and language."
-            )
-            await _send_voice_note_text(from_number, welcome_voice, "en-IN", dry_run=dry_run)
-            loc_req_status = await send_whatsapp_location_request(from_number, dry_run=dry_run)
+        if low_text in ("schemes", "my schemes", "eligible schemes"):
+            db = database.SessionLocal()
+            try:
+                elig = scheme_service.get_farmer_eligible_schemes(
+                    db=db,
+                    user_id=from_number,
+                    phone_number=from_number,
+                    state=farmer_row.state if (farmer_row and farmer_row.state) else None,
+                )
+            finally:
+                db.close()
+            prof = elig.get("profile") or {}
+            reply_text = _format_onboarding_schemes_summary(prof, elig)
+            voice_summary = _format_onboarding_schemes_voice_summary(prof, elig, language_code=confirmed_lang)
+            audio_b64 = await _send_voice_note_text(from_number, voice_summary, confirmed_lang, dry_run=dry_run)
+            send_status = await _deliver_text(from_number, reply_text, dry_run)
             metadata.update({
                 "transcript": user_text,
-                "onboarding": "step_1_location_request",
-                "reply_text": welcome_voice,
-                "send_status": loc_req_status,
+                "language": confirmed_lang,
+                "eligible_schemes": (elig.get("eligible_schemes") or [])[:3],
+                "reply_text": reply_text,
+                "send_status": send_status,
             })
+            if audio_b64:
+                metadata["reply_audio_base64"] = audio_b64
+                metadata["voice"] = True
             return metadata
 
-        detected_lang = voice.detect_language_from_text(
+        detected_lang = confirmed_lang or voice.detect_language_from_text(
             user_text, default=user_state["preferred_language"] or "kn-IN"
         )
         location_service.update_whatsapp_state(
             phone_number=from_number, preferred_language=detected_lang
         )
-
-        # If no saved location yet, check if user is replying with their village/district name
-        if not saved_loc:
-            place_match = await _try_resolve_place_from_text(user_text)
-            if place_match and (user_state.get("awaiting_location") or len(user_text.split()) <= 3):
-                res = await _handle_location_saved_and_pending(
-                    from_number=from_number,
-                    lat=place_match["latitude"],
-                    lon=place_match["longitude"],
-                    district=place_match["district"],
-                    state=place_match["state"],
-                    location_name=place_match["location_name"],
-                    user_lang=detected_lang,
-                    pending_question=user_state.get("pending_question"),
-                    dry_run=dry_run,
-                )
-                metadata["transcript"] = user_text
-                metadata.update(res)
-                return metadata
-
-            if is_location_dependent_query(user_text):
-                location_service.update_whatsapp_state(
-                    phone_number=from_number,
-                    preferred_language=detected_lang,
-                    awaiting_location=True,
-                    pending_question=user_text,
-                )
-                reply_text = LOCATION_ASK_MESSAGES.get(detected_lang, LOCATION_ASK_MESSAGES["en-IN"])
-                send_status = await _deliver_text(from_number, reply_text, dry_run)
-                metadata.update({
-                    "transcript": user_text,
-                    "language": detected_lang,
-                    "awaiting_location": True,
-                    "reply_text": reply_text,
-                    "send_status": send_status,
-                })
-                return metadata
-
+        loc_label = (
+            (saved_loc.get("location_name") if saved_loc else None)
+            or (farmer_row.location_name if farmer_row else None)
+            or (farmer_row.district if farmer_row else None)
+        )
         try:
             advisor_res = await voice.process_voice_or_text(
                 query_text=user_text,
@@ -1375,7 +2993,7 @@ async def process_whatsapp_incoming_message(
                 language=detected_lang,
                 lat=saved_loc["latitude"] if saved_loc else None,
                 lon=saved_loc["longitude"] if saved_loc else None,
-                location_name=saved_loc["location_name"] if saved_loc else None,
+                location_name=loc_label,
                 user_id=from_number,
                 skip_tts=True,
             )
@@ -1396,162 +3014,61 @@ async def process_whatsapp_incoming_message(
         metadata["send_status"] = send_status
         return metadata
 
-    # ── 3. AUDIO / VOICE NOTE ─────────────────────────────────────────────────
+    # 3. Audio / Voice Note when completed
     if msg_type == "audio":
-        audio_obj = msg.get("audio", {})
-        media_id = audio_obj.get("id") if isinstance(audio_obj, dict) else None
-        audio_bytes = raw_audio_bytes
-        audio_mime = "audio/ogg"
-        audio_ext = ".ogg"
-
-        pref_lang = (saved_loc.get("language_code") if saved_loc else None) or user_state["preferred_language"] or "kn-IN"
-
-        # Separate Try/Except Block 1: Media Download
-        if not audio_bytes and not dry_run and media_id:
-            try:
-                audio_bytes, audio_mime, audio_ext = await download_whatsapp_media(media_id)
-            except Exception as dl_exc:
-                status_code = getattr(getattr(dl_exc, "response", None), "status_code", "N/A")
-                resp_body = getattr(getattr(dl_exc, "response", None), "text", "N/A")
-                logger.error(
-                    "[WhatsApp Audio Download FAILURE] media_id=%s | status=%s | body=%s | exc=%s",
-                    media_id, status_code, resp_body, dl_exc, exc_info=True,
-                )
-                print(
-                    f"[WhatsApp Audio Download FAILURE] media_id={media_id} | status={status_code} | body={resp_body} | exc={type(dl_exc).__name__}: {dl_exc}",
-                    flush=True,
-                )
-                audio_bytes = b""
-
-        if not audio_bytes or len(audio_bytes) <= 100:
-            print(
-                f"[WhatsApp Audio Download INCOMPLETE] media_id={media_id} | byte_len={len(audio_bytes) if audio_bytes else 0} <= 100",
-                flush=True,
-            )
-            reply_text = RESEND_MEDIA_MESSAGES.get(pref_lang, RESEND_MEDIA_MESSAGES["en-IN"])
-            send_status = await _deliver_text(from_number, reply_text, dry_run)
-            metadata.update({
-                "status": "error",
-                "error": "Media download failed or byte length <= 100",
-                "media_id": media_id,
-                "reply_text": reply_text,
-                "send_status": send_status,
-            })
-            return metadata
-
-        # Separate Try/Except Block 2: Gemini Audio Transcription / Analysis
-        saved_lang = (saved_loc.get("language_code") if saved_loc else None) or user_state.get("preferred_language") or "kn-IN"
-        is_awaiting_lang = bool(saved_loc and saved_loc.get("awaiting_language_choice"))
-        transcript = ""
-        lang_code = saved_lang if saved_lang != "unknown" else "kn-IN"
-        expected_hint = (
-            "English or Indian language name (Hindi, Telugu, Tamil, Marathi, Malayalam, Kannada, English)"
-            if is_awaiting_lang
-            else None
+        audio_bytes, audio_mime, audio_ext, sim_txt = await _download_or_validate_audio(
+            msg, raw_audio_bytes, dry_run=dry_run, simulated_transcript=simulated_transcript
         )
-        try:
-            transcript, lang_code = await _gemini_audio_fallback(
-                audio_bytes,
-                audio_mime or "audio/ogg",
-                lang_code,
-                expected_hint=expected_hint,
-            )
-            if not transcript:
-                raise ValueError("Gemini returned empty transcription text")
-        except Exception as gem_exc:
-            status_code = getattr(getattr(gem_exc, "response", None), "status_code", "N/A")
-            resp_body = getattr(getattr(gem_exc, "response", None), "text", "N/A")
-            byte_len = len(audio_bytes) if audio_bytes else 0
-            logger.error(
-                "[WhatsApp Audio Gemini Analysis FAILURE] media_id=%s | mime_type=%s | byte_len=%d | status=%s | body=%s | exc=%s",
-                media_id, audio_mime, byte_len, status_code, resp_body, gem_exc, exc_info=True,
-            )
-            print(
-                f"[WhatsApp Audio Gemini Analysis FAILURE] media_id={media_id} | mime_type={audio_mime} | byte_len={byte_len} | status={status_code} | body={resp_body} | exc={type(gem_exc).__name__}: {gem_exc}",
-                flush=True,
-            )
-            # Clean fallback: instead of generic resend message, provide helpful agricultural fallback
-            fallback_msgs = {
-                "kn-IN": "ಧ್ವನಿ ಸಂದೇಶ ಸ್ವೀಕರಿಸಲಾಗಿದೆ. ನಿಮ್ಮ ಧ್ವನಿ ಸ್ಪಷ್ಟವಾಗಿ ಕೇಳಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಕೃಷಿ ಪ್ರಶ್ನೆಯನ್ನು ಪಠ್ಯ ಸಂದೇಶದ ಮೂಲಕ ಟೈಪ್ ಮಾಡಿ ಕಳುಹಿಸಿ ಅಥವಾ ಸ್ಪಷ್ಟ ಧ್ವನಿಯಲ್ಲಿ ಮತ್ತೆ ಕಳುಹಿಸಿ.",
-                "hi-IN": "वॉइस संदेश प्राप्त हुआ। आपकी आवाज स्पष्ट नहीं सुनाई दी। कृपया अपना कृषि सवाल टेक्स्ट में लिखकर भेजें या फिर से स्पष्ट बोलें।",
-                "te-IN": "వాయిస్ సందేశం అందింది. మీ ప్రశ్న స్పష్టంగా లేదు. దయచేసి మీ ప్రశ్నను టైప్ చేసి పంపండి లేదా మళ్లీ స్పష్టంగా మాట్లాడండి.",
-                "ta-IN": "குரல் செய்தி பெறப்பட்டது. உங்கள் கேள்வி தெளிவாக இல்லை. தயவுசெய்து உங்கள் கேள்வியை தட்டச்சு செய்து அனுப்பவும் அல்லது மீண்டும் தெளிவாக பேசவும்.",
-                "mr-IN": "व्हॉइस मेसेज मिळाला. तुमचा आवाज स्पष्ट ऐकू आला नाही. कृपया तुमचा शेतीविषयक प्रश्न मेसेजमध्ये टाईप करून पाठवा किंवा पुन्हा स्पष्ट बोला.",
-                "ml-IN": "വോയ്‌സ് സന്ദേശം ലഭിച്ചു, എന്നാൽ വ്യക്തമായി മനസ്സിലായില്ല. ദയവായി നിങ്ങളുടെ ചോദ്യം ടെക്സ്റ്റ് ആയി ടൈപ്പ് ചെയ്ത് അയയ്ക്കുക അല്ലെങ്കിൽ വ്യക്തമായി വീണ്ടും സംസാരിക്കുക.",
-                "en-IN": "Voice note received, but could not transcribe clearly. Please type your agricultural query as a text message or resend a clear voice note.",
-            }
-            reply_text = fallback_msgs.get(lang_code, fallback_msgs["en-IN"])
-            send_status = await _deliver_text(from_number, reply_text, dry_run)
-            metadata.update({
-                "status": "error",
-                "error": str(gem_exc),
-                "media_id": media_id,
-                "mime_type": audio_mime,
-                "byte_len": byte_len,
-                "reply_text": reply_text,
-                "send_status": send_status,
-            })
-            return metadata
+        lang_code = confirmed_lang or "kn-IN"
 
-        # Step 3: Handle awaiting_language_choice via the shared text/voice handler
-        if is_awaiting_lang:
-            lang_res = await _handle_awaiting_language_choice(
-                from_number=from_number,
-                saved_loc=saved_loc,
-                user_input=transcript,
-                dry_run=dry_run,
-            )
-            metadata.update(lang_res)
-            return metadata
-
-        location_service.update_whatsapp_state(phone_number=from_number, preferred_language=lang_code)
-        metadata["transcript"] = transcript
-        metadata["language"] = lang_code
-
-        # Check saved location before answering location-dependent voice queries
-        if not saved_loc:
-            place_match = await _try_resolve_place_from_text(transcript)
-            if place_match and (user_state.get("awaiting_location") or len(transcript.split()) <= 3):
-                res = await _handle_location_saved_and_pending(
-                    from_number=from_number,
-                    lat=place_match["latitude"],
-                    lon=place_match["longitude"],
-                    district=place_match["district"],
-                    state=place_match["state"],
-                    location_name=place_match["location_name"],
-                    user_lang=lang_code,
-                    pending_question=user_state.get("pending_question"),
-                    dry_run=dry_run,
-                )
-                metadata.update(res)
-                return metadata
-
-            if is_location_dependent_query(transcript):
-                location_service.update_whatsapp_state(
-                    phone_number=from_number,
-                    preferred_language=lang_code,
-                    awaiting_location=True,
-                    pending_question=transcript,
-                )
-                reply_text = LOCATION_ASK_MESSAGES.get(lang_code, LOCATION_ASK_MESSAGES["en-IN"])
-                reply_audio_b64 = await voice.synthesize_speech(reply_text, language_code=lang_code)
-                if reply_audio_b64:
-                    metadata["reply_audio_base64"] = reply_audio_b64
-                    metadata["voice"] = True
-                    if not dry_run and config.has_whatsapp():
-                        ogg = await asyncio.to_thread(convert_audio_to_ogg_opus, base64.b64decode(reply_audio_b64))
-                        up_id = await upload_whatsapp_media(ogg, mime_type="audio/ogg")
-                        if up_id:
-                            metadata["audio_send_status"] = await send_whatsapp_audio(from_number, up_id)
+        if sim_txt is not None:
+            transcript = sim_txt
+        else:
+            if not audio_bytes or len(audio_bytes) <= 100:
+                reply_text = RESEND_MEDIA_MESSAGES.get(lang_code, RESEND_MEDIA_MESSAGES["en-IN"])
                 send_status = await _deliver_text(from_number, reply_text, dry_run)
                 metadata.update({
-                    "awaiting_location": True,
+                    "status": "error",
+                    "error": "Media download failed or byte length <= 100",
                     "reply_text": reply_text,
                     "send_status": send_status,
                 })
                 return metadata
 
-        # Step B: Live Gemini reasoning + Sarvam TTS in exact detected language
+            try:
+                transcript, detected_stt_lang = await _transcribe_whatsapp_audio(
+                    audio_bytes, audio_mime, audio_ext, lang_code=lang_code
+                )
+                if not confirmed_lang and detected_stt_lang:
+                    lang_code = detected_stt_lang
+            except Exception as gem_exc:
+                fallback_msgs = {
+                    "kn-IN": "ಧ್ವನಿ ಸಂದೇಶ ಸ್ವೀಕರಿಸಲಾಗಿದೆ. ನಿಮ್ಮ ಧ್ವನಿ ಸ್ಪಷ್ಟವಾಗಿ ಕೇಳಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಕೃಷಿ ಪ್ರಶ್ನೆಯನ್ನು ಪಠ್ಯ ಸಂದೇಶದ ಮೂಲಕ ಟೈಪ್ ಮಾಡಿ ಕಳುಹಿಸಿ ಅಥವಾ ಸ್ಪಷ್ಟ ಧ್ವನಿಯಲ್ಲಿ ಮತ್ತೆ ಕಳುಹಿಸಿ.",
+                    "hi-IN": "वॉइस संदेश प्राप्त हुआ। आपकी आवाज स्पष्ट नहीं सुनाई दी। कृपया अपना कृषि सवाल टेक्स्ट में लिखकर भेजें या फिर से स्पष्ट बोलें।",
+                    "te-IN": "వాయిస్ సందేశం అందింది. మీ ప్రశ్న స్పష్టంగా లేదు. దయచేసి మీ ప్రశ్నను టైప్ చేసి పంపండి లేదా మళ్లీ స్పష్టంగా మాట్లాడండి.",
+                    "ta-IN": "குரல் செய்தி பெறப்பட்டது. உங்கள் கேள்வி தெளிவாக இல்லை. தயவுசெய்து உங்கள் கேள்வியை தட்டச்சு செய்து அனுப்பவும் அல்லது மீண்டும் தெளிவாக பேசவும்.",
+                    "mr-IN": "व्हॉइस मेसेज मिळाला. तुमचा आवाज स्पष्ट ऐकू आला नाही. कृपया तुमचा शेतीविषयक प्रश्न मेसेजमध्ये टाईप करून पाठवा किंवा पुन्हा स्पष्ट बोला.",
+                    "ml-IN": "വോയ്‌സ് സന്ദേശം ലഭിച്ചു, എന്നാൽ വ്യക്തമായി മനസ്സിലായില്ല. ദയവായി നിങ്ങളുടെ ചോദ്യം ടെക്സ്റ്റ് ആയി ടൈപ്പ് ചെയ്ത് അയയ്ക്കുക അല്ലെങ്കിൽ വ്യക്തമായി വീണ്ടും സംസാരിക്കുക.",
+                    "en-IN": "Voice note received, but could not transcribe clearly. Please type your agricultural query as a text message or resend a clear voice note.",
+                }
+                reply_text = fallback_msgs.get(lang_code, fallback_msgs["en-IN"])
+                send_status = await _deliver_text(from_number, reply_text, dry_run)
+                metadata.update({
+                    "status": "error",
+                    "error": str(gem_exc),
+                    "reply_text": reply_text,
+                    "send_status": send_status,
+                })
+                return metadata
+
+        metadata["transcript"] = transcript
+        metadata["language"] = lang_code
+        loc_label = (
+            (saved_loc.get("location_name") if saved_loc else None)
+            or (farmer_row.location_name if farmer_row else None)
+            or (farmer_row.district if farmer_row else None)
+        )
+
         try:
             advisor_res = await voice.process_voice_or_text(
                 query_text=transcript,
@@ -1559,37 +3076,23 @@ async def process_whatsapp_incoming_message(
                 language=lang_code,
                 lat=saved_loc["latitude"] if saved_loc else None,
                 lon=saved_loc["longitude"] if saved_loc else None,
-                location_name=saved_loc["location_name"] if saved_loc else None,
+                location_name=loc_label,
                 user_id=from_number,
-                skip_tts=False,
+                skip_tts=True,
             )
             reply_text = advisor_res["response"]
             lang_code = advisor_res.get("language", lang_code)
-            reply_audio_b64 = advisor_res.get("audio_base64")
             metadata["status"] = "live"
         except Exception as exc:
             logger.error("[WhatsApp Audio] Live Gemini failed: %s", exc, exc_info=True)
-            print(f"[WhatsApp Audio GEMINI ERROR] {type(exc).__name__}: {exc}", flush=True)
             reply_text = ERROR_MESSAGES.get(lang_code, ERROR_MESSAGES["en-IN"])
-            reply_audio_b64 = await voice.synthesize_speech(reply_text, language_code=lang_code)
             metadata["status"] = "error"
             metadata["error"] = str(exc)
 
+        reply_audio_b64 = await _send_voice_note_text(from_number, reply_text, lang_code, dry_run=dry_run)
         if reply_audio_b64:
             metadata["reply_audio_base64"] = reply_audio_b64
             metadata["voice"] = True
-            try:
-                mp3_bytes = base64.b64decode(reply_audio_b64)
-                if not _is_valid_mp3(mp3_bytes):
-                    logger.warning("[WhatsApp Audio] Invalid or empty MP3 bytes (%d bytes); skipping audio send", len(mp3_bytes))
-                elif not dry_run and config.has_whatsapp():
-                    uploaded_media_id = await upload_whatsapp_media(mp3_bytes, mime_type="audio/mpeg")
-                    if uploaded_media_id:
-                        metadata["audio_send_status"] = await send_whatsapp_audio(
-                            recipient_phone=from_number, media_id=uploaded_media_id
-                        )
-            except Exception as exc:
-                logger.error("[WhatsApp Audio] Failed sending voice reply audio: %s", exc)
 
         hdr, q_lbl, a_lbl = VOICE_SUMMARY_HEADERS.get(lang_code, VOICE_SUMMARY_HEADERS["en-IN"])
         summary_text = "\n".join([
@@ -1603,7 +3106,7 @@ async def process_whatsapp_incoming_message(
         metadata["send_status"] = send_status
         return metadata
 
-    # ── 4. IMAGE ATTACHMENT ───────────────────────────────────────────────────
+    # 4. Image attachment when completed
     if msg_type == "image":
         img_obj = msg.get("image", {})
         caption = img_obj.get("caption", "") if isinstance(img_obj, dict) else msg.get("caption", "")
@@ -1615,32 +3118,17 @@ async def process_whatsapp_incoming_message(
             try:
                 image_bytes, image_mime, _ = await download_whatsapp_media(media_id)
             except Exception as dl_exc:
-                status_code = getattr(getattr(dl_exc, "response", None), "status_code", "N/A")
-                resp_body = getattr(getattr(dl_exc, "response", None), "text", "N/A")
-                logger.error(
-                    "[WhatsApp Image Download FAILURE] media_id=%s | status=%s | body=%s | exc=%s",
-                    media_id, status_code, resp_body, dl_exc, exc_info=True,
-                )
-                print(
-                    f"[WhatsApp Image Download FAILURE] media_id={media_id} | status={status_code} | body={resp_body} | exc={type(dl_exc).__name__}: {dl_exc}",
-                    flush=True,
-                )
+                logger.error("[WhatsApp Image Download FAILURE] media_id=%s | exc=%s", media_id, dl_exc, exc_info=True)
                 image_bytes = b""
 
-        pref_lang = (saved_loc.get("language_code") if saved_loc else None) or user_state.get("preferred_language") or "kn-IN"
-        detected_lang = (
-            voice.detect_language_from_text(caption, default=pref_lang)
+        detected_lang = confirmed_lang or (
+            voice.detect_language_from_text(caption, default="kn-IN")
             if caption and caption.strip()
-            else pref_lang
+            else "kn-IN"
         )
         location_service.update_whatsapp_state(phone_number=from_number, preferred_language=detected_lang)
 
         if not image_bytes or len(image_bytes) <= 100:
-            byte_len = len(image_bytes) if image_bytes else 0
-            print(
-                f"[WhatsApp Image Download INCOMPLETE] media_id={media_id} | mime_type={image_mime} | byte_len={byte_len} <= 100",
-                flush=True,
-            )
             reply_text = RESEND_MEDIA_MESSAGES.get(detected_lang, RESEND_MEDIA_MESSAGES["en-IN"])
             send_status = await _deliver_text(from_number, reply_text, dry_run)
             metadata.update({
@@ -1648,12 +3136,16 @@ async def process_whatsapp_incoming_message(
                 "error": "Media download failed or byte length <= 100",
                 "media_id": media_id,
                 "mime_type": image_mime,
-                "byte_len": byte_len,
                 "reply_text": reply_text,
                 "send_status": send_status,
             })
             return metadata
 
+        loc_label = (
+            (saved_loc.get("location_name") if saved_loc else None)
+            or (farmer_row.location_name if farmer_row else None)
+            or (farmer_row.district if farmer_row else None)
+        )
         try:
             scan_data = await asyncio.to_thread(
                 scan.process_scan_bytes,
@@ -1664,7 +3156,7 @@ async def process_whatsapp_incoming_message(
                 language=detected_lang,
                 lat=saved_loc["latitude"] if saved_loc else None,
                 lon=saved_loc["longitude"] if saved_loc else None,
-                location_name=saved_loc["location_name"] if saved_loc else None,
+                location_name=loc_label,
                 user_id=from_number,
             )
             reply_text = format_scan_result_for_whatsapp(scan_data, language=detected_lang)
@@ -1674,17 +3166,7 @@ async def process_whatsapp_incoming_message(
             metadata["scan_result"] = scan_data.get("result")
             metadata["status"] = "live"
         except Exception as exc:
-            status_code = getattr(getattr(exc, "response", None), "status_code", "N/A")
-            resp_body = getattr(getattr(exc, "response", None), "text", "N/A")
-            byte_len = len(image_bytes) if image_bytes else 0
-            logger.error(
-                "[WhatsApp Image Gemini Analysis FAILURE] media_id=%s | mime_type=%s | byte_len=%d | status=%s | body=%s | exc=%s",
-                media_id, image_mime, byte_len, status_code, resp_body, exc, exc_info=True,
-            )
-            print(
-                f"[WhatsApp Image Gemini Analysis FAILURE] media_id={media_id} | mime_type={image_mime} | byte_len={byte_len} | status={status_code} | body={resp_body} | exc={type(exc).__name__}: {exc}",
-                flush=True,
-            )
+            logger.error("[WhatsApp Image Gemini Analysis FAILURE] media_id=%s | exc=%s", media_id, exc, exc_info=True)
             reply_text = ERROR_MESSAGES.get(detected_lang, ERROR_MESSAGES["en-IN"])
             metadata["language"] = detected_lang
             metadata["status"] = "error"
@@ -1698,21 +3180,14 @@ async def process_whatsapp_incoming_message(
                 metadata["reply_audio_base64"] = reply_audio_b64
                 metadata["voice"] = True
         except Exception as tts_exc:
-            logger.error(
-                "[WhatsApp Image Voice Reply ERROR] media_id=%s | lang=%s | exc=%s",
-                media_id, detected_lang, tts_exc, exc_info=True,
-            )
-            print(
-                f"[WhatsApp Image Voice Reply ERROR] media_id={media_id} | lang={detected_lang} | exc={type(tts_exc).__name__}: {tts_exc}",
-                flush=True,
-            )
+            logger.error("[WhatsApp Image Voice Reply ERROR] media_id=%s | exc=%s", media_id, tts_exc, exc_info=True)
 
         send_status = await _deliver_text(from_number, reply_text, dry_run)
         metadata["reply_text"] = reply_text
         metadata["send_status"] = send_status
         return metadata
 
-    # ── 5. UNSUPPORTED MESSAGE TYPE ───────────────────────────────────────────
+    # 5. Unsupported message type when completed
     reply_text = (
         "Namaskara! Please send a text query, voice note, crop/bottle photo, "
         "or share your WhatsApp Location pin for live farm advisory."
@@ -1825,6 +3300,11 @@ async def simulate_whatsapp_webhook(payload: WhatsAppSimulateRequest):
             "longitude": payload.longitude,
             "name": payload.location_name,
         }
+    elif msg_type == "interactive":
+        synthetic_msg["interactive"] = payload.interactive or {
+            "type": "button_reply",
+            "button_reply": {"id": payload.button_id or ""},
+        }
 
     res = await process_whatsapp_incoming_message(
         msg=synthetic_msg,
@@ -1832,5 +3312,6 @@ async def simulate_whatsapp_webhook(payload: WhatsAppSimulateRequest):
         raw_audio_bytes=raw_audio,
         raw_image_bytes=raw_image,
         dry_run=True,
+        simulated_transcript=payload.simulated_transcript,
     )
     return {"status": "success", "result": res}

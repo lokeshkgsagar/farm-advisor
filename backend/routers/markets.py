@@ -18,48 +18,17 @@ from database import get_db, SessionLocal
 import models
 import config
 from location_service import resolve_state
+from commodity_catalog import (
+    EXPANDED_ALIASES,
+    find_catalog_entry,
+    normalize_category,
+)
 
 logger = logging.getLogger("markets")
 router = APIRouter(prefix="/api/markets", tags=["markets"])
 
 # Canonical commodity name aliases mapping
-COMMODITY_ALIASES = {
-    "paddy": "Paddy (Fine)",
-    "paddy (fine)": "Paddy (Fine)",
-    "paddy (coarse)": "Paddy (Coarse)",
-    "paddy (basmati)": "Paddy (Basmati)",
-    "areca": "Areca Nut (Chali)",
-    "areca nut": "Areca Nut (Chali)",
-    "arecanut": "Areca Nut (Chali)",
-    "areca nut (chali)": "Areca Nut (Chali)",
-    "areca nut (red)": "Areca Nut (Red)",
-    "ginger": "Ginger (Fresh)",
-    "ginger (fresh)": "Ginger (Fresh)",
-    "ginger (dry)": "Ginger (Dry)",
-    "corn": "Corn / Maize",
-    "maize": "Corn / Maize",
-    "corn / maize": "Corn / Maize",
-    "pepper": "Black Pepper",
-    "black pepper": "Black Pepper",
-    "coconut": "Coconut (Copra)",
-    "coconut (copra)": "Coconut (Copra)",
-    "coconut (tender)": "Coconut (Tender)",
-    "tomato": "Tomato",
-    "onion": "Onion",
-    "onion (red)": "Onion (Red)",
-    "turmeric": "Turmeric",
-    "groundnut": "Groundnut",
-    "sunflower": "Sunflower",
-    "cotton": "Cotton (Kapas)",
-    "cotton (kapas)": "Cotton (Kapas)",
-    "soybean": "Soybean",
-    "wheat": "Wheat",
-    "chilli": "Chilli (Red)",
-    "chilli (red)": "Chilli (Red)",
-    "mustard": "Mustard",
-    "potato": "Potato",
-    "potato (jyoti)": "Potato (Jyoti)",
-}
+COMMODITY_ALIASES = dict(EXPANDED_ALIASES)
 
 
 def _resolve_commodity_name(name: str) -> str:
@@ -235,6 +204,7 @@ def _fetch_agmarknet_prices(commodity_name: str, state: str = "Karnataka", db: O
 
 @router.get("/commodities/list")
 def list_available_commodities(
+    category: Optional[str] = Query(None, description="Category filter"),
     state: Optional[str] = Query(None, description="Indian state name"),
     district: Optional[str] = Query(None, description="District name"),
     location_name: Optional[str] = Query(None, description="Location name"),
@@ -244,17 +214,23 @@ def list_available_commodities(
 ):
     """Return all available commodities for market analytics in the resolved state."""
     canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
+    norm_filter = normalize_category(category) if category and category != "all" else None
 
     if canonical_state != "Karnataka":
-        # Check cached state mandi items
         from routers.commodities import _fetch_state_mandi_or_cache
         cached_items = _fetch_state_mandi_or_cache(canonical_state, district, db)
         if cached_items:
+            if norm_filter:
+                cached_items = [r for r in cached_items if r["category"] == norm_filter]
             return cached_items
 
     commodities = db.query(models.Commodity).all()
     res = []
     for c in commodities:
+        cat_entry = find_catalog_entry(c.name)
+        norm_cat = normalize_category(c.category, c.name)
+        if norm_filter and norm_cat != norm_filter:
+            continue
         diff = c.current_price - c.previous_price
         pct = round((diff / c.previous_price) * 100, 2) if c.previous_price else 0
         trend = "up" if diff > 0 else ("down" if diff < 0 else "stable")
@@ -263,14 +239,15 @@ def list_available_commodities(
             "name": c.name,
             "name_kannada": c.name_kannada,
             "name_hindi": c.name_hindi,
-            "category": c.category,
-            "unit": c.unit,
+            "category": norm_cat,
+            "unit": c.unit or (cat_entry.get("unit") if cat_entry else "quintal"),
             "current_price": c.current_price,
             "previous_price": c.previous_price,
             "trend": trend,
             "change_pct": pct,
             "market": c.market,
             "state": "Karnataka",
+            "by_products": c.by_products if c.by_products else (cat_entry.get("by_products", []) if cat_entry else []),
         })
     return res
 
@@ -296,11 +273,14 @@ def get_commodity_analytics(
     """
     canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
     canonical_name = _resolve_commodity_name(commodity_name)
+    cat_entry = find_catalog_entry(canonical_name) or find_catalog_entry(commodity_name)
+    if cat_entry:
+        canonical_name = cat_entry["name"]
 
     # Sprint 4: Try live Agmarknet if configured
     agmarknet_live = _fetch_agmarknet_prices(canonical_name, state=canonical_state, db=db)
 
-    # 1. Fetch commodity record (from models.Commodity or models.MandiPriceCache)
+    # 1. Fetch commodity record (from models.Commodity, MandiPriceCache, or catalog)
     commodity_record = None
     if canonical_state == "Karnataka":
         commodity_record = db.query(models.Commodity).filter(
@@ -309,7 +289,6 @@ def get_commodity_analytics(
         ).first()
 
     if not commodity_record:
-        # Check MandiPriceCache for this state
         cached = db.query(models.MandiPriceCache).filter(
             models.MandiPriceCache.state == canonical_state,
             (models.MandiPriceCache.commodity == canonical_name) |
@@ -320,13 +299,14 @@ def get_commodity_analytics(
             diff = cached.modal_price - prev
             pct = round((diff / prev) * 100, 2) if prev else 0.0
             trend = "up" if diff > 0 else ("down" if diff < 0 else "stable")
+            by_prods = cached.by_products if cached.by_products else (cat_entry.get("by_products", []) if cat_entry else [])
             commodity_dict = {
                 "id": cached.commodity_id or (10000 + cached.id),
                 "name": cached.commodity,
-                "name_kannada": None,
-                "name_hindi": None,
-                "category": cached.category or "grain",
-                "unit": cached.unit or "quintal",
+                "name_kannada": cat_entry.get("name_kannada") if cat_entry else None,
+                "name_hindi": cat_entry.get("name_hindi") if cat_entry else None,
+                "category": normalize_category(cached.category, cached.commodity),
+                "unit": cached.unit or (cat_entry.get("unit") if cat_entry else "quintal"),
                 "current_price": cached.modal_price,
                 "previous_price": prev,
                 "min_price": cached.min_price,
@@ -335,13 +315,36 @@ def get_commodity_analytics(
                 "state": canonical_state,
                 "trend": trend,
                 "change_pct": pct,
+                "by_products": by_prods,
                 "updated_at": cached.cached_at.isoformat(),
             }
+        elif cat_entry:
+            diff = cat_entry["current_price"] - cat_entry["previous_price"]
+            pct = round((diff / cat_entry["previous_price"]) * 100, 2) if cat_entry["previous_price"] else 0.0
+            trend = "up" if diff > 0 else ("down" if diff < 0 else "stable")
+            commodity_dict = {
+                "id": 20000 + abs(hash(cat_entry["name"])) % 80000,
+                "name": cat_entry["name"],
+                "name_kannada": cat_entry.get("name_kannada"),
+                "name_hindi": cat_entry.get("name_hindi"),
+                "category": cat_entry["category"],
+                "unit": cat_entry["unit"],
+                "current_price": cat_entry["current_price"],
+                "previous_price": cat_entry["previous_price"],
+                "min_price": cat_entry["min_price"],
+                "max_price": cat_entry["max_price"],
+                "market": cat_entry["market"],
+                "state": canonical_state,
+                "trend": trend,
+                "change_pct": pct,
+                "by_products": cat_entry.get("by_products", []),
+                "updated_at": datetime.utcnow().isoformat(),
+            }
         else:
-            # Fallback to Karnataka or first available
             fallback_c = db.query(models.Commodity).first()
             if not fallback_c:
                 raise HTTPException(status_code=404, detail="No commodity data found.")
+            fb_entry = find_catalog_entry(fallback_c.name)
             diff = fallback_c.current_price - fallback_c.previous_price
             pct = round((diff / fallback_c.previous_price) * 100, 2) if fallback_c.previous_price else 0.0
             trend = "up" if diff > 0 else ("down" if diff < 0 else "stable")
@@ -350,8 +353,8 @@ def get_commodity_analytics(
                 "name": fallback_c.name,
                 "name_kannada": fallback_c.name_kannada,
                 "name_hindi": fallback_c.name_hindi,
-                "category": fallback_c.category,
-                "unit": fallback_c.unit,
+                "category": normalize_category(fallback_c.category, fallback_c.name),
+                "unit": fallback_c.unit or (fb_entry.get("unit") if fb_entry else "quintal"),
                 "current_price": fallback_c.current_price,
                 "previous_price": fallback_c.previous_price,
                 "min_price": fallback_c.min_price,
@@ -360,9 +363,11 @@ def get_commodity_analytics(
                 "state": canonical_state,
                 "trend": trend,
                 "change_pct": pct,
+                "by_products": fallback_c.by_products if fallback_c.by_products else (fb_entry.get("by_products", []) if fb_entry else []),
                 "updated_at": fallback_c.updated_at.isoformat(),
             }
     else:
+        c_entry = find_catalog_entry(commodity_record.name)
         diff = commodity_record.current_price - commodity_record.previous_price
         pct = round((diff / commodity_record.previous_price) * 100, 2) if commodity_record.previous_price else 0.0
         trend = "up" if diff > 0 else ("down" if diff < 0 else "stable")
@@ -371,8 +376,8 @@ def get_commodity_analytics(
             "name": commodity_record.name,
             "name_kannada": commodity_record.name_kannada,
             "name_hindi": commodity_record.name_hindi,
-            "category": commodity_record.category,
-            "unit": commodity_record.unit,
+            "category": normalize_category(commodity_record.category, commodity_record.name),
+            "unit": commodity_record.unit or (c_entry.get("unit") if c_entry else "quintal"),
             "current_price": commodity_record.current_price,
             "previous_price": commodity_record.previous_price,
             "min_price": commodity_record.min_price,
@@ -381,11 +386,14 @@ def get_commodity_analytics(
             "state": canonical_state,
             "trend": trend,
             "change_pct": pct,
+            "by_products": commodity_record.by_products if commodity_record.by_products else (c_entry.get("by_products", []) if c_entry else []),
             "updated_at": commodity_record.updated_at.isoformat(),
         }
 
     base_price = commodity_dict["current_price"]
     active_crop_name = commodity_dict["name"]
+    if not cat_entry:
+        cat_entry = find_catalog_entry(active_crop_name)
 
     # 2. Fetch 2-Week Price History (14 days)
     history_records = (
@@ -397,10 +405,17 @@ def get_commodity_analytics(
         .order_by(models.TwoWeekHistory.day_offset.asc())
         .all()
     )
+    if not history_records:
+        history_records = (
+            db.query(models.TwoWeekHistory)
+            .filter(models.TwoWeekHistory.commodity_name == active_crop_name)
+            .order_by(models.TwoWeekHistory.day_offset.asc())
+            .all()
+        )
 
     two_week_data = []
     if history_records:
-        for h in history_records:
+        for h in history_records[:14]:
             two_week_data.append({
                 "day_offset": h.day_offset,
                 "date": h.date_str,
@@ -409,41 +424,21 @@ def get_commodity_analytics(
                 "modal_price": h.modal_price,
             })
     else:
-        # Check default Karnataka records if state == Karnataka
-        if canonical_state == "Karnataka":
-            history_records = (
-                db.query(models.TwoWeekHistory)
-                .filter(models.TwoWeekHistory.commodity_name == active_crop_name)
-                .order_by(models.TwoWeekHistory.day_offset.asc())
-                .all()
-            )
-            for h in history_records:
-                two_week_data.append({
-                    "day_offset": h.day_offset,
-                    "date": h.date_str,
-                    "min_price": h.min_price,
-                    "max_price": h.max_price,
-                    "modal_price": h.modal_price,
-                })
+        today = datetime.utcnow()
+        for day_offset in range(14):
+            d_date = today - timedelta(days=day_offset)
+            date_str = d_date.strftime("%d %b")
+            fluct = 1.0 + (0.015 * ((day_offset % 5) - 2) / 2.0)
+            m_price = round(base_price * fluct, 1)
+            two_week_data.append({
+                "day_offset": day_offset,
+                "date": date_str,
+                "min_price": round(m_price * 0.94, 1),
+                "max_price": round(m_price * 1.06, 1),
+                "modal_price": m_price,
+            })
 
-        if not two_week_data:
-            # Dynamically synthesize realistic 14-day history calibrated to base_price
-            today = datetime.utcnow()
-            for day_offset in range(14):
-                d_date = today - timedelta(days=day_offset)
-                date_str = d_date.strftime("%d %b")
-                # minor natural fluctuation ±2.5%
-                fluct = 1.0 + (0.015 * ((day_offset % 5) - 2) / 2.0)
-                m_price = round(base_price * fluct, 1)
-                two_week_data.append({
-                    "day_offset": day_offset,
-                    "date": date_str,
-                    "min_price": round(m_price * 0.94, 1),
-                    "max_price": round(m_price * 1.06, 1),
-                    "modal_price": m_price,
-                })
-
-    # 3. Cross-Mandi Selling Price Comparison (regional APMC markets for that state)
+    # 3. Cross-Mandi Selling Price Comparison (regional APMC markets)
     mandi_records = (
         db.query(models.MandiPrice)
         .filter(
@@ -453,6 +448,13 @@ def get_commodity_analytics(
         .order_by(models.MandiPrice.modal_price.desc())
         .all()
     )
+    if not mandi_records:
+        mandi_records = (
+            db.query(models.MandiPrice)
+            .filter(models.MandiPrice.commodity_name == active_crop_name)
+            .order_by(models.MandiPrice.modal_price.desc())
+            .all()
+        )
 
     cross_mandi_data = []
     best_market = None
@@ -476,8 +478,26 @@ def get_commodity_analytics(
                 "diff_pct": round((diff_from_base / base_price) * 100, 1) if base_price else 0,
                 "is_highest": False,
             })
+    elif cat_entry and cat_entry.get("regional_markets"):
+        for idx, item in enumerate(cat_entry["regional_markets"]):
+            m_price = round(base_price * item.get("mult", 1.0), 1)
+            diff_from_base = m_price - base_price
+            if m_price > max_rate:
+                max_rate = m_price
+                best_market = item["market"]
+            cross_mandi_data.append({
+                "market_name": item["market"],
+                "district": item["district"],
+                "state": item["state"],
+                "min_price": round(m_price * 0.92, 1),
+                "max_price": round(m_price * 1.08, 1),
+                "modal_price": m_price,
+                "arrivals_tonnes": round(22.0 + (idx * 8.5), 1),
+                "diff_from_base": round(diff_from_base, 1),
+                "diff_pct": round((diff_from_base / base_price) * 100, 1) if base_price else 0,
+                "is_highest": False,
+            })
     else:
-        # Synthesize state-specific regional mandis (e.g. Telangana: Bowenpally, Gaddiannaram, Nizamabad, Warangal, etc.)
         state_mandis = STATE_REGIONAL_MANDIS.get(canonical_state, STATE_REGIONAL_MANDIS.get("Karnataka", []))
         variations = [1.04, 1.01, 0.99, 0.96, 1.02, 0.98, 1.0]
         for idx, item in enumerate(state_mandis):
@@ -500,7 +520,6 @@ def get_commodity_analytics(
                 "is_highest": False,
             })
 
-    # Mark highest market
     for m in cross_mandi_data:
         if m["market_name"] == best_market:
             m["is_highest"] = True
@@ -516,7 +535,7 @@ def get_commodity_analytics(
         .all()
     )
 
-    if not seasonal_records and canonical_state == "Karnataka":
+    if not seasonal_records:
         seasonal_records = (
             db.query(models.SeasonalHistoricalPrice)
             .filter(models.SeasonalHistoricalPrice.commodity_name == active_crop_name)
@@ -551,18 +570,17 @@ def get_commodity_analytics(
                 monthly_aggregates[s.month_name] = []
             monthly_aggregates[s.month_name].append(s.avg_price)
     else:
-        # Synthesize realistic 6-year monthly curves (2021-2026) calibrated to base_price
-        seasonal_multipliers = {
-            1: 0.94, 2: 0.96, 3: 1.02, 4: 1.07, 5: 1.10, 6: 1.08,
-            7: 1.04, 8: 1.00, 9: 0.97, 10: 0.93, 11: 0.91, 12: 0.92,
-        }
+        cfg = cat_entry.get("seasonal") if cat_entry else None
+        multipliers = cfg["multipliers"] if cfg else [0.94, 0.96, 1.02, 1.07, 1.10, 1.08, 1.04, 1.00, 0.97, 0.93, 0.91, 0.92]
+        pk_set = set(cfg["peak_months"]) if cfg else {4, 5, 6}
+        dp_set = set(cfg["drop_months"]) if cfg else {10, 11, 12}
         for yr in range(2021, 2027):
-            yr_inflation = 1.0 + (yr - 2021) * 0.04
+            yr_inflation = 0.82 + (yr - 2021) * 0.036
             for m_idx, m_name in enumerate(month_names, start=1):
-                mult = seasonal_multipliers[m_idx] * yr_inflation
+                mult = multipliers[m_idx - 1] * yr_inflation
                 val = round(base_price * mult, 1)
-                is_p = (m_idx in (4, 5, 6))
-                is_d = (m_idx in (10, 11, 12))
+                is_p = (m_idx in pk_set)
+                is_d = (m_idx in dp_set)
                 seasonal_data.append({
                     "year": yr,
                     "month": m_idx,
@@ -571,7 +589,7 @@ def get_commodity_analytics(
                     "avg_price": val,
                     "is_peak": is_p,
                     "is_drop": is_d,
-                    "season_note": "Lean arrival peak" if is_p else ("Post-harvest glut" if is_d else "Normal trading"),
+                    "season_note": (cfg["peak_note"] if cfg else "Lean arrival peak") if is_p else ((cfg["drop_note"] if cfg else "Post-harvest glut") if is_d else "Normal trading"),
                 })
                 if is_p:
                     peak_months.add(m_name)
@@ -600,12 +618,14 @@ def get_commodity_analytics(
         peak_months,
         drop_months,
         canonical_state,
-        language or "kn-IN"
+        language or "kn-IN",
+        cat_entry=cat_entry,
     )
 
     return {
         "state": canonical_state,
         "commodity": commodity_dict,
+        "by_products": commodity_dict.get("by_products", []),
         "two_week_history": two_week_data,
         "cross_mandi_comparison": cross_mandi_data,
         "best_mandi": best_market,
@@ -620,22 +640,36 @@ def get_commodity_analytics(
     }
 
 
-def _generate_timing_advice(name: str, peaks: set, drops: set, state: str, language: str) -> dict:
+def _generate_timing_advice(
+    name: str,
+    peaks: set,
+    drops: set,
+    state: str,
+    language: str,
+    cat_entry: Optional[Dict[str, Any]] = None,
+) -> dict:
     """Generate farmer selling timing advisory tailored to state crop cycles and target language."""
     peaks_str = ", ".join(sorted(peaks)) if peaks else "May – July"
     drops_str = ", ".join(sorted(drops)) if drops else "December – January"
     low_crop = name.lower()
 
-    # English defaults
-    headline = "Market Trend Favorable in Off-Season Months"
+    # English defaults (enriched by catalog advisory if available)
+    adv_meta = (cat_entry or {}).get("advisory", {})
+    headline = adv_meta.get("headline") or "Market Trend Favorable in Off-Season Months"
     advice = (
         f"Historical 6-year data reveals peak prices in {state} typically occur during {peaks_str}. "
-        f"Post-harvest arrivals in {drops_str} depress rates. Stagger sales to avoid distress selling."
+        f"Post-harvest arrivals in {drops_str} depress rates. Stagger sales or leverage value-added derivatives to avoid distress selling."
     )
-    window = peaks_str
-    storage = "Warehouse receipt / pledge loan recommended"
+    window = adv_meta.get("window") or peaks_str
+    storage = adv_meta.get("storage") or "Warehouse receipt / pledge loan recommended"
 
-    if "cotton" in low_crop:
+    if "sugarcane" in low_crop:
+        headline = adv_meta.get("headline") or "High-Sucrose Harvesting & Jaggery Conversion Maximize ₹/tonne Value"
+        advice = (
+            f"Ensure cane crushing within 24–48 hours of harvest to preserve sucrose recovery (>11.5%) and capture full FRP/SAP rates. "
+            f"Peak brix and artisanal jaggery (Gur) realizations occur in {peaks_str}; bagasse and molasses add secondary mill value."
+        )
+    elif "cotton" in low_crop:
         headline = "Lean Monsoon Window Yields Highest Realization for Cotton"
         advice = (
             f"Cotton arrivals peak in winter ({drops_str}), pushing prices to season lows. "
@@ -645,11 +679,11 @@ def _generate_timing_advice(name: str, peaks: set, drops: set, state: str, langu
         window = "April to July"
         storage = "High (airtight ginning/godown storage)"
     elif "chilli" in low_crop:
-        headline = "Dry Season Export Demand Spikes Guntur & Khammam Mandis"
+        headline = "Dry Season Export Demand Spikes Guntur, Byadgi & Khammam Mandis"
         advice = (
             f"Heavy fresh red chilli arrivals depress mandi rates during {drops_str}. "
             f"Cold-storage stock fetches peak realization in {peaks_str}. "
-            f"Recommendation: Deposit dried chilli in approved cold storage facilities to capture ₹2,000–₹3,500/q premium."
+            f"Deposit dried chilli in approved cold storage facilities to capture ₹2,000–₹3,500/q premium."
         )
         window = "May to August"
         storage = "Cold Storage (0–4°C, 65% RH required)"
@@ -658,7 +692,7 @@ def _generate_timing_advice(name: str, peaks: set, drops: set, state: str, langu
         advice = (
             f"Historical 6-year data reveals peak prices occur during {peaks_str} when arrivals taper. "
             f"Harvest glut in {drops_str} depresses prices. "
-            f"Recommendation: Hold quality Chali for sale in {peaks_str} to maximize return."
+            f"Hold quality Chali (<11% moisture) for sale in {peaks_str} to maximize return."
         )
         window = "April to July"
         storage = "High (well-dried Chali stores up to 12 months)"
@@ -667,7 +701,7 @@ def _generate_timing_advice(name: str, peaks: set, drops: set, state: str, langu
         advice = (
             f"Paddy experiences seasonal price troughs during harvest months ({drops_str}). "
             f"Prices recover strongly in {peaks_str}. "
-            f"Recommendation: Avail warehouse pledge loan scheme in {state} to hold stock for 3–4 months."
+            f"Avail warehouse pledge loan scheme in {state} to hold stock for 3–4 months."
         )
         window = "May to August"
         storage = "Medium (requires moisture <13% and pest-proof godowns)"

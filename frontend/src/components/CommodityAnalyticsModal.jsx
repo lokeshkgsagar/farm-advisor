@@ -347,8 +347,37 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
                   </div>
 
                   <p className="text-[11px] text-gray-400 pt-1">
-                    💡 Farmers in neighboring taluks can save logistics costs or divert trailers to <strong>{data.best_mandi}</strong> for a higher margin of {CURRENCY}{data.highest_modal_price - data.commodity.current_price} per quintal.
+                    💡 Farmers in neighboring taluks can save logistics costs or divert trailers to <strong>{data.best_mandi}</strong> for a higher margin of {CURRENCY}{data.highest_modal_price - data.commodity.current_price} per {data.commodity.unit || 'quintal'}.
                   </p>
+                </div>
+              )}
+
+              {/* BY-PRODUCTS & DERIVATIVES */}
+              {((data.by_products && data.by_products.length > 0) || (data.commodity?.by_products && data.commodity.by_products.length > 0)) && (
+                <div className="bg-white rounded-2xl border border-amber-200 p-4 sm:p-5 shadow-sm space-y-3">
+                  <div className="flex items-center justify-between pb-2 border-b border-amber-100">
+                    <div>
+                      <h3 className="font-bold text-gray-800 text-sm">
+                        By-Products & Value-Added Derivatives
+                      </h3>
+                      <p className="text-xs text-gray-500">
+                        Secondary processing & derivative market benchmarks
+                      </p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {(data.by_products || data.commodity?.by_products || []).map((bp, idx) => (
+                      <div key={idx} className="bg-amber-50/70 border border-amber-200 rounded-xl p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-bold text-xs text-gray-900">{bp.name}</span>
+                          <span className="text-xs font-extrabold text-emerald-700 whitespace-nowrap">
+                            {CURRENCY}{Number(bp.price).toLocaleString('en-IN')}/{bp.unit}
+                          </span>
+                        </div>
+                        {bp.note && <p className="text-[11px] text-gray-600 mt-1">{bp.note}</p>}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 

@@ -4,15 +4,17 @@ import {
   Calendar, Layers, CheckCircle2, AlertTriangle, ArrowRight,
   ShieldCheck, Droplets, SunMedium, Landmark, Award, BookOpen,
   PieChart as PieIcon, BarChart3, HelpCircle, FileText, ChevronRight,
-  PiggyBank
+  PiggyBank, Star, Sparkles, X
 } from 'lucide-react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   Legend, ResponsiveContainer, Cell
 } from 'recharts'
-import { financeApi } from '../api/client'
+import { financeApi, successRatesApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
 import MoneyManagementTab from '../components/MoneyManagementTab'
+import RateReviewModal from '../components/RateReviewModal'
+import SuccessRateBadge from '../components/SuccessRateBadge'
 
 export default function FinancePage({ onAskVoice }) {
   const { t } = useI18n()
@@ -21,10 +23,17 @@ export default function FinancePage({ onAskVoice }) {
   // Ledger / Balance Sheet State
   const [balanceSheetData, setBalanceSheetData] = useState(null)
   const [ledgerEntries, setLedgerEntries] = useState([])
+  const [pendingReviews, setPendingReviews] = useState([])
   const [monthlyChart, setMonthlyChart] = useState([])
   const [loadingLedger, setLoadingLedger] = useState(true)
   const [filterCrop, setFilterCrop] = useState('All')
   const [filterType, setFilterType] = useState('All')
+
+  // Product / Service Catalog & Expense-to-Review Trigger State
+  const [catalogEntities, setCatalogEntities] = useState([])
+  const [justSavedReviewPrompt, setJustSavedReviewPrompt] = useState(null)
+  const [reviewModalTarget, setReviewModalTarget] = useState(null)
+  const [reviewSuccessNotice, setReviewSuccessNotice] = useState(null)
 
   // New Transaction Modal State
   const [showAddModal, setShowAddModal] = useState(false)
@@ -36,7 +45,9 @@ export default function FinancePage({ onAskVoice }) {
     sub_category: 'Seeds & Nursery',
     description: '',
     amount: '',
-    notes: ''
+    notes: '',
+    entity_id: '',
+    product_or_provider_name: '',
   })
   const [addingEntry, setAddingEntry] = useState(false)
 
@@ -45,6 +56,8 @@ export default function FinancePage({ onAskVoice }) {
   const [comparatorTemp, setComparatorTemp] = useState(27.0)
   const [farmerCrops, setFarmerCrops] = useState([])
   const [recommendedAlternatives, setRecommendedAlternatives] = useState([])
+  const [allBenchmarks, setAllBenchmarks] = useState([])
+  const [showAllBenchmarks, setShowAllBenchmarks] = useState(true)
   const [availableSoils, setAvailableSoils] = useState([])
   const [comparatorLoading, setComparatorLoading] = useState(false)
 
@@ -63,12 +76,19 @@ export default function FinancePage({ onAskVoice }) {
     fetchLedger()
   }, [filterCrop, filterType])
 
+  useEffect(() => {
+    successRatesApi.getSuccessRates({ limit: 100 })
+      .then((res) => setCatalogEntities(res.data?.items || []))
+      .catch(() => {})
+  }, [])
+
   const fetchLedger = () => {
     setLoadingLedger(true)
     financeApi.getLedger(filterCrop, filterType)
       .then(res => {
         setBalanceSheetData(res.data.balance_sheet)
         setLedgerEntries(res.data.entries || [])
+        setPendingReviews(res.data.pending_reviews || [])
         setMonthlyChart(res.data.monthly_chart || [])
         setLoadingLedger(false)
       })
@@ -83,6 +103,7 @@ export default function FinancePage({ onAskVoice }) {
         .then(res => {
           setFarmerCrops(res.data.farmer_crops || [])
           setRecommendedAlternatives(res.data.recommended_alternatives || [])
+          setAllBenchmarks(res.data.all_benchmarks || res.data.recommended_alternatives || [])
           setAvailableSoils(res.data.available_soils || [])
           setComparatorLoading(false)
         })
@@ -103,17 +124,39 @@ export default function FinancePage({ onAskVoice }) {
     }
   }, [activeSubTab])
 
+  const EQUIPMENT_SUBCATEGORIES = ['Machinery', 'Tools', 'Water Pumps', 'Service Providers']
+  const isEquipmentOrServiceSubcat =
+    newEntry.entry_type === 'expense' && EQUIPMENT_SUBCATEGORIES.includes(newEntry.sub_category)
+
   const handleAddEntry = (e) => {
     e.preventDefault()
     if (!newEntry.amount || isNaN(parseFloat(newEntry.amount))) return
     setAddingEntry(true)
-    financeApi.addLedgerEntry({
+    const payload = {
       ...newEntry,
-      amount: parseFloat(newEntry.amount)
-    })
-      .then(() => {
+      amount: parseFloat(newEntry.amount),
+      entity_id: newEntry.entity_id ? Number(newEntry.entity_id) : null,
+      product_or_provider_name: newEntry.product_or_provider_name?.trim() || null,
+    }
+    financeApi.addLedgerEntry(payload)
+      .then((res) => {
         setShowAddModal(false)
         setAddingEntry(false)
+        if (res.data?.is_review_eligible) {
+          const matchedEntity = catalogEntities.find(
+            (c) => String(c.id) === String(res.data.entity_id || payload.entity_id)
+          )
+          setJustSavedReviewPrompt({
+            expenseId: res.data.entry_id,
+            entity: matchedEntity || null,
+            productName:
+              res.data.product_or_provider_name ||
+              payload.product_or_provider_name ||
+              payload.description,
+            subCategory: payload.sub_category,
+            amount: payload.amount,
+          })
+        }
         setNewEntry({
           entry_date: new Date().toISOString().slice(0, 10),
           crop_tag: 'Paddy',
@@ -122,11 +165,41 @@ export default function FinancePage({ onAskVoice }) {
           sub_category: 'Seeds & Nursery',
           description: '',
           amount: '',
-          notes: ''
+          notes: '',
+          entity_id: '',
+          product_or_provider_name: '',
         })
         fetchLedger()
       })
       .catch(() => setAddingEntry(false))
+  }
+
+  const openReviewForExpense = (item) => {
+    const matchedEntity = item.entity_id
+      ? catalogEntities.find((c) => c.id === item.entity_id)
+      : catalogEntities.find((c) =>
+          (item.product_or_provider_name || item.productName || '')
+            .toLowerCase()
+            .includes(c.name.toLowerCase())
+        )
+    const subLower = (item.sub_category || item.subCategory || '').toLowerCase()
+    const inferredType = subLower.includes('service') ? 'service_provider' : 'product'
+    const inferredCategory = subLower.includes('pump')
+      ? 'water_pump'
+      : subLower.includes('tool')
+        ? 'tools'
+        : subLower.includes('service')
+          ? 'contract_service'
+          : 'machinery'
+
+    setReviewModalTarget({
+      linkedExpenseId: item.expenseId || item.id,
+      entity: matchedEntity || null,
+      initialEntityName:
+        item.product_or_provider_name || item.productName || item.description,
+      initialEntityType: matchedEntity?.entity_type || inferredType,
+      initialEntityCategory: matchedEntity?.category || inferredCategory,
+    })
   }
 
   const handleDeleteEntry = (id) => {
@@ -208,6 +281,101 @@ export default function FinancePage({ onAskVoice }) {
          ========================================================================= */}
       {activeSubTab === 'balancesheet' && (
         <div className="space-y-5">
+          {/* Review Confirmation Banner */}
+          {reviewSuccessNotice && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-900">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{reviewSuccessNotice}</span>
+              </div>
+              <button
+                onClick={() => setReviewSuccessNotice(null)}
+                className="text-emerald-700 hover:text-emerald-900 p-1"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Immediate Post-Save Expense-to-Review Prompt Card */}
+          {justSavedReviewPrompt && (
+            <div className="bg-gradient-to-r from-amber-50 via-white to-emerald-50 border-2 border-emerald-300 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                    Expense Recorded · Closed-Loop Verification (60% Weight)
+                  </span>
+                  <h3 className="text-sm font-bold text-gray-900">
+                    Rate Product / Service Success: {justSavedReviewPrompt.productName}
+                  </h3>
+                  <p className="text-xs text-gray-600">
+                    Share how this {justSavedReviewPrompt.subCategory} purchase (₹{Number(justSavedReviewPrompt.amount).toLocaleString()}) performed to help fellow farmers.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setJustSavedReviewPrompt(null)}
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold text-gray-600 bg-white border border-gray-200 hover:bg-gray-50"
+                >
+                  Later
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    openReviewForExpense(justSavedReviewPrompt)
+                    setJustSavedReviewPrompt(null)
+                  }}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-xs inline-flex items-center gap-1.5"
+                >
+                  <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-200" />
+                  <span>Rate Now</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Pending Reviews Banner for Unrated Equipment/Service Expenses */}
+          {pendingReviews.length > 0 && (
+            <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Star className="w-4 h-4 text-amber-600 fill-amber-400 shrink-0" />
+                  <span className="text-xs font-bold text-amber-900">
+                    Pending Reviews ({pendingReviews.length} unrated equipment/service expenses)
+                  </span>
+                </div>
+                <span className="text-[10px] font-semibold text-amber-700">
+                  Expense-verified reviews carry 60% weight
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {pendingReviews.slice(0, 4).map((pr) => (
+                  <button
+                    key={pr.id}
+                    type="button"
+                    onClick={() => openReviewForExpense(pr)}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100/70 border border-amber-300 text-xs text-gray-800 shadow-2xs transition-colors"
+                  >
+                    <span className="font-semibold truncate max-w-[200px]">
+                      {pr.product_or_provider_name || pr.description}
+                    </span>
+                    <span className="text-[10px] text-gray-500">
+                      ₹{Number(pr.amount).toLocaleString()}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+                      Rate
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {loadingLedger ? (
             <div className="p-12 text-center text-gray-400">Loading whole-year financial records…</div>
           ) : balanceSheetData ? (
@@ -355,8 +523,16 @@ export default function FinancePage({ onAskVoice }) {
                     >
                       <option value="All">All Crops</option>
                       <option value="Paddy">Paddy</option>
-                      <option value="Areca">Areca</option>
+                      <option value="Areca">Arecanut</option>
                       <option value="Ginger">Ginger</option>
+                      <option value="Sugarcane">Sugarcane</option>
+                      <option value="Tomato">Tomato</option>
+                      <option value="Onion">Onion</option>
+                      <option value="Banana">Banana</option>
+                      <option value="Mango">Mango</option>
+                      <option value="Tur">Tur (Arhar)</option>
+                      <option value="Groundnut">Groundnut</option>
+                      <option value="Cotton">Cotton</option>
                       <option value="General/Household">Household</option>
                     </select>
 
@@ -399,21 +575,47 @@ export default function FinancePage({ onAskVoice }) {
                               {e.category.replace('_', ' ')}
                             </td>
                             <td className="py-2 px-3 text-gray-800 max-w-xs truncate" title={e.description}>
-                              {e.description}
+                              <div className="truncate">{e.description}</div>
+                              {(e.sub_category === 'Milk Center Auto-Sync' || e.category?.toLowerCase() === 'dairy') && (
+                                <span className="inline-flex items-center mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                                  Milk Center Auto-Sync
+                                </span>
+                              )}
+                              {e.product_or_provider_name && (
+                                <div className="text-[10px] text-emerald-700 font-semibold truncate">
+                                  🔗 {e.product_or_provider_name}
+                                </div>
+                              )}
                             </td>
                             <td className={`py-2 px-3 text-right font-bold whitespace-nowrap ${
                               isExpense ? 'text-rose-600' : 'text-emerald-700'
                             }`}>
                               {isExpense ? '-₹' : '+₹'}{e.amount.toLocaleString()}
                             </td>
-                            <td className="py-2 px-3 text-center">
-                              <button
-                                onClick={() => handleDeleteEntry(e.id)}
-                                className="p-1 text-gray-400 hover:text-rose-600 rounded-md transition-colors"
-                                title="Delete entry"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                            <td className="py-2 px-3 text-center whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                {e.is_review_eligible && !e.has_review && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openReviewForExpense(e)}
+                                    className="px-2 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-bold"
+                                  >
+                                    Rate
+                                  </button>
+                                )}
+                                {e.has_review && (
+                                  <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-700 text-[10px] font-bold">
+                                    ✓ Rated
+                                  </span>
+                                )}
+                                <button
+                                  onClick={() => handleDeleteEntry(e.id)}
+                                  className="p-1 text-gray-400 hover:text-rose-600 rounded-md transition-colors"
+                                  title="Delete entry"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         )
@@ -497,31 +699,49 @@ export default function FinancePage({ onAskVoice }) {
 
               {/* Recommended Alternative Crops Matching Soil & Weather */}
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                    Recommended High-ROI Alternative Crops for {selectedSoil}:
-                  </h4>
-                  <span className="text-xs text-emerald-700 font-semibold">
-                    Matched to {comparatorTemp}°C Karnataka climate
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                      Crop Profit-Ratio Benchmarks for {selectedSoil} ({(showAllBenchmarks ? allBenchmarks : recommendedAlternatives).length} Crops):
+                    </h4>
+                    <span className="text-xs text-emerald-700 font-semibold">
+                      Includes Sugarcane, Fruits, Vegetables, Pulses, Oilseeds & Plantation · {comparatorTemp}°C climate
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-xl text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setShowAllBenchmarks(true)}
+                      className={`px-2.5 py-1 rounded-lg font-semibold transition-colors ${showAllBenchmarks ? 'bg-white shadow-xs text-emerald-800' : 'text-gray-600'}`}
+                    >
+                      All Crops ({allBenchmarks.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllBenchmarks(false)}
+                      className={`px-2.5 py-1 rounded-lg font-semibold transition-colors ${!showAllBenchmarks ? 'bg-white shadow-xs text-emerald-800' : 'text-gray-600'}`}
+                    >
+                      Top Matched ({recommendedAlternatives.length})
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {recommendedAlternatives.map((alt) => (
+                  {(showAllBenchmarks ? allBenchmarks : recommendedAlternatives).map((alt) => (
                     <div
                       key={alt.id}
                       className="bg-white rounded-2xl border border-gray-200 p-4 shadow-xs hover:border-emerald-300 transition-colors space-y-3 flex flex-col justify-between"
                     >
                       <div>
                         {/* Header */}
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <div>
                             <h5 className="font-bold text-gray-900 text-base">{alt.crop_name}</h5>
                             {alt.crop_kannada && (
                               <p className="text-xs text-emerald-900 font-semibold">{alt.crop_kannada}</p>
                             )}
                           </div>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${
                             alt.is_soil_match
                               ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
                               : 'bg-amber-100 text-amber-800 border-amber-200'
@@ -530,19 +750,31 @@ export default function FinancePage({ onAskVoice }) {
                           </span>
                         </div>
 
-                        {/* Metrics Table */}
+                        {/* Primary Profit Metrics */}
                         <div className="grid grid-cols-3 gap-2 bg-gray-50 p-2.5 rounded-xl text-center mt-3 text-xs">
                           <div>
+                            <span className="text-[10px] text-gray-400 uppercase font-semibold">Cost / Acre</span>
+                            <div className="font-bold text-gray-800 mt-0.5">₹{Number(alt.avg_cost_per_acre || 0).toLocaleString()}</div>
+                          </div>
+                          <div>
                             <span className="text-[10px] text-gray-400 uppercase font-semibold">Net / Acre</span>
-                            <div className="font-bold text-emerald-800 mt-0.5">₹{alt.avg_net_profit_per_acre.toLocaleString()}</div>
+                            <div className="font-bold text-emerald-800 mt-0.5">₹{Number(alt.avg_net_profit_per_acre || 0).toLocaleString()}</div>
                           </div>
                           <div>
                             <span className="text-[10px] text-gray-400 uppercase font-semibold">Profit Ratio</span>
-                            <div className="font-bold text-emerald-700 mt-0.5">{alt.profit_ratio}x</div>
+                            <div className="font-bold text-emerald-700 mt-0.5">{alt.profit_ratio}x ({alt.roi_percent}%)</div>
                           </div>
+                        </div>
+
+                        {/* Secondary Yield & Water Row */}
+                        <div className="grid grid-cols-2 gap-2 mt-2 text-[11px] bg-blue-50/50 border border-blue-100 rounded-xl px-3 py-2">
                           <div>
-                            <span className="text-[10px] text-gray-400 uppercase font-semibold">Water Need</span>
-                            <div className="font-bold text-blue-700 mt-0.5">{alt.water_demand}</div>
+                            <span className="text-gray-500">Avg Yield/Acre: </span>
+                            <strong className="text-gray-800">{alt.avg_yield_per_acre}</strong>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-gray-500">Water: </span>
+                            <strong className="text-blue-800">{alt.water_demand}</strong>
                           </div>
                         </div>
 
@@ -554,7 +786,7 @@ export default function FinancePage({ onAskVoice }) {
                       </div>
 
                       <div className="pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
-                        <span className="text-gray-400">Duration: <strong>{alt.growth_duration_days} days</strong></span>
+                        <span className="text-gray-500">Duration: <strong>{alt.growth_duration_days} days</strong></span>
                         <button
                           onClick={() => triggerVoiceWithPrompt(`${alt.crop_name} ಬೆಳೆಯ ಕೃಷಿ ವೆಚ್ಚ, ನಿರೀಕ್ಷಿತ ಲಾಭ ಮತ್ತು ನೀರಾವರಿ ಪದ್ಧತಿ ತಿಳಿಸಿ`)}
                           className="text-emerald-700 font-semibold hover:underline flex items-center gap-1"
@@ -689,6 +921,14 @@ export default function FinancePage({ onAskVoice }) {
                               <option value="Areca">Arecanut (₹85,000/Acre)</option>
                               <option value="Ginger">Ginger (₹95,000/Acre)</option>
                               <option value="Corn">Corn / Maize (₹26,000/Acre)</option>
+                              <option value="Sugarcane">Sugarcane (₹68,000/Acre)</option>
+                              <option value="Tomato">Tomato (₹55,000/Acre)</option>
+                              <option value="Onion">Onion (₹40,000/Acre)</option>
+                              <option value="Banana">Banana (₹85,000/Acre)</option>
+                              <option value="Mango">Mango (₹45,000/Acre)</option>
+                              <option value="Tur">Tur / Arhar (₹24,000/Acre)</option>
+                              <option value="Groundnut">Groundnut (₹28,000/Acre)</option>
+                              <option value="Cotton">Cotton (₹36,000/Acre)</option>
                             </select>
                           </div>
                           <div>
@@ -775,7 +1015,15 @@ export default function FinancePage({ onAskVoice }) {
                     <option value="Paddy">Paddy</option>
                     <option value="Areca">Arecanut</option>
                     <option value="Ginger">Ginger</option>
-                    <option value="Corn">Corn</option>
+                    <option value="Corn">Corn / Maize</option>
+                    <option value="Sugarcane">Sugarcane</option>
+                    <option value="Tomato">Tomato</option>
+                    <option value="Onion">Onion</option>
+                    <option value="Banana">Banana</option>
+                    <option value="Mango">Mango</option>
+                    <option value="Tur">Tur (Arhar)</option>
+                    <option value="Groundnut">Groundnut</option>
+                    <option value="Cotton">Cotton</option>
                     <option value="General/Household">Household</option>
                   </select>
                 </div>
@@ -794,6 +1042,71 @@ export default function FinancePage({ onAskVoice }) {
                   </select>
                 </div>
               </div>
+
+              {newEntry.entry_type === 'expense' && (
+                <div>
+                  <label className="font-bold text-gray-700 block mb-1">Expense Sub-Category</label>
+                  <select
+                    value={newEntry.sub_category || 'General'}
+                    onChange={(e) => setNewEntry({ ...newEntry, sub_category: e.target.value })}
+                    className="w-full p-2 bg-gray-50 border border-gray-300 rounded-xl font-semibold"
+                  >
+                    <option value="Seeds & Nursery">Seeds & Nursery</option>
+                    <option value="Fertilizers">Fertilizers & Micronutrients</option>
+                    <option value="Machinery">Machinery (Tillers, Tractors, Cutters)</option>
+                    <option value="Tools">Tools (Sprayers, Chainsaws, Drip Kits)</option>
+                    <option value="Water Pumps">Water Pumps (Submersible, Solar, Monoblock)</option>
+                    <option value="Service Providers">Service Providers (Borewell, Mechanic, Electrician)</option>
+                    <option value="Labor & Weeding">Labor & Weeding</option>
+                    <option value="General">General / Other</option>
+                  </select>
+                </div>
+              )}
+
+              {isEquipmentOrServiceSubcat && (
+                <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 space-y-2">
+                  <label className="font-bold text-emerald-900 block">
+                    Product / Brand or Service Provider Name
+                  </label>
+                  <select
+                    value={newEntry.entity_id}
+                    onChange={(e) => {
+                      const eid = e.target.value
+                      const found = catalogEntities.find((c) => String(c.id) === eid)
+                      setNewEntry({
+                        ...newEntry,
+                        entity_id: eid,
+                        product_or_provider_name: found ? found.name : newEntry.product_or_provider_name,
+                        description: newEntry.description || (found ? `${found.name} (${newEntry.sub_category})` : ''),
+                      })
+                    }}
+                    className="w-full p-2 bg-white border border-emerald-200 rounded-xl font-semibold text-gray-800"
+                  >
+                    <option value="">-- Select from Rated Catalog (or type below) --</option>
+                    {catalogEntities.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.success_rate_pct}% Success)
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Or enter Product / Brand / Provider name manually…"
+                    value={newEntry.product_or_provider_name}
+                    onChange={(e) =>
+                      setNewEntry({
+                        ...newEntry,
+                        entity_id: '',
+                        product_or_provider_name: e.target.value,
+                      })
+                    }
+                    className="w-full p-2 bg-white border border-emerald-200 rounded-xl"
+                  />
+                  <p className="text-[10px] text-emerald-700">
+                    After saving, you can submit an Expense-Verified Success Rating (60% engine weight).
+                  </p>
+                </div>
+              )}
 
               <div>
                 <label className="font-bold text-gray-700 block mb-1">Description</label>
@@ -840,6 +1153,30 @@ export default function FinancePage({ onAskVoice }) {
           </div>
         </div>
       )}
+
+      {/* Expense-to-Review Modal */}
+      <RateReviewModal
+        isOpen={!!reviewModalTarget}
+        onClose={() => setReviewModalTarget(null)}
+        entity={reviewModalTarget?.entity || null}
+        initialEntityName={reviewModalTarget?.initialEntityName || ''}
+        initialEntityType={reviewModalTarget?.initialEntityType || 'product'}
+        initialEntityCategory={reviewModalTarget?.initialEntityCategory || 'machinery'}
+        linkedExpenseId={reviewModalTarget?.linkedExpenseId || null}
+        reviewerRole="farmer"
+        onSubmitted={(data) => {
+          const ent = data?.entity
+          setReviewSuccessNotice(
+            ent
+              ? `Verified review saved! ${ent.name} now has ${ent.success_rate_pct}% Success Rate (${ent.total_reviews} reviews).`
+              : 'Verified review saved!'
+          )
+          fetchLedger()
+          successRatesApi.getSuccessRates({ limit: 100 })
+            .then((r) => setCatalogEntities(r.data?.items || []))
+            .catch(() => {})
+        }}
+      />
     </div>
   )
 }

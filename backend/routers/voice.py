@@ -21,6 +21,7 @@ import config
 import language_config
 import location_service
 import models
+import success_rate_service
 
 logger = logging.getLogger("voice")
 
@@ -53,6 +54,12 @@ AGRICULTURAL_KEYTERMS = [
     "acre",
     "barrel",
     "quintal",
+    "Kirloskar",
+    "submersible",
+    "borewell",
+    "power tiller",
+    "sprayer",
+    "success rate",
 ]
 
 LANGUAGE_MAP = {
@@ -256,6 +263,189 @@ def tool_get_upcoming_scheme_deadlines() -> dict:
         db.close()
 
 
+CATEGORY_KEYWORD_MAP = {
+    "water_pump": ("pump", "pumpset", "submersible", "monoblock", "kirloskar", "cri", "texmo", "shakti", "ಪಂಪ್", "पंप"),
+    "machinery": ("tiller", "vst", "tractor", "brush cutter", "honda", "weeder", "kisankraft", "harvester", "john deere", "ಟಿಲ್ಲರ್", "ಟ್ರ್ಯಾಕ್ಟರ್", "ट्रैक्टर"),
+    "tools": ("sprayer", "aspee", "chainsaw", "stihl", "drip", "jain", "ಸ್ಪ್ರೇಯರ್", "स्प्रेयर"),
+    "borewell": ("borewell", "bore well", "drilling", "digger", "vinayaka", "deccan", "ಬೋರ್", "ಬೋರ್‌ವೆಲ್", "बोरवेल"),
+    "mechanic": ("mechanic", "repair", "rewinding", "garage", "ravi", "vijayanagara", "ಮೆಕ್ಯಾನಿಕ್", "ರಿಪೇರಿ", "मैकेनिक"),
+    "electrician": ("electrician", "starter", "wiring", "3-phase", "prakash", "mahesh", "ಎಲೆಕ್ಟ್ರಿಷಿಯನ್", "इलेक्ट्रीशियन"),
+    "contract_service": ("contractor", "spraying team", "drone", "labour", "harvesters", "fitter", "pipe"),
+}
+
+SUCCESS_QUERY_TRIGGERS = (
+    "success rate", "success", "rating", "review", "reviews", "feedback",
+    "best", "top", "good", "reliable", "recommend", "complaint", "complaints",
+    "kirloskar", "cri ", "texmo", "shakti", "vst", "honda", "kisankraft",
+    "aspee", "stihl", "jain drip", "borewell", "digger", "mechanic",
+    "electrician", "submersible", "power tiller", "brush cutter", "weeder",
+    "sprayer", "chainsaw", "pump", "ಪಂಪ್", "ಬೋರ್", "ಮೆಕ್ಯಾನಿಕ್", "ರೇಟಿಂಗ್",
+    "ವಿಮರ್ಶೆ", "ಯಶಸ್ಸು", "ಉತ್ತಮ", "पंप", "बोरवेल", "सफलता", "रेटिंग", "समीक्षा",
+)
+
+
+def _detect_success_rate_query(query_text: Optional[str], location_name: Optional[str] = None) -> Optional[dict]:
+    """
+    Detect if a farmer query asks about product/service success rates or best providers.
+    Returns matched cards and search metadata, or None if unrelated.
+    """
+    if not query_text:
+        return None
+    q_lower = query_text.lower().strip()
+    if not any(trigger in q_lower for trigger in SUCCESS_QUERY_TRIGGERS):
+        return None
+
+    detected_category = None
+    for cat_key, kws in CATEGORY_KEYWORD_MAP.items():
+        if any(kw in q_lower for kw in kws):
+            detected_category = cat_key
+            break
+
+    detected_entity_type = None
+    if detected_category in ("borewell", "mechanic", "electrician", "contract_service") or any(
+        w in q_lower for w in ("provider", "service", "digger", "mechanic", "electrician", "contractor", "nearby")
+    ):
+        detected_entity_type = "service_provider"
+    elif detected_category in ("water_pump", "machinery", "tools"):
+        detected_entity_type = "product"
+
+    # Extract brand/entity search keywords if present
+    stop_words = {
+        "what", "is", "the", "success", "rate", "of", "for", "best", "top", "good",
+        "nearby", "near", "me", "in", "or", "and", "a", "an", "find", "show",
+        "tell", "about", "reviews", "review", "rating", "ratings", "service",
+        "provider", "providers", "product", "products", "digger", "which",
+    }
+    meaningful_tokens = [
+        tok for tok in re.findall(r"[a-zA-Z0-9]+", q_lower)
+        if tok not in stop_words and len(tok) >= 3
+    ]
+    search_q = " ".join(meaningful_tokens[:4]) if meaningful_tokens else None
+
+    district_hint = None
+    if location_name and location_name not in ("Not specified", "Karnataka, India"):
+        district_hint = location_name.split(",")[0].strip()
+
+    db = _get_db_session()
+    try:
+        # 1. Try specific query (preferring district if "nearby" is mentioned)
+        items = []
+        if "nearby" in q_lower or "near" in q_lower:
+            if district_hint:
+                items = success_rate_service.query_success_rates(
+                    db,
+                    entity_type=detected_entity_type,
+                    category=detected_category,
+                    district=district_hint,
+                    q=None if detected_category else search_q,
+                    limit=4,
+                )
+        if not items and search_q:
+            items = success_rate_service.query_success_rates(
+                db,
+                entity_type=detected_entity_type,
+                category=None,
+                q=search_q,
+                limit=4,
+            )
+        if not items and detected_category:
+            items = success_rate_service.query_success_rates(
+                db,
+                entity_type=detected_entity_type,
+                category=detected_category,
+                limit=4,
+            )
+        if not items and detected_entity_type:
+            items = success_rate_service.query_success_rates(
+                db,
+                entity_type=detected_entity_type,
+                limit=4,
+            )
+        if not items:
+            items = success_rate_service.query_success_rates(db, limit=3)
+
+        cards = [
+            {
+                "id": it["id"],
+                "entity_type": it["entity_type"],
+                "name": it["name"],
+                "category": it["category"],
+                "brand_or_specialty": it["brand_or_specialty"],
+                "district": it["district"],
+                "state": it["state"],
+                "contact_phone": it["contact_phone"],
+                "success_rate_pct": it["success_rate_pct"],
+                "total_reviews": it["total_reviews"],
+                "farmer_verified_count": it["farmer_verified_count"],
+                "complaint_count": it["complaint_count"],
+                "top_tags": it["top_tags"],
+                "recent_comment": (
+                    it["recent_reviews"][0]["comment_text"]
+                    if it.get("recent_reviews")
+                    else None
+                ),
+            }
+            for it in items[:4]
+        ]
+        return {
+            "matched": bool(cards),
+            "category": detected_category,
+            "entity_type": detected_entity_type,
+            "cards": cards,
+        }
+    finally:
+        db.close()
+
+
+def tool_get_product_service_success_rates(
+    query: str = "",
+    entity_type: Optional[str] = None,
+    category: Optional[str] = None,
+    district: Optional[str] = None,
+) -> dict:
+    """Fetch field-verified product and service provider success rates, review counts, and top farmer feedback."""
+    db = _get_db_session()
+    try:
+        items = success_rate_service.query_success_rates(
+            db=db,
+            entity_type=entity_type,
+            category=category,
+            district=district,
+            q=query or None,
+            limit=4,
+        )
+        if not items and (query or district):
+            items = success_rate_service.query_success_rates(
+                db=db,
+                entity_type=entity_type,
+                category=category,
+                limit=4,
+            )
+        summary = [
+            {
+                "id": it["id"],
+                "name": it["name"],
+                "entity_type": it["entity_type"],
+                "category": it["category"],
+                "district": it["district"],
+                "state": it["state"],
+                "contact_phone": it["contact_phone"],
+                "success_rate_pct": it["success_rate_pct"],
+                "total_reviews": it["total_reviews"],
+                "farmer_verified_count": it["farmer_verified_count"],
+                "complaint_count": it["complaint_count"],
+                "top_tags": it["top_tags"],
+                "recent_feedback": [
+                    r.get("comment_text") for r in it.get("recent_reviews", [])[:2] if r.get("comment_text")
+                ],
+            }
+            for it in items
+        ]
+        return {"results": summary, "total": len(summary)}
+    finally:
+        db.close()
+
+
 # ─────────────────── GEMINI TOOL DEFINITIONS ─────────────────────────────────
 
 GEMINI_TOOLS = [
@@ -298,6 +488,20 @@ GEMINI_TOOLS = [
         "description": "Get upcoming government scheme deadlines, crop insurance enrollment dates, and subsidy windows.",
         "parameters": {"type": "object", "properties": {}, "required": []},
     },
+    {
+        "name": "get_product_service_success_rates",
+        "description": "Look up field-verified success rate percentages, review counts, and top farmer feedback for agricultural products (pumps, power tillers, sprayers, brush cutters) and service providers (borewell diggers, pump mechanics, electricians, contractors).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Product name, brand, or service type (e.g. 'Kirloskar pump', 'borewell', 'mechanic')"},
+                "entity_type": {"type": "string", "description": "Optional: 'product' or 'service_provider'"},
+                "category": {"type": "string", "description": "Optional: water_pump, machinery, tools, borewell, mechanic, electrician, contract_service"},
+                "district": {"type": "string", "description": "Optional district filter"},
+            },
+            "required": [],
+        },
+    },
 ]
 
 TOOL_DISPATCH = {
@@ -306,6 +510,7 @@ TOOL_DISPATCH = {
     "get_dairy_milk_rates": tool_get_dairy_milk_rates,
     "get_farm_balance_sheet_summary": tool_get_farm_balance_sheet_summary,
     "get_upcoming_scheme_deadlines": tool_get_upcoming_scheme_deadlines,
+    "get_product_service_success_rates": tool_get_product_service_success_rates,
 }
 
 
@@ -321,11 +526,13 @@ def _call_gemini_with_tools(
     weather_summary: Optional[str] = None,
     audio_bytes: Optional[bytes] = None,
     audio_mime: str = "audio/webm",
-) -> str:
+    prefetched_success_cards: Optional[list] = None,
+) -> tuple[str, list]:
     """
     Send farmer query (text or raw audio bytes) to live Google Gemini
     (gemini-3.5-flash-lite -> gemini-3.8-flash -> gemini-3.6-flash)
-    with location context and 5 agri tool definitions.
+    with location context and agri tool definitions.
+    Returns (response_text, captured_success_rate_cards).
     """
     import google.genai as genai
     from google.genai import errors as gerrors
@@ -364,12 +571,20 @@ def _call_gemini_with_tools(
     )
 
     selected_language = lang_info["gemini_name"]
+    success_context_block = ""
+    if prefetched_success_cards:
+        success_context_block = (
+            "\nVerified Product & Service Success Rate Records from Farm Advisor DB "
+            "(cite exact percentages, review counts, and key farmer feedback if the user asks about products/services):\n"
+            + json.dumps(prefetched_success_cards, ensure_ascii=False)
+        )
+
     system_instruction = f"""Role: Expert Indian Agronomist & Farm Advisor for Karnataka and India.
-User Location: {loc_label} (Brief weather context, use only if relevant: {weather_summary})
+User Location: {loc_label} (Brief weather context, use only if relevant: {weather_summary}){success_context_block}
 
 Strict Rule: Answer ONLY the farmer's exact question directly, factually, and practically (with exact crop varieties, chemical/organic dosages per liter/acre, or scheme eligibility where applicable). Never go off-topic.
 Language Rule: Respond strictly in {selected_language} (using natural Kannada/Hindi/Telugu/Tamil/Marathi script, not transliterated English).
-Tools: Use `get_commodity_mandi_prices`, `get_weather_and_irrigation_advice`, `get_dairy_milk_rates`, `get_farm_balance_sheet_summary`, or `get_upcoming_scheme_deadlines` ONLY when the farmer specifically asks about market prices, weather, milk rates, farm finances, or government schemes.
+Tools: Use `get_commodity_mandi_prices`, `get_weather_and_irrigation_advice`, `get_dairy_milk_rates`, `get_farm_balance_sheet_summary`, `get_upcoming_scheme_deadlines`, or `get_product_service_success_rates` ONLY when the farmer asks about market prices, weather, milk rates, farm finances, government schemes, or product/service ratings & providers.
 Keep answers concise (under 180 words), clear, and actionable."""
 
     tool_declarations = [
@@ -398,6 +613,7 @@ Keep answers concise (under 180 words), clear, and actionable."""
 
     candidate_models = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"]
     last_error: Optional[Exception] = None
+    captured_cards: list = list(prefetched_success_cards or [])
 
     for _iteration in range(5):
         response = None
@@ -440,7 +656,7 @@ Keep answers concise (under 180 words), clear, and actionable."""
             final_text = " ".join(text_parts).strip()
             if not final_text:
                 raise RuntimeError("Gemini returned an empty text response.")
-            return final_text
+            return final_text, captured_cards
 
         tool_results = []
         for part in function_calls:
@@ -457,6 +673,10 @@ Keep answers concise (under 180 words), clear, and actionable."""
                         if "location" not in args and resolved["location_name"] != "Not specified":
                             args["location"] = resolved["location_name"]
                     result_data = fn(**args)
+                    if fc.name == "get_product_service_success_rates" and isinstance(result_data, dict):
+                        tool_results_cards = result_data.get("results") or []
+                        if tool_results_cards:
+                            captured_cards = tool_results_cards
                 except Exception as e:
                     logger.error("[Gemini Tool] Tool %s failed: %s", fc.name, e, exc_info=True)
                     result_data = {"error": str(e)}
@@ -786,6 +1006,26 @@ def _build_quota_fallback_reply(
     return base
 
 
+def _build_success_rate_fallback_reply(cards: list, language_code: str = "en-IN") -> str:
+    """Build a concise grounded reply directly from Success Rate DB cards when Gemini is unavailable."""
+    if not cards:
+        return "No matching product or service provider success records were found."
+    top = cards[0]
+    tags_str = ", ".join(top.get("top_tags") or []) or "Field-verified"
+    comment = top.get("recent_comment") or ""
+    lines = [
+        f"{top['name']} ({top.get('district') or 'India'}) has a {top['success_rate_pct']}% verified success rate "
+        f"based on {top['total_reviews']} reviews ({top['farmer_verified_count']} farmer reviews, "
+        f"{top['complaint_count']} complaints). Top feedback: {tags_str}."
+    ]
+    if comment:
+        lines.append(f"Farmer note: \"{comment}\"")
+    if len(cards) > 1:
+        others = "; ".join(f"{c['name']}: {c['success_rate_pct']}%" for c in cards[1:3])
+        lines.append(f"Other top matches: {others}.")
+    return " ".join(lines)
+
+
 async def process_voice_or_text(
     query_text: Optional[str] = None,
     audio_bytes: Optional[bytes] = None,
@@ -807,7 +1047,7 @@ async def process_voice_or_text(
     audio_mime = "audio/webm"
     t_start = time.perf_counter()
 
-    # Step 1: Free STT (browser_transcript -> direct Gemini Native Audio)
+    # Step 1: STT (browser_transcript -> Sarvam saarika:v2.5 -> direct Gemini Native Audio)
     if audio_bytes is not None:
         audio_mime, _ = _detect_audio_mime_and_filename(audio_bytes)
         if len(audio_bytes) < 1500 and _is_garbled_transcript(clean_browser_transcript):
@@ -818,6 +1058,17 @@ async def process_voice_or_text(
             transcript = clean_browser_transcript
             stt_status = "browser_transcript"
             logger.info("[Voice Pipeline] Using browser_transcript: %s", transcript[:100])
+
+        # Try Sarvam STT when browser_transcript is absent
+        if not transcript and len(audio_bytes) >= 1500 and config.has_sarvam():
+            try:
+                sarvam_res = await _sarvam_stt(audio_bytes, current_lang, active_keyterms)
+                if not _is_garbled_transcript(sarvam_res.get("transcript")):
+                    transcript = sarvam_res["transcript"]
+                    current_lang = sarvam_res.get("language_code") or current_lang
+                    stt_status = "sarvam_stt"
+            except Exception as exc:
+                logger.warning("[Voice Pipeline] Sarvam STT failed, falling back to Gemini audio: %s", exc)
 
         # Fallback: Pass raw audio_bytes directly to Gemini Native Audio
         if not transcript:
@@ -836,6 +1087,7 @@ async def process_voice_or_text(
                     "keyterms": active_keyterms,
                     "location": {"latitude": lat, "longitude": lon, "location_name": location_name or "Not specified"},
                     "status": "no_speech",
+                    "success_rate_cards": [],
                     "pipeline": {"stt": "no_speech", "llm": "skipped", "tts": "skipped"},
                 }
 
@@ -847,7 +1099,7 @@ async def process_voice_or_text(
     else:
         current_lang = normalize_language_code(current_lang, default="kn-IN")
 
-    # Step 2: Location + Brief Weather Context (no unrelated bulk mandi/news dumps)
+    # Step 2: Location + Brief Weather Context + Success Rate Lookup Detection
     resolved = location_service.resolve_coordinates(
         lat=lat, lon=lon, location_name=location_name, user_id=user_id
     )
@@ -859,69 +1111,102 @@ async def process_voice_or_text(
     else:
         weather_summary = f"Location: {resolved['location_name']}."
 
-    # Step 3: Live Gemini Reasoning (NO canned/mock fallback)
-    if not config.has_gemini():
-        err_msg = "GEMINI_API_KEY is not configured; live advisory unavailable."
-        logger.error("[Voice Pipeline] %s", err_msg)
-        print(f"[Voice Pipeline ERROR] {err_msg}", flush=True)
-        raise RuntimeError(err_msg)
+    detected_sr = _detect_success_rate_query(transcript, resolved["location_name"])
+    prefetched_cards = detected_sr["cards"] if detected_sr else []
+    success_rate_cards = list(prefetched_cards)
 
-    try:
-        response_text = await asyncio.wait_for(
-            asyncio.to_thread(
-                _call_gemini_with_tools,
-                transcript if not use_gemini_audio_fallback else None,
-                current_lang,
-                resolved["latitude"],
-                resolved["longitude"],
-                resolved["location_name"],
-                user_id,
-                weather_summary,
-                audio_bytes if use_gemini_audio_fallback else None,
-                audio_mime,
-            ),
-            timeout=95.0,
-        )
-        llm_status = "live"
-    except Exception as exc:
-        logger.error("[Voice Pipeline] Live Gemini reasoning failed: %s", exc, exc_info=True)
-        print(f"[Voice Pipeline GEMINI ERROR] {type(exc).__name__}: {exc}", flush=True)
-        if _is_quota_error(exc):
-            response_text = _build_quota_fallback_reply(
-                current_lang,
-                transcript=transcript,
-                location_name=resolved["location_name"],
-                weather_summary=weather_summary,
-            )
-            llm_status = "quota_fallback"
+    # Step 3: Live Gemini Reasoning (with grounded fallback for success-rate queries if quota hits)
+    if not config.has_gemini():
+        if prefetched_cards:
+            response_text = _build_success_rate_fallback_reply(prefetched_cards, current_lang)
+            llm_status = "db_grounded"
         else:
-            raise RuntimeError(f"Live Gemini advisory failed: {exc}") from exc
+            err_msg = "GEMINI_API_KEY is not configured; live advisory unavailable."
+            logger.error("[Voice Pipeline] %s", err_msg)
+            print(f"[Voice Pipeline ERROR] {err_msg}", flush=True)
+            raise RuntimeError(err_msg)
+    else:
+        try:
+            response_text, tool_cards = await asyncio.wait_for(
+                asyncio.to_thread(
+                    _call_gemini_with_tools,
+                    transcript if not use_gemini_audio_fallback else None,
+                    current_lang,
+                    resolved["latitude"],
+                    resolved["longitude"],
+                    resolved["location_name"],
+                    user_id,
+                    weather_summary,
+                    audio_bytes if use_gemini_audio_fallback else None,
+                    audio_mime,
+                    prefetched_cards,
+                ),
+                timeout=95.0,
+            )
+            if tool_cards:
+                success_rate_cards = tool_cards
+            llm_status = "live"
+        except Exception as exc:
+            logger.error("[Voice Pipeline] Live Gemini reasoning failed: %s", exc, exc_info=True)
+            print(f"[Voice Pipeline GEMINI ERROR] {type(exc).__name__}: {exc}", flush=True)
+            if prefetched_cards:
+                response_text = _build_success_rate_fallback_reply(prefetched_cards, current_lang)
+                llm_status = "db_grounded"
+            elif _is_quota_error(exc):
+                response_text = _build_quota_fallback_reply(
+                    current_lang,
+                    transcript=transcript,
+                    location_name=resolved["location_name"],
+                    weather_summary=weather_summary,
+                )
+                llm_status = "quota_fallback"
+            else:
+                raise RuntimeError(f"Live Gemini advisory failed: {exc}") from exc
 
     if "__NO_SPEECH__" in response_text:
         response_text = NO_SPEECH_MESSAGES.get(current_lang, NO_SPEECH_MESSAGES["en-IN"])
         llm_status = "no_speech"
 
-    # Step 4: Free edge-tts in exact detected language (MP3)
+    # Step 4: Sarvam bulbul:v3 TTS (WAV) with free edge-tts (MP3) fallback
     speech_text = clean_text_for_speech(response_text)
     audio_b64 = None
+    out_audio_mime = "audio/mpeg"
     tts_status = "skipped"
     if not skip_tts:
-        try:
-            audio_b64 = await asyncio.wait_for(
-                _edge_tts(speech_text, current_lang),
-                timeout=15.0,
-            )
-            tts_status = "live" if audio_b64 else "unavailable"
-        except Exception as exc:
-            logger.error("[Voice Pipeline] edge-tts failed: %s", exc, exc_info=True)
-            print(f"[Voice Pipeline TTS ERROR] {type(exc).__name__}: {exc}", flush=True)
-            audio_b64 = None
-            tts_status = "error"
+        if config.has_sarvam():
+            try:
+                audio_b64 = await asyncio.wait_for(
+                    _sarvam_tts(speech_text, current_lang),
+                    timeout=12.0,
+                )
+                if audio_b64:
+                    out_audio_mime = "audio/wav"
+                    tts_status = "sarvam"
+            except Exception as exc:
+                logger.warning("[Voice Pipeline] Sarvam TTS failed, falling back to edge-tts: %s", exc)
+                audio_b64 = None
+
+        if not audio_b64:
+            try:
+                audio_b64 = await asyncio.wait_for(
+                    _edge_tts(speech_text, current_lang),
+                    timeout=15.0,
+                )
+                if audio_b64:
+                    out_audio_mime = "audio/mpeg"
+                    tts_status = "live"
+                else:
+                    tts_status = "unavailable"
+            except Exception as exc:
+                logger.error("[Voice Pipeline] edge-tts failed: %s", exc, exc_info=True)
+                print(f"[Voice Pipeline TTS ERROR] {type(exc).__name__}: {exc}", flush=True)
+                audio_b64 = None
+                tts_status = "error"
 
     elapsed_total = time.perf_counter() - t_start
     logger.info(
-        "[Voice Pipeline] Finished in %.2fs: stt=%s, llm=%s, tts=%s, lang=%s, loc=%s",
-        elapsed_total, stt_status, llm_status, tts_status, current_lang, resolved["location_name"],
+        "[Voice Pipeline] Finished in %.2fs: stt=%s, llm=%s, tts=%s, lang=%s, loc=%s, sr_cards=%d",
+        elapsed_total, stt_status, llm_status, tts_status, current_lang, resolved["location_name"], len(success_rate_cards),
     )
 
     return {
@@ -930,7 +1215,7 @@ async def process_voice_or_text(
         "reply_text": response_text,
         "speech_text": speech_text,
         "audio_base64": audio_b64,
-        "audio_mime": "audio/mpeg",
+        "audio_mime": out_audio_mime,
         "language": current_lang,
         "keyterms": active_keyterms,
         "location": {
@@ -939,6 +1224,7 @@ async def process_voice_or_text(
             "location_name": resolved["location_name"],
         },
         "status": "live",
+        "success_rate_cards": success_rate_cards,
         "pipeline": {
             "stt": stt_status,
             "llm": llm_status,

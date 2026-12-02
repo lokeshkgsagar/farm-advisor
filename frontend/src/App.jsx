@@ -3,6 +3,7 @@ import CommodityTicker from './components/CommodityTicker'
 import CommodityAnalyticsModal from './components/CommodityAnalyticsModal'
 import VoiceAssistant from './components/VoiceAssistant'
 import NotificationDrawer from './components/NotificationDrawer'
+import LandOnboardingModal from './components/LandOnboardingModal'
 import Navigation, { ComingSoonPage, NAV_ITEMS } from './components/Navigation'
 import WhatsAppSimulatorModal from './components/WhatsAppSimulatorModal'
 import HomePage from './pages/HomePage'
@@ -13,36 +14,123 @@ import DairyPage from './pages/DairyPage'
 import FinancePage from './pages/FinancePage'
 import HelpContactsPage from './pages/HelpContactsPage'
 import LivestockPetsPage from './pages/LivestockPetsPage'
-import { schemesApi } from './api/client'
+import BusinessPortalPage from './pages/BusinessPortalPage'
+import MilkCollectionCenterPortal from './pages/MilkCollectionCenterPortal'
+import VerifyCertificatePage from './pages/VerifyCertificatePage'
+import LoginPage from './pages/LoginPage'
+import { schemesApi, profileApi } from './api/client'
 import { I18nProvider, useI18n } from './context/I18nContext'
 import { LocationProvider, useLocation } from './context/LocationContext'
+import { AuthProvider, useAuth, normalizeBackendRole } from './context/AuthContext'
 import ErrorBoundary from './components/ErrorBoundary'
 
+function parseVerifyCertificateRoute(pathname) {
+  if (!pathname) return null
+  const match = pathname.match(/^\/verify-certificate(?:\/([^/]+))?\/?$/i)
+  if (!match) return null
+  return {
+    certNumber: match[1] ? decodeURIComponent(match[1]) : '',
+  }
+}
+
 function AppContent() {
-  const [activeTab, setActiveTab] = useState('home')
+  const initialSearchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
+  const initialPathname = typeof window !== 'undefined' ? window.location.pathname : ''
+  const initialDairySubTab = initialSearchParams?.get('tab') || null
+  const initialQueryRole = normalizeBackendRole(initialSearchParams?.get('role'))
+  const startsAtDairy = initialPathname.startsWith('/dairy') || initialDairySubTab === 'passbook'
+
+  const {
+    user,
+    role,
+    portalRole,
+    isAuthenticated,
+    isVerifying,
+    logout,
+  } = useAuth()
+
+  const [verifyRoute, setVerifyRoute] = useState(() => parseVerifyCertificateRoute(initialPathname))
+  const [activeTab, setActiveTab] = useState(startsAtDairy ? 'dairy' : 'home')
   const [selectedCommodityModal, setSelectedCommodityModal] = useState(null)
   const [voiceQueryTrigger, setVoiceQueryTrigger] = useState(null)
   const [isNotificationOpen, setIsNotificationOpen] = useState(false)
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0)
   const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false)
-  const { t, language } = useI18n()
+  const [farmerProfile, setFarmerProfile] = useState(null)
+  const [isLandModalOpen, setIsLandModalOpen] = useState(false)
+  const [profileVersion, setProfileVersion] = useState(0)
+  const { t, lang, language } = useI18n()
   const { location } = useLocation()
   const state = location?.state || 'Karnataka'
   const district = location?.district || ''
   const location_name = location?.location_name || location?.name || ''
+  const activeLang = lang || language || 'en'
 
-  // Fetch scheme & relief alerts count whenever location or language changes
+  const farmerProfileUserId =
+    user?.linked_entity_id && user.linked_entity_id !== 'DCS-101'
+      ? user.linked_entity_id
+      : 'default_farmer'
+
   useEffect(() => {
+    if (typeof window === 'undefined') return
+    const handlePopState = () => {
+      setVerifyRoute(parseVerifyCertificateRoute(window.location.pathname))
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
+  const openCertificateVerifier = (certNumber = '') => {
+    const cleaned = String(certNumber || '').trim()
+    const targetPath = cleaned
+      ? `/verify-certificate/${encodeURIComponent(cleaned)}`
+      : '/verify-certificate'
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', targetPath)
+    }
+    setVerifyRoute({ certNumber: cleaned })
+  }
+
+  const closeCertificateVerifier = () => {
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/')
+    }
+    setVerifyRoute(null)
+    if (isAuthenticated && portalRole === 'farmer') {
+      setActiveTab('dairy')
+    }
+  }
+
+  // Check farmer RTC & landholding profile on startup (only when authenticated in Farmer view)
+  useEffect(() => {
+    if (!isAuthenticated || portalRole !== 'farmer') return
     const controller = new AbortController()
-    const langParam = language && !language.includes('-') ? `${language}-IN` : (language || 'en-IN')
-    schemesApi.getSchemes(
-      { state, district, location_name, category: 'all', language: langParam },
-      controller.signal
-    )
-      .then(res => setUnreadNotificationsCount(res.data.unread_count ?? res.data.total ?? 0))
+    profileApi.getLandProfile({ user_id: farmerProfileUserId }, controller.signal)
+      .then(res => {
+        setFarmerProfile(res.data)
+        const alreadyDismissed = sessionStorage.getItem('farmAdvisor_land_prompt_dismissed') === '1'
+        const configuredLocally = localStorage.getItem('farmAdvisor_land_configured') === '1'
+        if (!res.data?.exists && !alreadyDismissed && !configuredLocally) {
+          setIsLandModalOpen(true)
+        }
+      })
       .catch(() => {})
     return () => controller.abort()
-  }, [state, district, location_name, language])
+  }, [isAuthenticated, portalRole, farmerProfileUserId])
+
+  // Fetch eligible scheme count whenever location, language, or profile changes
+  useEffect(() => {
+    if (!isAuthenticated) return
+    const controller = new AbortController()
+    const langParam = activeLang.includes('-') ? activeLang : `${activeLang}-IN`
+    schemesApi.getEligibleSchemes(
+      { user_id: farmerProfileUserId, state, category: 'all', language: langParam },
+      controller.signal
+    )
+      .then(res => setUnreadNotificationsCount(res.data.eligible_count ?? res.data.total ?? 0))
+      .catch(() => {})
+    return () => controller.abort()
+  }, [isAuthenticated, farmerProfileUserId, state, district, location_name, activeLang, profileVersion])
 
   const handleSelectCommodity = (commodityName) => {
     setSelectedCommodityModal(commodityName)
@@ -60,7 +148,17 @@ function AppContent() {
     }
   }
 
+  const handleSwitchRoleOrAccount = () => {
+    logout('')
+  }
+
   const renderPage = () => {
+    if (portalRole === 'shop_owner' || portalRole === 'service_provider') {
+      return <BusinessPortalPage portalRole={portalRole} />
+    }
+    if (portalRole === 'milk_collection_center') {
+      return <MilkCollectionCenterPortal onOpenCertificateVerifier={openCertificateVerifier} />
+    }
     switch (activeTab) {
       case 'home':
         return (
@@ -80,7 +178,13 @@ function AppContent() {
       case 'news':
         return <NewsPage onAskVoice={handleAskVoice} />
       case 'dairy':
-        return <DairyPage onAskVoice={handleAskVoice} />
+        return (
+          <DairyPage
+            onAskVoice={handleAskVoice}
+            initialSubTab={initialDairySubTab}
+            onOpenCertificateVerifier={openCertificateVerifier}
+          />
+        )
       case 'finances':
         return <FinancePage onAskVoice={handleAskVoice} />
       case 'help_contacts':
@@ -119,12 +223,42 @@ function AppContent() {
     }
   }
 
+  if (verifyRoute !== null) {
+    return (
+      <VerifyCertificatePage
+        initialCertNumber={verifyRoute.certNumber}
+        onBackToApp={closeCertificateVerifier}
+      />
+    )
+  }
+
+  if (!isAuthenticated) {
+    if (isVerifying) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-emerald-50 text-emerald-800 text-sm font-semibold">
+          Verifying session...
+        </div>
+      )
+    }
+    return (
+      <LoginPage
+        initialRole={initialQueryRole}
+        onOpenCertificateVerifier={openCertificateVerifier}
+      />
+    )
+  }
+
   return (
     <Navigation
       activeTab={activeTab}
       onTabChange={handleTabChange}
+      portalRole={portalRole}
+      user={user}
+      authRole={role}
+      onSwitchRole={handleSwitchRoleOrAccount}
+      onLogout={() => logout('')}
       unreadNotificationsCount={unreadNotificationsCount}
-      onOpenNotifications={() => setIsNotificationOpen(false || true)}
+      onOpenNotifications={() => setIsNotificationOpen(true)}
     >
       {/* Sticky ticker at very top (inside shell, below app header) */}
       <ErrorBoundary sectionName="Commodity Ticker">
@@ -132,7 +266,7 @@ function AppContent() {
       </ErrorBoundary>
 
       {/* Main page content */}
-      <ErrorBoundary sectionName="Main View" key={activeTab}>
+      <ErrorBoundary sectionName="Main View" key={`${portalRole}-${activeTab}`}>
         {renderPage()}
       </ErrorBoundary>
 
@@ -155,6 +289,27 @@ function AppContent() {
         isOpen={isNotificationOpen}
         onClose={() => setIsNotificationOpen(false)}
         onUnreadCountChange={setUnreadNotificationsCount}
+        farmerId={farmerProfileUserId}
+        farmerProfile={farmerProfile}
+        profileVersion={profileVersion}
+        onEditProfile={() => setIsLandModalOpen(true)}
+      />
+
+      {/* Farmer RTC & Landholding Onboarding / Edit Modal */}
+      <LandOnboardingModal
+        isOpen={isLandModalOpen}
+        initialProfile={farmerProfile}
+        farmerId={farmerProfileUserId}
+        onClose={() => {
+          sessionStorage.setItem('farmAdvisor_land_prompt_dismissed', '1')
+          setIsLandModalOpen(false)
+        }}
+        onSaved={(savedProfile) => {
+          localStorage.setItem('farmAdvisor_land_configured', '1')
+          setFarmerProfile(savedProfile)
+          setProfileVersion(v => v + 1)
+          setIsLandModalOpen(false)
+        }}
       />
 
       {/* Floating multilingual voice assistant (Sprint 1 component, always available) */}
@@ -171,7 +326,9 @@ export default function App() {
     <ErrorBoundary sectionName="Farm Advisor">
       <I18nProvider>
         <LocationProvider>
-          <AppContent />
+          <AuthProvider>
+            <AppContent />
+          </AuthProvider>
         </LocationProvider>
       </I18nProvider>
     </ErrorBoundary>

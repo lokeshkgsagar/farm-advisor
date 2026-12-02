@@ -1,11 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react'
 import {
   Mic, MicOff, Send, Volume2, VolumeX, Square, X, Loader2,
-  MessageCircle, Zap, AlertCircle, RotateCcw, MapPin
+  MessageCircle, Zap, AlertCircle, RotateCcw, MapPin, PhoneCall
 } from 'lucide-react'
 import { voiceApi } from '../api/client'
 import { useI18n, LANGUAGES } from '../context/I18nContext'
 import { useLocationContext } from '../context/LocationContext'
+import SuccessRateBadge from './SuccessRateBadge'
 
 const AGRICULTURAL_KEYTERMS = [
   "APMC", "mandi", "paddy", "arecanut", "NPK", "urea",
@@ -32,13 +33,13 @@ const PLACEHOLDERS = {
   en: 'Ask your farming question…',
 }
 
-/** Play base64 WAV audio returned by Sarvam TTS */
-function playAudioBase64(b64) {
+/** Play base64 WAV/MP3 audio returned by Sarvam / Edge TTS */
+function playAudioBase64(b64, mimeType = 'audio/wav') {
   try {
     const binary = atob(b64)
     const bytes = new Uint8Array(binary.length)
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-    const blob = new Blob([bytes], { type: 'audio/wav' })
+    const blob = new Blob([bytes], { type: mimeType || 'audio/wav' })
     const url = URL.createObjectURL(blob)
     const audio = new Audio(url)
     audio.onended = () => URL.revokeObjectURL(url)
@@ -170,12 +171,14 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
       }
       const speechText = data.speech_text || responseText
       const audioB64 = data.audio_base64 || null
+      const audioMime = data.audio_mime || 'audio/wav'
+      const successRateCards = Array.isArray(data.success_rate_cards) ? data.success_rate_cards : []
       setApiStatus('live')
 
       const msgId = conversation.length + (isRetry ? 0 : 1)
       stopAllAudio()
       if (audioB64) {
-        const audio = playAudioBase64(audioB64)
+        const audio = playAudioBase64(audioB64, audioMime)
         audioRef.current = audio
         if (audio) {
           setIsSpeaking(true)
@@ -198,6 +201,8 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
           text: responseText,
           speech_text: speechText,
           audio_b64: audioB64,
+          audio_mime: audioMime,
+          success_rate_cards: successRateCards,
           status: 'live',
           detectedLang: data.language,
         }
@@ -443,13 +448,15 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
       }
       const speechText = data.speech_text || responseText
       const audioB64 = data.audio_base64 || null
+      const audioMime = data.audio_mime || 'audio/wav'
+      const successRateCards = Array.isArray(data.success_rate_cards) ? data.success_rate_cards : []
       const detectedLang = data.language || LANG_BCP47[lang]
       setApiStatus('live')
 
       const msgId = conversation.length + (isRetry ? 0 : 1)
       stopAllAudio()
       if (audioB64) {
-        const audio = playAudioBase64(audioB64)
+        const audio = playAudioBase64(audioB64, audioMime)
         audioRef.current = audio
         if (audio) {
           setIsSpeaking(true)
@@ -478,6 +485,8 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
           text: responseText,
           speech_text: speechText,
           audio_b64: audioB64,
+          audio_mime: audioMime,
+          success_rate_cards: successRateCards,
           status: 'live',
           detectedLang,
         }
@@ -524,7 +533,7 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
     setIsSpeaking(true)
     setSpeakingMsgId(idx)
     if (msg.audio_b64) {
-      const audio = playAudioBase64(msg.audio_b64)
+      const audio = playAudioBase64(msg.audio_b64, msg.audio_mime || 'audio/wav')
       audioRef.current = audio
       if (audio) {
         audio.onended = () => {
@@ -632,10 +641,25 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
             {/* Conversation history */}
             <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3 min-h-[160px]">
               {conversation.length === 0 && (
-                <div className="flex flex-col items-center justify-center h-32 text-center text-gray-400 gap-2">
-                  <MessageCircle className="w-10 h-10 text-green-200" />
+                <div className="flex flex-col items-center justify-center py-4 text-center text-gray-400 gap-2">
+                  <MessageCircle className="w-9 h-9 text-green-200" />
                   <p className="text-sm">Ask anything about farming in {currentLang?.label}</p>
-                  <p className="text-xs opacity-60">ಬೆಲೆ, ರೋಗ, ಬೆಳೆ, ಹವಾಮಾನ, ಸರ್ಕಾರಿ ಯೋಜನೆ…</p>
+                  <p className="text-xs opacity-70">ಬೆಲೆ, ರೋಗ, ಹವಾಮಾನ, ಪಂಪ್ / ಬೋರ್‌ವೆಲ್ ರೇಟಿಂಗ್…</p>
+                  <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+                    {[
+                      'Success rate of Kirloskar pump',
+                      'Best borewell digger nearby',
+                    ].map((sample) => (
+                      <button
+                        key={sample}
+                        type="button"
+                        onClick={() => submitTextInternal(sample, lang)}
+                        className="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[11px] font-semibold text-emerald-800 transition-colors"
+                      >
+                        {sample}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
               {conversation.map((msg, i) => {
@@ -678,6 +702,50 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
                         </div>
                       )}
                       <div className="whitespace-pre-wrap">{msg.text}</div>
+                      {msg.role === 'assistant' && msg.success_rate_cards?.length > 0 && (
+                        <div className="mt-2 space-y-1.5">
+                          {msg.success_rate_cards.map((card, cIdx) => (
+                            <div
+                              key={card.id || cIdx}
+                              className="bg-white border border-emerald-200 rounded-xl p-2 text-xs text-gray-800 shadow-2xs space-y-1"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="font-bold text-gray-900 truncate">{card.name}</div>
+                                  <div className="text-[10px] text-gray-500 truncate">
+                                    {card.district || 'India'} · {(card.category || '').replace('_', ' ')}
+                                  </div>
+                                </div>
+                                <SuccessRateBadge
+                                  rate={card.success_rate_pct}
+                                  totalReviews={card.total_reviews}
+                                  complaintCount={card.complaint_count}
+                                />
+                              </div>
+                              {card.top_tags?.length > 0 && (
+                                <div className="flex flex-wrap gap-1">
+                                  {card.top_tags.slice(0, 3).map((tg, tIdx) => (
+                                    <span
+                                      key={tIdx}
+                                      className="px-1.5 py-0.2 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[9px] font-semibold"
+                                    >
+                                      {tg}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              {card.contact_phone && (
+                                <a
+                                  href={`tel:${card.contact_phone.replace(/\s+/g, '')}`}
+                                  className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 hover:underline"
+                                >
+                                  <PhoneCall className="w-3 h-3" /> {card.contact_phone}
+                                </a>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                       {msg.role === 'assistant' && (
                         <div className="flex items-center gap-1.5 mt-1.5">
                           <button

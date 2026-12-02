@@ -19,292 +19,133 @@ from datetime import datetime, timedelta
 
 sys.path.append(os.path.dirname(__file__))
 
-from database import engine, SessionLocal
+from database import engine, SessionLocal, ensure_sqlite_columns
 import models
+from commodity_catalog import PAN_INDIA_COMMODITIES, normalize_category
 
 models.Base.metadata.create_all(bind=engine)
+ensure_sqlite_columns()
 
 KARNATAKA_COMMODITIES = [
     {
-        "name": "Paddy (Fine)",
-        "name_kannada": "ಭತ್ತ (ಉತ್ತಮ - ಸೋನಾ ಮಸೂರಿ)",
-        "name_hindi": "धान (बारीक)",
-        "category": "grain",
-        "unit": "quintal",
-        "current_price": 2250.0,
-        "previous_price": 2180.0,
-        "min_price": 2100.0,
-        "max_price": 2400.0,
-        "market": "APMC Mangalore",
-    },
-    {
-        "name": "Areca Nut (Chali)",
-        "name_kannada": "ಅಡಿಕೆ (ಚಾಲಿ)",
-        "name_hindi": "ಸುಪಾರಿ (ಚಾಲಿ)",
-        "category": "plantation",
-        "unit": "quintal",
-        "current_price": 44500.0,
-        "previous_price": 43200.0,
-        "min_price": 42000.0,
-        "max_price": 46000.0,
-        "market": "APMC Shimoga",
-    },
-    {
-        "name": "Ginger (Fresh)",
-        "name_kannada": "ಶುಂಠಿ (ತಾಜಾ ಹಸಿ)",
-        "name_hindi": "अदरक (ताजा)",
-        "category": "spice",
-        "unit": "quintal",
-        "current_price": 3200.0,
-        "previous_price": 2950.0,
-        "min_price": 2800.0,
-        "max_price": 3500.0,
-        "market": "APMC Sirsi",
-    },
-    {
-        "name": "Corn / Maize",
-        "name_kannada": "ಮೆಕ್ಕೆ ಜೋಳ",
-        "name_hindi": "मक्का",
-        "category": "grain",
-        "unit": "quintal",
-        "current_price": 1850.0,
-        "previous_price": 1780.0,
-        "min_price": 1700.0,
-        "max_price": 1950.0,
-        "market": "APMC Davangere",
-    },
-    {
-        "name": "Black Pepper",
-        "name_kannada": "ಕಾಳು ಮೆಣಸು",
-        "name_hindi": "काली मिर्च",
-        "category": "spice",
-        "unit": "quintal",
-        "current_price": 52000.0,
-        "previous_price": 54000.0,
-        "min_price": 50000.0,
-        "max_price": 55000.0,
-        "market": "APMC Mangalore",
-    },
-    {
-        "name": "Coconut (Copra)",
-        "name_kannada": "ತೆಂಗಿನ ಕಾಯಿ (ಕೊಬ್ಬರಿ)",
-        "name_hindi": "ನಾರಿಯಲ್ (ಖೋಪರಾ)",
-        "category": "plantation",
-        "unit": "quintal",
-        "current_price": 11500.0,
-        "previous_price": 11200.0,
-        "min_price": 10800.0,
-        "max_price": 12000.0,
-        "market": "APMC Tumkur",
-    },
-    {
-        "name": "Paddy (Coarse)",
-        "name_kannada": "ಭತ್ತ (ದಪ್ಪ)",
-        "name_hindi": "धान (मोटा)",
-        "category": "grain",
-        "unit": "quintal",
-        "current_price": 1980.0,
-        "previous_price": 2010.0,
-        "min_price": 1900.0,
-        "max_price": 2050.0,
-        "market": "APMC Hassan",
-    },
-    {
-        "name": "Areca Nut (Red)",
-        "name_kannada": "ಅಡಿಕೆ (ಕೆಂಪು/ಬೆಟ್ಟೆ)",
-        "name_hindi": "सुपारी (लाल)",
-        "category": "plantation",
-        "unit": "quintal",
-        "current_price": 38000.0,
-        "previous_price": 39500.0,
-        "min_price": 37000.0,
-        "max_price": 40000.0,
-        "market": "APMC Sagara",
-    },
-    {
-        "name": "Tomato",
-        "name_kannada": "ಟೊಮ್ಯಾಟೋ",
-        "name_hindi": "टमाटर",
-        "category": "vegetable",
-        "unit": "quintal",
-        "current_price": 1200.0,
-        "previous_price": 1500.0,
-        "min_price": 800.0,
-        "max_price": 2000.0,
-        "market": "APMC Kolar",
-    },
+        "name": item["name"],
+        "name_kannada": item.get("name_kannada"),
+        "name_hindi": item.get("name_hindi"),
+        "category": item["category"],
+        "unit": item["unit"],
+        "current_price": item["current_price"],
+        "previous_price": item["previous_price"],
+        "min_price": item["min_price"],
+        "max_price": item["max_price"],
+        "market": item["market"],
+        "state": item.get("state", "Karnataka"),
+        "by_products": item.get("by_products", []),
+    }
+    for item in PAN_INDIA_COMMODITIES
 ]
 
 
 def seed_commodities(db):
-    if db.query(models.Commodity).count() == 0:
-        for c_data in KARNATAKA_COMMODITIES:
+    existing_by_name = {c.name: c for c in db.query(models.Commodity).all()}
+    for c_data in KARNATAKA_COMMODITIES:
+        existing = existing_by_name.get(c_data["name"])
+        if existing:
+            existing.category = c_data["category"]
+            existing.unit = c_data["unit"]
+            existing.by_products = c_data["by_products"]
+            if not existing.name_kannada and c_data.get("name_kannada"):
+                existing.name_kannada = c_data["name_kannada"]
+            if not existing.name_hindi and c_data.get("name_hindi"):
+                existing.name_hindi = c_data["name_hindi"]
+        else:
             db.add(models.Commodity(**c_data))
-        db.commit()
+
+    # Normalize any legacy extra rows (e.g. Paddy (Coarse), Areca Nut (Red))
+    for name, c in existing_by_name.items():
+        if name not in {item["name"] for item in KARNATAKA_COMMODITIES}:
+            c.category = normalize_category(c.category, name)
+            c.unit = c.unit or "quintal"
+    db.commit()
 
 
 def seed_cross_mandi_prices(db):
-    if db.query(models.MandiPrice).count() > 0:
-        return
-
-    mandi_dataset = [
-        # Paddy (Fine)
-        {"c": "Paddy (Fine)", "m": "APMC Mangalore", "d": "Dakshina Kannada", "min": 2150, "max": 2380, "mod": 2250, "arr": 45.2},
-        {"c": "Paddy (Fine)", "m": "APMC Hassan", "d": "Hassan", "min": 2120, "max": 2310, "mod": 2220, "arr": 85.0},
-        {"c": "Paddy (Fine)", "m": "APMC Davangere", "d": "Davanagere", "min": 2180, "max": 2420, "mod": 2300, "arr": 120.5},
-        {"c": "Paddy (Fine)", "m": "APMC Raichur", "d": "Raichur", "min": 2200, "max": 2460, "mod": 2350, "arr": 240.0},
-        {"c": "Paddy (Fine)", "m": "APMC Shimoga", "d": "Shivamogga", "min": 2140, "max": 2350, "mod": 2260, "arr": 78.4},
-        {"c": "Paddy (Fine)", "m": "APMC Mysuru", "d": "Mysuru", "min": 2100, "max": 2300, "mod": 2210, "arr": 62.0},
-
-        # Areca Nut (Chali)
-        {"c": "Areca Nut (Chali)", "m": "APMC Shimoga", "d": "Shivamogga", "min": 43000, "max": 45800, "mod": 44500, "arr": 95.0},
-        {"c": "Areca Nut (Chali)", "m": "APMC Sagara", "d": "Shivamogga", "min": 42500, "max": 45200, "mod": 44100, "arr": 60.5},
-        {"c": "Areca Nut (Chali)", "m": "APMC Sirsi", "d": "Uttara Kannada", "min": 43500, "max": 46500, "mod": 45200, "arr": 110.0},
-        {"c": "Areca Nut (Chali)", "m": "APMC Channagiri", "d": "Davanagere", "min": 43800, "max": 46900, "mod": 45600, "arr": 88.0},
-        {"c": "Areca Nut (Chali)", "m": "APMC Mangalore", "d": "Dakshina Kannada", "min": 42000, "max": 44500, "mod": 43800, "arr": 42.0},
-        {"c": "Areca Nut (Chali)", "m": "APMC Yellapur", "d": "Uttara Kannada", "min": 43200, "max": 46000, "mod": 44800, "arr": 35.0},
-
-        # Ginger (Fresh)
-        {"c": "Ginger (Fresh)", "m": "APMC Sirsi", "d": "Uttara Kannada", "min": 2900, "max": 3450, "mod": 3200, "arr": 30.0},
-        {"c": "Ginger (Fresh)", "m": "APMC Hassan", "d": "Hassan", "min": 3100, "max": 3650, "mod": 3450, "arr": 75.0},
-        {"c": "Ginger (Fresh)", "m": "APMC Shimoga", "d": "Shivamogga", "min": 3000, "max": 3500, "mod": 3300, "arr": 50.0},
-        {"c": "Ginger (Fresh)", "m": "APMC Bangalore", "d": "Bengaluru", "min": 3300, "max": 3900, "mod": 3650, "arr": 90.0},
-        {"c": "Ginger (Fresh)", "m": "APMC Mysore", "d": "Mysuru", "min": 3050, "max": 3600, "mod": 3350, "arr": 42.0},
-
-        # Corn / Maize
-        {"c": "Corn / Maize", "m": "APMC Davangere", "d": "Davanagere", "min": 1720, "max": 1920, "mod": 1850, "arr": 350.0},
-        {"c": "Corn / Maize", "m": "APMC Ranebennur", "d": "Haveri", "min": 1750, "max": 1960, "mod": 1890, "arr": 280.0},
-        {"c": "Corn / Maize", "m": "APMC Bellary", "d": "Ballari", "min": 1700, "max": 1880, "mod": 1820, "arr": 210.0},
-        {"c": "Corn / Maize", "m": "APMC Haveri", "d": "Haveri", "min": 1740, "max": 1940, "mod": 1870, "arr": 190.0},
-        {"c": "Corn / Maize", "m": "APMC Bagalkot", "d": "Bagalkote", "min": 1680, "max": 1860, "mod": 1800, "arr": 140.0},
-
-        # Black Pepper
-        {"c": "Black Pepper", "m": "APMC Mangalore", "d": "Dakshina Kannada", "min": 50500, "max": 54000, "mod": 52000, "arr": 18.0},
-        {"c": "Black Pepper", "m": "APMC Sirsi", "d": "Uttara Kannada", "min": 51500, "max": 55000, "mod": 53200, "arr": 25.0},
-        {"c": "Black Pepper", "m": "APMC Sakleshpur", "d": "Hassan", "min": 51000, "max": 54500, "mod": 52800, "arr": 15.0},
-        {"c": "Black Pepper", "m": "APMC Madikeri", "d": "Kodagu", "min": 52000, "max": 55800, "mod": 53900, "arr": 32.0},
-        {"c": "Black Pepper", "m": "APMC Shimoga", "d": "Shivamogga", "min": 50000, "max": 53500, "mod": 51700, "arr": 12.0},
-
-        # Coconut (Copra)
-        {"c": "Coconut (Copra)", "m": "APMC Tumkur", "d": "Tumakuru", "min": 10900, "max": 12100, "mod": 11500, "arr": 85.0},
-        {"c": "Coconut (Copra)", "m": "APMC Tiptur", "d": "Tumakuru", "min": 11200, "max": 12600, "mod": 11950, "arr": 145.0},
-        {"c": "Coconut (Copra)", "m": "APMC Arsikere", "d": "Hassan", "min": 11000, "max": 12300, "mod": 11700, "arr": 95.0},
-        {"c": "Coconut (Copra)", "m": "APMC Hassan", "d": "Hassan", "min": 10800, "max": 11900, "mod": 11400, "arr": 60.0},
-        {"c": "Coconut (Copra)", "m": "APMC Mandya", "d": "Mandya", "min": 10700, "max": 11800, "mod": 11300, "arr": 40.0},
-    ]
-
-    for item in mandi_dataset:
-        db.add(models.MandiPrice(
-            commodity_name=item["c"],
-            market_name=item["m"],
-            district=item["d"],
-            min_price=item["min"],
-            max_price=item["max"],
-            modal_price=item["mod"],
-            arrivals_tonnes=item["arr"],
-        ))
+    existing_pairs = {
+        (m.commodity_name, m.market_name, m.state)
+        for m in db.query(models.MandiPrice.commodity_name, models.MandiPrice.market_name, models.MandiPrice.state).all()
+    }
+    for item in PAN_INDIA_COMMODITIES:
+        base = item["current_price"]
+        for idx, rm in enumerate(item.get("regional_markets", [])):
+            key = (item["name"], rm["market"], rm["state"])
+            if key in existing_pairs:
+                continue
+            modal = round(base * rm.get("mult", 1.0), 1)
+            db.add(models.MandiPrice(
+                commodity_name=item["name"],
+                market_name=rm["market"],
+                district=rm["district"],
+                state=rm["state"],
+                min_price=round(modal * 0.92, 1),
+                max_price=round(modal * 1.08, 1),
+                modal_price=modal,
+                arrivals_tonnes=round(25.0 + idx * 14.5, 1),
+            ))
+            existing_pairs.add(key)
     db.commit()
 
 
 def seed_two_week_history(db):
-    if db.query(models.TwoWeekHistory).count() > 0:
-        return
-
+    existing_comms = {
+        row[0] for row in db.query(models.TwoWeekHistory.commodity_name).distinct().all()
+    }
     today = datetime.now()
-    targets = [
-        {"name": "Paddy (Fine)", "base": 2250.0, "var": 30.0},
-        {"name": "Areca Nut (Chali)", "base": 44500.0, "var": 400.0},
-        {"name": "Ginger (Fresh)", "base": 3200.0, "var": 80.0},
-        {"name": "Corn / Maize", "base": 1850.0, "var": 25.0},
-        {"name": "Black Pepper", "base": 52000.0, "var": 500.0},
-        {"name": "Coconut (Copra)", "base": 11500.0, "var": 120.0},
-    ]
-
-    for t in targets:
-        cur = t["base"]
-        for offset in range(14): # 0 is today, 13 is 13 days ago
+    for item in PAN_INDIA_COMMODITIES:
+        if item["name"] in existing_comms:
+            continue
+        cur = item["current_price"]
+        spread = round(cur * 0.03, 1)
+        for offset in range(14):  # 0 is today, 13 is 13 days ago
             dt = today - timedelta(days=offset)
-            factor = 1.0 - (offset * 0.003) + (random.uniform(-0.01, 0.01))
+            factor = 1.0 - (offset * 0.0025) + (random.uniform(-0.012, 0.012) if offset > 0 else 0.0)
             modal = round(cur * factor, 1)
-            min_p = round(modal - t["var"], 1)
-            max_p = round(modal + t["var"] * 1.2, 1)
             db.add(models.TwoWeekHistory(
-                commodity_name=t["name"],
+                state=item.get("state", "Karnataka"),
+                commodity_name=item["name"],
                 day_offset=offset,
                 date_str=dt.strftime("%d %b"),
-                min_price=min_p,
-                max_price=max_p,
+                min_price=round(modal - spread, 1),
+                max_price=round(modal + spread * 1.2, 1),
                 modal_price=modal,
             ))
     db.commit()
 
 
 def seed_seasonal_prices(db):
-    if db.query(models.SeasonalHistoricalPrice).count() > 0:
-        return
-
-    month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
-    patterns = {
-        "Areca Nut (Chali)": {
-            "base_2021": 39000, "annual_growth": 1100,
-            "multipliers": [0.93, 0.95, 0.98, 1.03, 1.08, 1.09, 1.07, 1.02, 0.99, 0.97, 0.94, 0.92],
-            "peak_months": [5, 6, 7], "drop_months": [1, 11, 12],
-            "peak_note": "Pre-monsoon inventory build-up by processing industries",
-            "drop_note": "Heavy arrivals of freshly cured Chali from Malnad and coastal farms",
-        },
-        "Paddy (Fine)": {
-            "base_2021": 1880, "annual_growth": 75,
-            "multipliers": [0.92, 0.94, 0.97, 1.01, 1.04, 1.07, 1.08, 1.06, 1.02, 0.98, 0.93, 0.91],
-            "peak_months": [6, 7, 8], "drop_months": [1, 11, 12],
-            "peak_note": "Lean market arrival period; institutional rice millers compete for stock",
-            "drop_note": "Kharif bumper crop arrival causing mandi yard gluts",
-        },
-        "Ginger (Fresh)": {
-            "base_2021": 2400, "annual_growth": 160,
-            "multipliers": [0.90, 0.95, 1.08, 1.15, 1.12, 1.04, 0.99, 0.96, 0.94, 0.92, 0.88, 0.87],
-            "peak_months": [3, 4, 5], "drop_months": [10, 11, 12],
-            "peak_note": "Seed ginger planting demand + high export demand for dry ginger",
-            "drop_note": "Fresh rhizome harvest in Shivamogga, Hassan, and Kodagu",
-        },
-        "Corn / Maize": {
-            "base_2021": 1450, "annual_growth": 80,
-            "multipliers": [0.91, 0.93, 0.96, 1.00, 1.03, 1.07, 1.09, 1.08, 1.04, 0.97, 0.92, 0.90],
-            "peak_months": [6, 7, 8], "drop_months": [1, 11, 12],
-            "peak_note": "Peak feed mill requirement from Namakkal and Karnataka poultry belts",
-            "drop_note": "Fresh grain arrivals with higher moisture percentage",
-        },
-        "Black Pepper": {
-            "base_2021": 42000, "annual_growth": 2000,
-            "multipliers": [0.96, 0.92, 0.91, 0.95, 0.99, 1.02, 1.04, 1.06, 1.09, 1.10, 1.07, 0.98],
-            "peak_months": [9, 10, 11], "drop_months": [2, 3],
-            "peak_note": "Global export contracts and festive season spice blending",
-            "drop_note": "Peak pepper berry plucking season in Kodagu and Chikmagalur",
-        },
-        "Coconut (Copra)": {
-            "base_2021": 9200, "annual_growth": 450,
-            "multipliers": [0.96, 0.99, 1.06, 1.10, 1.08, 1.03, 0.99, 0.97, 0.93, 0.92, 0.93, 0.95],
-            "peak_months": [3, 4, 5], "drop_months": [9, 10],
-            "peak_note": "Summer season oil extraction & confectionery demand",
-            "drop_note": "Post-monsoon flush harvest from southern Karnataka plantations",
-        },
+    existing_comms = {
+        row[0] for row in db.query(models.SeasonalHistoricalPrice.commodity_name).distinct().all()
     }
-
+    month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     years = [2021, 2022, 2023, 2024, 2025, 2026]
 
-    for comm_name, cfg in patterns.items():
+    for item in PAN_INDIA_COMMODITIES:
+        comm_name = item["name"]
+        if comm_name in existing_comms:
+            continue
+        cfg = item.get("seasonal")
+        if not cfg:
+            continue
+        state_name = item.get("state", "Karnataka")
         for y_idx, y in enumerate(years):
             annual_base = cfg["base_2021"] + (y_idx * cfg["annual_growth"])
             max_m = 11 if y == 2026 else 12
-
             for m in range(1, max_m + 1):
                 mult = cfg["multipliers"][m - 1]
                 price = round(annual_base * mult, 0)
                 is_pk = (m in cfg["peak_months"])
                 is_dp = (m in cfg["drop_months"])
                 note = cfg["peak_note"] if is_pk else (cfg["drop_note"] if is_dp else "Steady inter-seasonal trading")
-
                 db.add(models.SeasonalHistoricalPrice(
+                    state=state_name,
                     commodity_name=comm_name,
                     year=y,
                     month=m,
@@ -1118,14 +959,97 @@ def seed_dairy_module(db):
     db.commit()
 
 
+def seed_dairy_members(db):
+    """Seed 5 realistic Karnataka dairy farmers, linking the primary demo user profile if present."""
+    primary_loc = (
+        db.query(models.UserLocation)
+        .filter(models.UserLocation.user_id == "default_farmer")
+        .first()
+    )
+    primary_phone = (
+        primary_loc.phone_number.strip()
+        if primary_loc and primary_loc.phone_number and primary_loc.phone_number.strip()
+        else "+919845011223"
+    )
+    primary_village = (
+        f"{primary_loc.location_name or 'Honnali'}, {primary_loc.district or 'Davanagere'}"
+        if primary_loc and (primary_loc.location_name or primary_loc.district)
+        else "Honnali, Davanagere"
+    )
+
+    members = [
+        {
+            "farmer_id": "DCS-101",
+            "user_id": "default_farmer",
+            "name": "Ramesh Gowda",
+            "phone_number": primary_phone,
+            "village": primary_village,
+            "cattle_count": 4,
+            "bank_name": "Karnataka Gramin Bank",
+            "bank_account_last3": "482",
+        },
+        {
+            "farmer_id": "DCS-102",
+            "user_id": None,
+            "name": "Lakshmiamma B.",
+            "phone_number": "+919845223344",
+            "village": "Tirthahalli, Shivamogga",
+            "cattle_count": 3,
+            "bank_name": "State Bank of India",
+            "bank_account_last3": "915",
+        },
+        {
+            "farmer_id": "DCS-103",
+            "user_id": None,
+            "name": "Basavaraju Patil",
+            "phone_number": "+919900112233",
+            "village": "Arsikere, Hassan",
+            "cattle_count": 6,
+            "bank_name": "Canara Bank",
+            "bank_account_last3": "307",
+        },
+        {
+            "farmer_id": "DCS-104",
+            "user_id": None,
+            "name": "Manjunath Hegde",
+            "phone_number": "+919741556677",
+            "village": "Sagar, Shivamogga",
+            "cattle_count": 2,
+            "bank_name": "Karnataka Bank",
+            "bank_account_last3": "641",
+        },
+        {
+            "farmer_id": "DCS-105",
+            "user_id": None,
+            "name": "Savitha Kulkarni",
+            "phone_number": "+919448889900",
+            "village": "Maddur, Mandya",
+            "cattle_count": 5,
+            "bank_name": "Union Bank of India",
+            "bank_account_last3": "758",
+        },
+    ]
+
+    existing_by_id = {
+        row.farmer_id: row for row in db.query(models.DairyMember).all()
+    }
+    for m in members:
+        existing = existing_by_id.get(m["farmer_id"])
+        if not existing:
+            db.add(models.DairyMember(**m))
+        else:
+            if not existing.bank_name:
+                existing.bank_name = m["bank_name"]
+            if not existing.bank_account_last3:
+                existing.bank_account_last3 = m["bank_account_last3"]
+    db.commit()
+
+
 # ============================================================================
 # SPRINT 3 SEED FUNCTIONS
 # ============================================================================
 
 def seed_notifications(db):
-    if db.query(models.Notification).count() > 0:
-        return
-
     STANDARD_DOCS = [
         {"key": "aadhaar", "name": "Farmer Aadhaar Card", "name_kannada": "ರೈತರ ಆಧಾರ್ ಕಾರ್ಡ್"},
         {"key": "bhoomi_rtc", "name": "Bhoomi RTC / Pahani Land Record", "name_kannada": "ಭೂಮಿ ಆರ್‌ಟಿಸಿ / ಪಹಣಿ ಜಮೀನು ದಾಖಲೆ"},
@@ -1135,6 +1059,8 @@ def seed_notifications(db):
 
     notifications_data = [
         {
+            "scheme_code": "central-icar-fellowship",
+            "state": "All India",
             "category": "training",
             "title": "ICAR & KVK Youth Agri-Fellowship & Precision Farming Stipend 2026-27",
             "title_kannada": "ಐಸಿಎಆರ್ ಮತ್ತು ಕೆವಿಕೆ ಯುವ ಕೃಷಿ ಫೆಲೋಶಿಪ್ ಹಾಗೂ ಮಾಸಿಕ ತರಬೇತಿ ಗೌರವಧನ",
@@ -1148,14 +1074,32 @@ def seed_notifications(db):
             "portal_url": "https://icar.org.in/fellowships",
             "helpline": "1800-425-1556",
             "eligibility_rules": json.dumps([
-                "Age 18 to 35 years resident in Karnataka rural panchayats",
+                "Age 18 to 35 years resident in rural panchayats",
                 "Minimum 10th standard pass or diploma in agriculture",
-                "Applicant or parent must hold minimum 1 acre agricultural land (RTC verified)",
+                "Open to all rural youth including landless & tenant farmers",
                 "Preference for SC/ST, women farmers, and marginal landholders"
             ]),
             "checklist_template": json.dumps(STANDARD_DOCS),
+            "min_hectares": 0.0,
+            "max_hectares": None,
+            "requires_rtc_ownership": False,
+            "eligible_ownership_types": ["sole_owner", "joint_family", "lease_tenant", "landless"],
+            "benefit_per_hectare": None,
+            "max_subsidy_hectares": 2.0,
+            "subsidy_slabs": {"monthly_stipend_inr": 12000, "duration_months": 6, "seed_grant_inr": 200000},
+            "application_start_date": "2026-11-01",
+            "application_end_date": "2026-12-15",
+            "required_documents": [
+                "Aadhaar Card",
+                "Educational / KVK Certificate",
+                "Aadhaar-Seeded Bank Passbook",
+                "Rural Residence Proof",
+            ],
+            "apply_url": "https://icar.org.in/fellowships",
         },
         {
+            "scheme_code": "ka-pm-kusum",
+            "state": "Karnataka",
             "category": "subsidies",
             "title": "Karnataka PM-KUSUM Component B: 80% Solar Agriculture Pump Subsidy",
             "title_kannada": "ಕರ್ನಾಟಕ ಕುಸುಮ್-ಬಿ ಯೋಜನೆ: ಸೌರಶಕ್ತಿ ಕೃಷಿ ಪಂಪ್‌ಸೆಟ್‌ಗೆ 80% ಭಾರಿ ಸಬ್ಸಿಡಿ",
@@ -1169,14 +1113,32 @@ def seed_notifications(db):
             "portal_url": "https://kredl.karnataka.gov.in/souramitra",
             "helpline": "080-22208591",
             "eligibility_rules": json.dumps([
-                "Farmer must own agricultural land with borewell/openwell yield clearance",
+                "Farmer must own agricultural land (RTC verified) with borewell/openwell clearance",
                 "Off-grid farms or waiting for ESCOM grid energization get first priority",
                 "Only 20% farmer contribution required upon provisional sanction",
                 "5-year comprehensive on-site warranty and remote IoT monitoring included"
             ]),
             "checklist_template": json.dumps(STANDARD_DOCS),
+            "min_hectares": 0.2,
+            "max_hectares": None,
+            "requires_rtc_ownership": True,
+            "eligible_ownership_types": ["sole_owner", "joint_family"],
+            "benefit_per_hectare": None,
+            "max_subsidy_hectares": 2.0,
+            "subsidy_slabs": {"general": 80, "sc": 80, "st": 80, "max_grant_inr": 280000},
+            "application_start_date": "2026-11-01",
+            "application_end_date": "2026-12-31",
+            "required_documents": [
+                "Aadhaar Card",
+                "Bhoomi RTC / Pahani",
+                "Water Source Proof",
+                "Aadhaar-Seeded Bank Passbook",
+            ],
+            "apply_url": "https://kredl.karnataka.gov.in/souramitra",
         },
         {
+            "scheme_code": "ka-pmksy",
+            "state": "Karnataka",
             "category": "subsidies",
             "title": "Pradhan Mantri Krishi Sinchayee Yojana (PMKSY) Drip & Micro-Irrigation Subsidy",
             "title_kannada": "ಸೂಕ್ಷ್ಮ ಹನಿ ನೀರಾವರಿ ಯೋಜನೆ: ಸಣ್ಣ ಮತ್ತು ಅತಿ ಸಣ್ಣ ರೈತರಿಗೆ 90% ಸಹಾಯಧನ",
@@ -1190,20 +1152,39 @@ def seed_notifications(db):
             "portal_url": "https://horticulturedir.karnataka.gov.in",
             "helpline": "080-26571925",
             "eligibility_rules": json.dumps([
-                "Small & marginal farmers (holding < 5 acres) verified via FRUITS database",
+                "Landowners up to 5.0 ha verified via FRUITS database",
                 "Functional water source (borewell/farm pond/river lift) on the parcel",
-                "Empaneled vendor quotation and GPS survey required before installation",
-                "Subsidized systems eligible for inspection and direct vendor payment release"
+                "90% subsidy for small/marginal/SC/ST farmers up to 2.0 ha; 75% for others",
+                "Empaneled vendor quotation and GPS survey required before installation"
             ]),
             "checklist_template": json.dumps(STANDARD_DOCS),
+            "min_hectares": 0.1,
+            "max_hectares": 5.0,
+            "requires_rtc_ownership": True,
+            "eligible_ownership_types": ["sole_owner", "joint_family"],
+            "benefit_per_hectare": 110000.0,
+            "max_subsidy_hectares": 2.0,
+            "subsidy_slabs": {"marginal": 90, "small": 90, "sc": 90, "st": 90, "general": 75},
+            "application_start_date": "2026-11-01",
+            "application_end_date": "2027-01-20",
+            "required_documents": [
+                "Aadhaar Card",
+                "Bhoomi RTC / Pahani",
+                "FRUITS ID",
+                "Aadhaar-Seeded Bank Passbook",
+                "Empaneled Vendor Quotation",
+            ],
+            "apply_url": "https://horticulturedir.karnataka.gov.in",
         },
         {
+            "scheme_code": "central-pmfby",
+            "state": "All India",
             "category": "insurance",
             "title": "PMFBY Rabi 2026-27 Crop Insurance Enrollment & Premium Due Reminder",
             "title_kannada": "ಪ್ರಧಾನ ಮಂತ್ರಿ ಫಸಲ್ ಬಿಮಾ ಯೋಜನೆ (PMFBY) ಹಿಂಗಾರು ಬೆಳೆ ವಿಮೆ ನೋಂದಣಿ ಅಂತಿಮ ಗಡುವು",
             "summary": "Enrollment window closes for Rabi Paddy, Maize, Bengal Gram, and Sunflower. Farmers pay nominal 1.5% premium for Rabi field crops and 5% for commercial/horticultural crops. In case of localized weather disaster, report loss within 72 hours via Krishi Rakshak Helpline 14447.",
             "summary_kannada": "ಹಿಂಗಾರು ಬೆಳೆಗಳ ನಷ್ಟ ಪರಿಹಾರಕ್ಕೆ ವಿಮೆ ಮಾಡಿಸಲು ಕೊನೆಯ ದಿನಾಂಕ. ಪ್ರಾಕೃತಿಕ ವಿಕೋಪ ಉಂಟಾದರೆ 72 ಗಂಟೆಯೊಳಗೆ 14447 ಸಹಾಯವಾಣಿಗೆ ಕರೆ ಮಾಡಿ.",
-            "benefit_amount": "Sum Insured up to ₹48,000/acre for Paddy & Maize",
+            "benefit_amount": "Sum Insured up to ₹50,000/hectare for Paddy & Maize",
             "deadline_date": "10 Dec 2026",
             "deadline_timestamp": "2026-12-10T23:59:59",
             "urgency": "Urgent",
@@ -1212,52 +1193,462 @@ def seed_notifications(db):
             "helpline": "14447 (Krishi Rakshak National Toll-Free)",
             "eligibility_rules": json.dumps([
                 "Both loanee farmers (via PACS/KCC) and non-loanee farmers are eligible",
-                "Land tenancy/cultivator agreement accepted for tenant farmers",
+                "Land tenancy/cultivator agreement accepted for lease tenant farmers",
                 "Must be registered in Samrakshane portal with verified Sowing Certificate",
                 "Crop loss notification mandatory within 72 hours of inundation or hailstorm"
             ]),
             "checklist_template": json.dumps(STANDARD_DOCS),
+            "min_hectares": 0.01,
+            "max_hectares": None,
+            "requires_rtc_ownership": False,
+            "eligible_ownership_types": ["sole_owner", "joint_family", "lease_tenant"],
+            "benefit_per_hectare": 50000.0,
+            "max_subsidy_hectares": 5.0,
+            "subsidy_slabs": {"kharif_premium_pct": 2.0, "rabi_premium_pct": 1.5, "horticulture_premium_pct": 5.0},
+            "application_start_date": "2026-11-01",
+            "application_end_date": "2026-12-10",
+            "required_documents": [
+                "Aadhaar Card",
+                "Bhoomi RTC / Pahani or Lease Agreement",
+                "Aadhaar-Seeded Bank Passbook",
+                "Sowing Certificate",
+            ],
+            "apply_url": "https://samrakshane.karnataka.gov.in",
         },
         {
+            "scheme_code": "ka-parihara",
+            "state": "Karnataka",
             "category": "relief",
-            "title": "Parihara Drought & Flood Input Subsidy Relief Application Window",
-            "title_kannada": "ಪರಿಹಾರ ತಂತ್ರಾಂಶ: ಅತಿವೃಷ್ಟಿ ಹಾಗೂ ಬರ ಪರಿಹಾರ ಇನ್‌ಪುಟ್ ಸಬ್ಸಿಡಿ ಅರ್ಜಿ ಸಲ್ಲಿಕೆ",
-            "summary": "State disaster management relief window for rainfed and irrigated crop losses exceeding 33%. Direct Benefit Transfer (DBT) of ₹8,500/ha for rainfed, ₹17,000/ha for assured irrigated, and ₹22,500/ha for perennial horticulture crops.",
+            "title": "Karnataka Parihara Drought & Flood Input Subsidy Relief",
+            "title_kannada": "ಕರ್ನಾಟಕ ಪರಿಹಾರ ತಂತ್ರಾಂಶ: ಅತಿವೃಷ್ಟಿ ಹಾಗೂ ಬರ ಪರಿಹಾರ ಇನ್‌ಪುಟ್ ಸಬ್ಸಿಡಿ",
+            "summary": "State disaster management relief window for rainfed and irrigated crop losses exceeding 33%. Direct Benefit Transfer (DBT) of ₹8,500/ha for rainfed, ₹17,000/ha for assured irrigated, and ₹22,500/ha for perennial horticulture crops (capped at 2.0 ha).",
             "summary_kannada": "ಬರ ಅಥವಾ ಪ್ರವಾಹದಿಂದ ಬೆಳೆ ಹಾನಿಯಾದ ರೈತರಿಗೆ ಹೆಕ್ಟೇರ್‌ಗೆ ₹8,500 ರಿಂದ ₹22,500 ನೇರ ಪರಿಹಾರ ಖಾತೆಗೆ ಜಮೆ.",
-            "benefit_amount": "₹8,500 to ₹22,500 per hectare DBT",
+            "benefit_amount": "₹8,500 to ₹22,500 per hectare DBT (Max 2 ha)",
             "deadline_date": "05 Dec 2026",
             "deadline_timestamp": "2026-12-05T23:59:59",
             "urgency": "Urgent",
             "authority": "Karnataka State Disaster Management Authority & Revenue Dept",
             "portal_url": "https://parihara.karnataka.gov.in",
-            "helpline": "080-22032582",
+            "helpline": "1800-425-3553 / 080-22032582",
             "eligibility_rules": json.dumps([
-                "Farmer must be located in notified drought/flood taluks",
+                "Requires verified Bhoomi RTC land ownership & FRUITS ID",
                 "Crop loss percentage must exceed 33% during official joint survey",
                 "Bank account must be Aadhaar-seeded on NPCI mapper to receive DBT",
-                "Relief cap of maximum 2 hectares per eligible farming family"
+                "Relief cap of maximum 2.0 hectares per eligible farming family"
             ]),
             "checklist_template": json.dumps(STANDARD_DOCS),
+            "min_hectares": 0.01,
+            "max_hectares": None,
+            "requires_rtc_ownership": True,
+            "eligible_ownership_types": ["sole_owner", "joint_family"],
+            "benefit_per_hectare": 8500.0,
+            "max_subsidy_hectares": 2.0,
+            "subsidy_slabs": {"rainfed": 8500, "irrigated": 17000, "perennial": 22500},
+            "application_start_date": "2026-10-15",
+            "application_end_date": "2026-12-05",
+            "required_documents": [
+                "Aadhaar Card",
+                "Bhoomi RTC / Pahani",
+                "FRUITS ID",
+                "Aadhaar-Seeded Bank Passbook",
+                "Crop Loss Joint Survey Panchanama",
+            ],
+            "apply_url": "https://parihara.karnataka.gov.in",
+        },
+        {
+            "scheme_code": "ka-raitha-siri",
+            "state": "Karnataka",
+            "category": "subsidies",
+            "title": "Karnataka Raitha Siri — Millet Cultivation Direct Incentive",
+            "title_kannada": "ಕರ್ನಾಟಕ ರೈತ ಸಿರಿ — ಸಿರಿಧಾನ್ಯ ಬೆಳೆ ಪ್ರೋತ್ಸಾಹಧನ ಯೋಜನೆ",
+            "summary": "Direct Benefit Transfer incentive of ₹10,000 per hectare (capped at 2.0 hectares) for Karnataka farmers cultivating minor millets such as Ragi, Foxtail Millet (Navane), Little Millet (Same), Kodo, and Barnyard Millet.",
+            "summary_kannada": "ಸಿರಿಧಾನ್ಯ (ರಾಗಿ, ನವಣೆ, ಸಾಮೆ, ಕೊರಲೆ) ಬೆಳೆಯುವ ರೈತರಿಗೆ ಪ್ರತಿ ಹೆಕ್ಟೇರ್‌ಗೆ ₹10,000 ಪ್ರೋತ್ಸಾಹಧನ (ಗರಿಷ್ಠ 2 ಹೆಕ್ಟೇರ್).",
+            "benefit_amount": "₹10,000 / hectare (Max 2.0 ha = ₹20,000)",
+            "deadline_date": "28 Dec 2026",
+            "deadline_timestamp": "2026-12-28T23:59:59",
+            "urgency": "High",
+            "authority": "Karnataka State Department of Agriculture",
+            "portal_url": "https://raitamitra.karnataka.gov.in/",
+            "helpline": "1800-425-3553",
+            "eligibility_rules": json.dumps([
+                "Karnataka RTC landowner cultivating notified minor millets (min 0.2 ha)",
+                "FRUITS ID registration mandatory for DBT transfer",
+                "Incentive capped at maximum 2.0 hectares per farmer"
+            ]),
+            "checklist_template": json.dumps(STANDARD_DOCS),
+            "min_hectares": 0.2,
+            "max_hectares": None,
+            "requires_rtc_ownership": True,
+            "eligible_ownership_types": ["sole_owner", "joint_family"],
+            "benefit_per_hectare": 10000.0,
+            "max_subsidy_hectares": 2.0,
+            "subsidy_slabs": {"per_hectare_inr": 10000, "max_hectares": 2.0, "max_payout_inr": 20000},
+            "application_start_date": "2026-11-01",
+            "application_end_date": "2026-12-28",
+            "required_documents": [
+                "Aadhaar Card",
+                "Bhoomi RTC / Pahani",
+                "FRUITS ID",
+                "Sowing Certificate (Millet Crop)",
+                "Aadhaar-Seeded Bank Passbook",
+            ],
+            "apply_url": "https://raitamitra.karnataka.gov.in/",
+        },
+        {
+            "scheme_code": "ka-krishi-bhagya",
+            "state": "Karnataka",
+            "category": "subsidies",
+            "title": "Karnataka Krishi Bhagya — Farm Pond (Krishi Honda) & Lining Subsidy",
+            "title_kannada": "ಕರ್ನಾಟಕ ಕೃಷಿ ಭಾಗ್ಯ — ಕೃಷಿ ಹೊಂಡ, ಪಾಲಿಥೀನ್ ಹೊದಿಕೆ ಮತ್ತು ಡೀಸೆಲ್/ಸೌರ ಪಂಪ್ ಸಬ್ಸಿಡಿ",
+            "summary": "Rainwater harvesting farm pond (Krishi Honda), polythene lining, shade net, and sprinkler/pump set package for dryland farmers in Karnataka. 80% subsidy for General and 90% subsidy for SC/ST farmers.",
+            "summary_kannada": "ಒಣಭೂಮಿ ರೈತರಿಗೆ ಕೃಷಿ ಹೊಂಡ ನಿರ್ಮಾಣ, ಪಾಲಿಥೀನ್ ಲೈನಿಂಗ್ ಮತ್ತು ಸ್ಪ್ರಿಂಕ್ಲರ್ ಸೆಟ್‌ಗಳಿಗೆ 80%–90% ಸಹಾಯಧನ.",
+            "benefit_amount": "Up to ₹1,50,000 (80% Gen / 90% SC-ST)",
+            "deadline_date": "15 Jan 2027",
+            "deadline_timestamp": "2027-01-15T23:59:59",
+            "urgency": "Medium",
+            "authority": "Department of Agriculture, Govt of Karnataka",
+            "portal_url": "https://raitamitra.karnataka.gov.in/",
+            "helpline": "1800-425-3553",
+            "eligibility_rules": json.dumps([
+                "Minimum 1 acre (0.40 ha) agricultural land required in dryland zones",
+                "Requires valid Bhoomi RTC ownership and FRUITS ID",
+                "80% subsidy for General category; 90% subsidy for SC/ST farmers"
+            ]),
+            "checklist_template": json.dumps(STANDARD_DOCS),
+            "min_hectares": 0.4,
+            "max_hectares": None,
+            "requires_rtc_ownership": True,
+            "eligible_ownership_types": ["sole_owner", "joint_family"],
+            "benefit_per_hectare": None,
+            "max_subsidy_hectares": 2.0,
+            "subsidy_slabs": {"general": 80, "sc": 90, "st": 90, "max_grant_inr": 150000},
+            "application_start_date": "2026-11-10",
+            "application_end_date": "2027-01-15",
+            "required_documents": [
+                "Aadhaar Card",
+                "Bhoomi RTC / Pahani",
+                "FRUITS ID",
+                "Aadhaar-Seeded Bank Passbook",
+                "Caste Certificate (for 90% SC/ST slab)",
+            ],
+            "apply_url": "https://raitamitra.karnataka.gov.in/",
+        },
+        {
+            "scheme_code": "ka-ganga-kalyana",
+            "state": "Karnataka",
+            "category": "subsidies",
+            "title": "Karnataka Ganga Kalyana — Borewell & Pump Energization Scheme",
+            "title_kannada": "ಕರ್ನಾಟಕ ಗಂಗಾ ಕಲ್ಯಾಣ — ಕೊಳವೆಬಾವಿ ಕೊರೆಯಿಸುವಿಕೆ ಮತ್ತು ಪಂಪ್‌ಸೆಟ್ ಸಹಾಯಧನ",
+            "summary": "Comprehensive irrigation support covering borewell drilling, submersible pump supply, and ESCOM energization for small and marginal farmers (0.40 ha to 2.00 ha) through Karnataka Development Corporations.",
+            "summary_kannada": "ಸಣ್ಣ ಮತ್ತು ಅತಿ ಸಣ್ಣ ರೈತರಿಗೆ (1 ರಿಂದ 5 ಎಕರೆ) ಕೊಳವೆಬಾವಿ ಕೊರೆಸಿ ಪಂಪ್‌ಸೆಟ್ ಮತ್ತು ವಿದ್ಯುತ್ ಸಂಪರ್ಕ ಸೌಲಭ್ಯ.",
+            "benefit_amount": "Up to ₹3,75,000 unit subsidy (90%–100%)",
+            "deadline_date": "28 Feb 2027",
+            "deadline_timestamp": "2027-02-28T23:59:59",
+            "urgency": "Medium",
+            "authority": "Karnataka Backward Classes / SC-ST Development Corporations",
+            "portal_url": "https://kmdc.karnataka.gov.in/",
+            "helpline": "080-22860999",
+            "eligibility_rules": json.dumps([
+                "Strictly for Small & Marginal farmers holding between 0.40 ha and 2.00 ha",
+                "Applicant must hold clear RTC ownership in sole or joint family khata",
+                "100% grant/subsidy coverage for eligible SC/ST small & marginal holdings"
+            ]),
+            "checklist_template": json.dumps(STANDARD_DOCS),
+            "min_hectares": 0.4,
+            "max_hectares": 2.0,
+            "requires_rtc_ownership": True,
+            "eligible_ownership_types": ["sole_owner", "joint_family"],
+            "benefit_per_hectare": None,
+            "max_subsidy_hectares": 2.0,
+            "subsidy_slabs": {"sc": 100, "st": 100, "general": 80, "max_unit_cost_inr": 375000},
+            "application_start_date": "2026-12-10",
+            "application_end_date": "2027-02-28",
+            "required_documents": [
+                "Aadhaar Card",
+                "Bhoomi RTC / Pahani",
+                "Small / Marginal Farmer Certificate",
+                "Caste & Income Certificate",
+                "FRUITS ID",
+                "Aadhaar-Seeded Bank Passbook",
+            ],
+            "apply_url": "https://kmdc.karnataka.gov.in/",
+        },
+        {
+            "scheme_code": "central-pm-kisan",
+            "state": "All India",
+            "category": "subsidies",
+            "title": "PM-KISAN Samman Nidhi — 19th Installment e-KYC & DBT Support",
+            "title_kannada": "ಪಿಎಂ-ಕಿಸಾನ್ ಸಮ್ಮಾನ್ ನಿಧಿ — ವಾರ್ಷಿಕ ₹6,000 ನೇರ ನಗದು ನೆರವು",
+            "summary": "Central sector income support of ₹6,000 per year (in three ₹2,000 installments) transferred directly to Aadhaar-seeded bank accounts of landholding farmer families after e-KYC and land seeding verification.",
+            "summary_kannada": "ಭೂಹಿಡುವಳಿದಾರ ರೈತ ಕುಟುಂಬಗಳಿಗೆ ಪ್ರತಿ ವರ್ಷ ₹6,000 (ಮೂರು ಕಂತುಗಳಲ್ಲಿ ₹2,000) ನೇರ ಬ್ಯಾಂಕ್ ಖಾತೆಗೆ ಜಮೆ.",
+            "benefit_amount": "₹6,000 / year (₹2,000 × 3 installments)",
+            "deadline_date": "25 Dec 2026",
+            "deadline_timestamp": "2026-12-25T23:59:59",
+            "urgency": "High",
+            "authority": "Department of Agriculture & Farmers Welfare, Govt of India",
+            "portal_url": "https://pmkisan.gov.in/",
+            "helpline": "155261 / 011-24300606",
+            "eligibility_rules": json.dumps([
+                "Landholding farmer family with cultivable land recorded in RTC / RoR",
+                "Lease tenants and landless agricultural laborers are not eligible",
+                "Mandatory Aadhaar e-KYC and NPCI bank account seeding"
+            ]),
+            "checklist_template": json.dumps(STANDARD_DOCS),
+            "min_hectares": 0.01,
+            "max_hectares": None,
+            "requires_rtc_ownership": True,
+            "eligible_ownership_types": ["sole_owner", "joint_family"],
+            "benefit_per_hectare": None,
+            "max_subsidy_hectares": 2.0,
+            "subsidy_slabs": {"annual_dbt_inr": 6000, "installment_inr": 2000},
+            "application_start_date": "2026-11-01",
+            "application_end_date": "2026-12-25",
+            "required_documents": [
+                "Aadhaar Card",
+                "Bhoomi RTC / Pahani (Land Ownership)",
+                "Aadhaar-Seeded Bank Passbook",
+                "PM-KISAN e-KYC Receipt",
+            ],
+            "apply_url": "https://pmkisan.gov.in/",
+        },
+        {
+            "scheme_code": "central-smam",
+            "state": "All India",
+            "category": "subsidies",
+            "title": "SMAM Farm Mechanization & Krishi Yanthradhare Machinery Subsidy",
+            "title_kannada": "SMAM ಕೃಷಿ ಯಾಂತ್ರೀಕರಣ ಮತ್ತು ಕೃಷಿ ಯಂತ್ರಧಾರೆ ಸಬ್ಸಿಡಿ ಯೋಜನೆ",
+            "summary": "Sub-Mission on Agricultural Mechanization (SMAM) financial assistance for power tillers, brush cutters, rotavators, paddy transplanters, and sprayers: 50% subsidy for Marginal, Small, SC/ST & Women farmers and 40% for others.",
+            "summary_kannada": "ಪವರ್ ಟಿಲ್ಲರ್, ವೀಡರ್, ರೋಟವೇಟರ್ ಮತ್ತು ಸ್ಪ್ರೇಯರ್ ಯಂತ್ರಗಳಿಗೆ ಸಣ್ಣ/ಅತಿ ಸಣ್ಣ/SC-ST ರೈತರಿಗೆ 50% ಹಾಗೂ ಇತರರಿಗೆ 40% ಸಬ್ಸಿಡಿ.",
+            "benefit_amount": "40% to 50% Machinery Subsidy (up to ₹1,25,000)",
+            "deadline_date": "10 Jan 2027",
+            "deadline_timestamp": "2027-01-10T23:59:59",
+            "urgency": "Medium",
+            "authority": "Ministry of Agriculture & Karnataka Krishi Yanthradhare Cell",
+            "portal_url": "https://agrimachinery.nic.in/",
+            "helpline": "1800-180-1551",
+            "eligibility_rules": json.dumps([
+                "Active cultivator (RTC owner or registered lease tenant)",
+                "50% subsidy for Marginal/Small (< 2.0 ha) and SC/ST farmers; 40% for General",
+                "Machine must be purchased from DBT-approved empaneled dealer"
+            ]),
+            "checklist_template": json.dumps(STANDARD_DOCS),
+            "min_hectares": 0.01,
+            "max_hectares": None,
+            "requires_rtc_ownership": False,
+            "eligible_ownership_types": ["sole_owner", "joint_family", "lease_tenant"],
+            "benefit_per_hectare": None,
+            "max_subsidy_hectares": 2.0,
+            "subsidy_slabs": {"marginal": 50, "small": 50, "sc": 50, "st": 50, "general": 40},
+            "application_start_date": "2026-11-15",
+            "application_end_date": "2027-01-10",
+            "required_documents": [
+                "Aadhaar Card",
+                "Bhoomi RTC / Lease Agreement",
+                "FRUITS ID",
+                "Empaneled Dealer Quotation",
+                "Aadhaar-Seeded Bank Passbook",
+                "Caste Certificate (if SC/ST)",
+            ],
+            "apply_url": "https://agrimachinery.nic.in/",
+        },
+        {
+            "scheme_code": "central-nlm-cattle-insurance",
+            "state": "All India",
+            "category": "cow_insurance",
+            "title": "National Livestock Mission (NLM) Cattle & Buffalo Insurance",
+            "title_kannada": "ರಾಷ್ಟ್ರೀಯ ಜಾನುವಾರು ಮಿಷನ್ (NLM) ಹಸು ಮತ್ತು ಎಮ್ಮೆ ವಿಮಾ ಯೋಜನೆ",
+            "summary": "Central & State subsidized livestock insurance covering death due to disease, accident, lightning, or natural calamity for milch cows and buffaloes. Premium subsidy ranges from 50% (General) up to 70%–85% (Small/Marginal/SC/ST dairy farmers).",
+            "summary_kannada": "ಹಸು ಮತ್ತು ಎಮ್ಮೆಗಳಿಗೆ ಶೇ. 50 ರಿಂದ ಶೇ. 85 ರವರೆಗೆ ಪ್ರೀಮಿಯಂ ಸಬ್ಸಿಡಿ ಸಹಿತ ಜಾನುವಾರು ಜೀವ ವಿಮೆ.",
+            "benefit_amount": "50%–85% Premium Subsidy (Cover up to ₹80,000/animal)",
+            "deadline_date": "28 Dec 2026",
+            "deadline_timestamp": "2026-12-28T23:59:59",
+            "urgency": "High",
+            "authority": "Dept of Animal Husbandry & Dairying (DAHD) & State Livestock Board",
+            "portal_url": "https://nlm.udyamimitra.in/",
+            "helpline": "1962 (Animal Husbandry Helpline)",
+            "eligibility_rules": json.dumps([
+                "Open to all dairy farmers including landless, tenant, small, and marginal cattle rearers",
+                "50% premium subsidy for APL/General; 70%–85% subsidy for BPL, SC/ST & NE/hilly regions",
+                "Animal must bear a valid 12-digit Pashu Aadhaar (Bharat Pashudhan) ear tag",
+                "Maximum 5 adult cattle units (10 sheep/goats = 1 unit) covered per household"
+            ]),
+            "checklist_template": json.dumps(STANDARD_DOCS),
+            "min_hectares": 0.0,
+            "max_hectares": None,
+            "requires_rtc_ownership": False,
+            "eligible_ownership_types": ["sole_owner", "joint_family", "lease_tenant", "landless"],
+            "benefit_per_hectare": None,
+            "max_subsidy_hectares": 2.0,
+            "subsidy_slabs": {"general": 50, "marginal": 70, "small": 70, "sc": 85, "st": 85, "max_grant_inr": 80000},
+            "application_start_date": "2026-11-01",
+            "application_end_date": "2026-12-28",
+            "required_documents": [
+                "Aadhaar Card",
+                "12-Digit Pashu Aadhaar Ear-Tag ID",
+                "Veterinary Health Certificate",
+                "Aadhaar-Seeded Bank Passbook",
+                "Dairy Society Member Card (DCS ID)",
+            ],
+            "apply_url": "https://nlm.udyamimitra.in/",
+        },
+        {
+            "scheme_code": "ka-kmf-cattle-yashaswini",
+            "state": "Karnataka",
+            "category": "cow_insurance",
+            "title": "KMF Nandini & State Milk Federation Cattle Mortality & Yashaswini Cover",
+            "title_kannada": "ಕೆಎಂಎಫ್ ನಂದಿನಿ ಹಾಲು ಒಕ್ಕೂಟದ ಜಾನುವಾರು ಮರಣ ವಿಮೆ ಮತ್ತು ಯಶಸ್ವಿನಿ ಕವಚ",
+            "summary": "Exclusive Karnataka Milk Federation (KMF) & District Milk Union group cattle mortality insurance plus Yashaswini cooperative family health protection for active DCS milk pourers. 60%–75% union premium subsidy deducted conveniently from fortnightly milk bills.",
+            "summary_kannada": "ಹಾಲು ಉತ್ಪಾದಕರ ಸಹಕಾರ ಸಂಘದ ಸದಸ್ಯರಿಗೆ ಶೇ. 60–75 ರಿಯಾಯಿತಿ ಪ್ರೀಮಿಯಂನಲ್ಲಿ ಜಾನುವಾರು ವಿಮೆ ಮತ್ತು ಯಶಸ್ವಿನಿ ಆರೋಗ್ಯ ಸುರಕ್ಷೆ.",
+            "benefit_amount": "60%–75% Union Subsidy + ₹50,000 Cattle & Yashaswini Cover",
+            "deadline_date": "20 Dec 2026",
+            "deadline_timestamp": "2026-12-20T23:59:59",
+            "urgency": "High",
+            "authority": "KMF Nandini / District Milk Unions & Dept of Cooperation, Karnataka",
+            "portal_url": "https://www.kmfnandini.coop/",
+            "helpline": "1800-425-8030",
+            "eligibility_rules": json.dumps([
+                "Active milk-pouring member of a village Dairy Cooperative Society (DCS)",
+                "Milch cow or buffalo aged 2–8 years with 12-digit Pashu Aadhaar tag",
+                "60% subsidy for general members and 75% for SC/ST/marginal women dairy members"
+            ]),
+            "checklist_template": json.dumps(STANDARD_DOCS),
+            "min_hectares": 0.0,
+            "max_hectares": None,
+            "requires_rtc_ownership": False,
+            "eligible_ownership_types": ["sole_owner", "joint_family", "lease_tenant", "landless"],
+            "benefit_per_hectare": None,
+            "max_subsidy_hectares": 2.0,
+            "subsidy_slabs": {"general": 60, "marginal": 75, "small": 75, "sc": 75, "st": 75, "max_grant_inr": 50000},
+            "application_start_date": "2026-11-01",
+            "application_end_date": "2026-12-20",
+            "required_documents": [
+                "KMF / DCS Farmer ID",
+                "12-Digit Pashu Aadhaar Ear-Tag ID",
+                "Aadhaar Card",
+                "Milk Union Passbook",
+                "Yashaswini Enrollment Form",
+            ],
+            "apply_url": "https://www.kmfnandini.coop/",
+        },
+        {
+            "scheme_code": "central-pashu-aadhaar-renewal",
+            "state": "All India",
+            "category": "cow_insurance",
+            "title": "12-Digit Pashu Aadhaar Ear-Tag & Cattle Insurance Policy Renewal Alert",
+            "title_kannada": "12-ಅಂಕಿಯ ಪಶು ಆಧಾರ್ ಕಿವಿ ಟ್ಯಾಗ್ ಮತ್ತು ಹಸು ವಿಮೆ ನವೀಕರಣ ಎಚ್ಚರಿಕೆ",
+            "summary": "Urgent renewal & Bharat Pashudhan 12-digit ear-tag verification alert. Un-tagged cattle or lapsed policies forfeit subsidized claim payouts. Book free Panchayat vet tagging & renew policy before deadline.",
+            "summary_kannada": "12-ಅಂಕಿಯ ಪಶು ಆಧಾರ್ ಟ್ಯಾಗ್ ಪರಿಶೀಲನೆ ಮತ್ತು ವಿಮೆ ನವೀಕರಣದ ತುರ್ತು ಸೂಚನೆ. ತಪ್ಪದೆ ನವೀಕರಿಸಿ.",
+            "benefit_amount": "Free 12-Digit Ear-Tag + 50%–85% Renewal Subsidy Continuity",
+            "deadline_date": (datetime.utcnow() + timedelta(days=4)).strftime("%d %b %Y"),
+            "deadline_timestamp": (datetime.utcnow() + timedelta(days=4)).strftime("%Y-%m-%dT23:59:59"),
+            "urgency": "Urgent",
+            "authority": "Bharat Pashudhan (NDDB / INAPH) & Local Veterinary Dispensary",
+            "portal_url": "https://bharatpashudhan.nddb.coop/",
+            "helpline": "1962",
+            "eligibility_rules": json.dumps([
+                "Mandatory 12-digit Bharat Pashudhan ear tag for all insured cows & buffaloes",
+                "Policy renewal before lapse avoids fresh 15-day waiting period and vet inspection fee",
+                "FMD & HS vaccination record linked on Pashu Aadhaar accelerates claim settlement"
+            ]),
+            "checklist_template": json.dumps(STANDARD_DOCS),
+            "min_hectares": 0.0,
+            "max_hectares": None,
+            "requires_rtc_ownership": False,
+            "eligible_ownership_types": ["sole_owner", "joint_family", "lease_tenant", "landless"],
+            "benefit_per_hectare": None,
+            "max_subsidy_hectares": 2.0,
+            "subsidy_slabs": {"general": 70, "sc": 85, "st": 85, "max_grant_inr": 60000},
+            "application_start_date": (datetime.utcnow() - timedelta(days=10)).strftime("%Y-%m-%d"),
+            "application_end_date": (datetime.utcnow() + timedelta(days=4)).strftime("%Y-%m-%d"),
+            "required_documents": [
+                "12-Digit Pashu Aadhaar (Bharat Pashudhan Tag)",
+                "Previous Cattle Insurance Policy",
+                "Aadhaar Card",
+                "Vet Vaccination / FMD Certificate",
+            ],
+            "apply_url": "https://bharatpashudhan.nddb.coop/",
         },
     ]
 
-    for notif in notifications_data:
-        n_obj = models.Notification(**notif)
-        db.add(n_obj)
-        db.flush()
+    existing_rows = db.query(models.Notification).all()
 
-        # Seed initial checklist progress for this notification
-        for doc in STANDARD_DOCS:
-            # Mark Aadhaar and RTC completed by default as common farmer possession
-            is_done = doc["key"] in ["aadhaar", "bhoomi_rtc"]
-            prog = models.NotificationChecklistProgress(
-                notification_id=n_obj.id,
-                doc_key=doc["key"],
-                doc_name=doc["name"],
-                doc_name_kannada=doc["name_kannada"],
-                is_completed=is_done,
-            )
-            db.add(prog)
+    def _find_existing(item):
+        code = item["scheme_code"]
+        for row in existing_rows:
+            if row.scheme_code == code:
+                return row
+        keyword_map = {
+            "central-icar-fellowship": "icar",
+            "ka-pm-kusum": "kusum",
+            "ka-pmksy": "pmksy",
+            "central-pmfby": "pmfby",
+            "ka-parihara": "parihara",
+            "ka-raitha-siri": "raitha siri",
+            "ka-krishi-bhagya": "krishi bhagya",
+            "ka-ganga-kalyana": "ganga kalyana",
+            "central-pm-kisan": "pm-kisan",
+            "central-smam": "smam",
+            "central-nlm-cattle-insurance": "national livestock mission",
+            "ka-kmf-cattle-yashaswini": "yashaswini",
+            "central-pashu-aadhaar-renewal": "pashu aadhaar",
+        }
+        kw = keyword_map.get(code, "")
+        if kw:
+            for row in existing_rows:
+                if kw in (row.title or "").lower():
+                    return row
+        return None
+
+    for notif in notifications_data:
+        existing = _find_existing(notif)
+        if existing is not None:
+            # Preserve existing user read state while updating scheme & eligibility metadata
+            for field in (
+                "scheme_code",
+                "state",
+                "category",
+                "title",
+                "title_kannada",
+                "summary",
+                "summary_kannada",
+                "benefit_amount",
+                "deadline_date",
+                "deadline_timestamp",
+                "urgency",
+                "authority",
+                "portal_url",
+                "helpline",
+                "eligibility_rules",
+                "checklist_template",
+                "min_hectares",
+                "max_hectares",
+                "requires_rtc_ownership",
+                "eligible_ownership_types",
+                "benefit_per_hectare",
+                "max_subsidy_hectares",
+                "subsidy_slabs",
+                "application_start_date",
+                "application_end_date",
+                "required_documents",
+                "apply_url",
+            ):
+                setattr(existing, field, notif[field])
+        else:
+            n_obj = models.Notification(**notif)
+            db.add(n_obj)
+            db.flush()
+
+            # Seed initial checklist progress for legacy /api/notifications endpoint
+            for doc in STANDARD_DOCS:
+                is_done = doc["key"] in ["aadhaar", "bhoomi_rtc"]
+                prog = models.NotificationChecklistProgress(
+                    notification_id=n_obj.id,
+                    doc_key=doc["key"],
+                    doc_name=doc["name"],
+                    doc_name_kannada=doc["name_kannada"],
+                    is_completed=is_done,
+                )
+                db.add(prog)
 
     db.commit()
 
@@ -1348,8 +1739,9 @@ def seed_farm_ledger(db):
 
 
 def seed_alternative_crop_benchmarks(db):
-    if db.query(models.AlternativeCropBenchmark).count() > 0:
-        return
+    existing_names = {
+        row[0] for row in db.query(models.AlternativeCropBenchmark.crop_name).all()
+    }
 
     benchmarks = [
         {
@@ -1460,10 +1852,137 @@ def seed_alternative_crop_benchmarks(db):
             "risk_factor": "Medium (Koleroga & Yellow Leaf Disease)",
             "advantages": "Perennial high-cash yield spanning 25+ productive years; strong cooperative auction support."
         },
+        {
+            "crop_name": "Sugarcane (Co-86032 / Co-0238)",
+            "crop_kannada": "ಕಬ್ಬು (Co-86032)",
+            "suitable_soil_types": json.dumps(["Black Cotton Soil", "Alluvial Soil", "Clay Loam", "Red Sandy Loam"]),
+            "min_temp_c": 20.0,
+            "max_temp_c": 40.0,
+            "water_demand_level": "High (Drip Recommended)",
+            "water_requirement_mm": "1500 - 2200 mm",
+            "growth_duration_days": 360,
+            "avg_cost_per_acre": 62000.0,
+            "avg_yield_per_acre": "45 - 55 Tonnes",
+            "avg_gross_revenue_per_acre": 170000.0,
+            "avg_net_profit_per_acre": 108000.0,
+            "profit_ratio": 1.74,
+            "roi_percent": 174.0,
+            "risk_factor": "Low-Medium (Red Rot & Shoot Borer)",
+            "advantages": "Assured FRP/SAP mill payout per tonne plus ratoon crop savings and jaggery/bagasse value."
+        },
+        {
+            "crop_name": "Tomato (Arka Rakshak Hybrid)",
+            "crop_kannada": "ಟೊಮ್ಯಾಟೋ (ಹೈಬ್ರಿಡ್)",
+            "suitable_soil_types": json.dumps(["Red Sandy Loam", "Alluvial Soil", "Clay Loam"]),
+            "min_temp_c": 16.0,
+            "max_temp_c": 34.0,
+            "water_demand_level": "Medium (Drip + Mulch)",
+            "water_requirement_mm": "600 - 800 mm",
+            "growth_duration_days": 115,
+            "avg_cost_per_acre": 55000.0,
+            "avg_yield_per_acre": "180 - 220 Quintals",
+            "avg_gross_revenue_per_acre": 220000.0,
+            "avg_net_profit_per_acre": 165000.0,
+            "profit_ratio": 3.0,
+            "roi_percent": 300.0,
+            "risk_factor": "Medium-High (Late Blight & Price Volatility)",
+            "advantages": "Rapid 115-day cashflow; triple-disease resistant hybrids cut spray costs by 35%."
+        },
+        {
+            "crop_name": "Onion (Bhima Shakti / Red)",
+            "crop_kannada": "ಈರುಳ್ಳಿ (ಕೆಂಪು)",
+            "suitable_soil_types": json.dumps(["Red Sandy Loam", "Black Cotton Soil", "Alluvial Soil"]),
+            "min_temp_c": 15.0,
+            "max_temp_c": 35.0,
+            "water_demand_level": "Medium",
+            "water_requirement_mm": "550 - 700 mm",
+            "growth_duration_days": 125,
+            "avg_cost_per_acre": 38000.0,
+            "avg_yield_per_acre": "90 - 110 Quintals",
+            "avg_gross_revenue_per_acre": 145000.0,
+            "avg_net_profit_per_acre": 107000.0,
+            "profit_ratio": 2.82,
+            "roi_percent": 282.0,
+            "risk_factor": "Medium (Purple Blotch & Storage Rot)",
+            "advantages": "Strong Aug–Oct arbitrage when cured Rabi bulbs are held in ventilated chawls."
+        },
+        {
+            "crop_name": "Banana (Yelakki / Grand Naine)",
+            "crop_kannada": "ಬಾಳೆ (ಏಲಕ್ಕಿ / ಜಿ-9)",
+            "suitable_soil_types": json.dumps(["Alluvial Soil", "Clay Loam", "Red Sandy Loam"]),
+            "min_temp_c": 18.0,
+            "max_temp_c": 38.0,
+            "water_demand_level": "High (Drip Fertigation)",
+            "water_requirement_mm": "1600 - 2000 mm",
+            "growth_duration_days": 330,
+            "avg_cost_per_acre": 95000.0,
+            "avg_yield_per_acre": "260 - 300 Quintals",
+            "avg_gross_revenue_per_acre": 310000.0,
+            "avg_net_profit_per_acre": 215000.0,
+            "profit_ratio": 2.26,
+            "roi_percent": 226.0,
+            "risk_factor": "Medium (Sigatoka & Panama Wilt)",
+            "advantages": "Year-round festival demand; tissue-culture plants synchronize bunch harvest & ratoon crop."
+        },
+        {
+            "crop_name": "Mango (Alphonso / Totapuri)",
+            "crop_kannada": "ಮಾವು (ಆಲ್ಫೋನ್ಸೊ / ತೋತಾಪುರಿ)",
+            "suitable_soil_types": json.dumps(["Red Sandy Loam", "Laterite Soil", "Alluvial Soil"]),
+            "min_temp_c": 16.0,
+            "max_temp_c": 40.0,
+            "water_demand_level": "Low-Medium",
+            "water_requirement_mm": "750 - 1100 mm",
+            "growth_duration_days": 365,
+            "avg_cost_per_acre": 42000.0,
+            "avg_yield_per_acre": "40 - 55 Quintals",
+            "avg_gross_revenue_per_acre": 195000.0,
+            "avg_net_profit_per_acre": 153000.0,
+            "profit_ratio": 3.64,
+            "roi_percent": 364.0,
+            "risk_factor": "Medium (Anthracnose & Hopper)",
+            "advantages": "Drought-hardy perennial orchard with high export & aseptic pulp processing demand."
+        },
+        {
+            "crop_name": "Groundnut (TMV-2 / G-20)",
+            "crop_kannada": "ಶೇಂಗಾ / ನೆಲಗಡಲೆ",
+            "suitable_soil_types": json.dumps(["Red Sandy Loam", "Alluvial Soil"]),
+            "min_temp_c": 20.0,
+            "max_temp_c": 38.0,
+            "water_demand_level": "Low-Medium",
+            "water_requirement_mm": "450 - 600 mm",
+            "growth_duration_days": 110,
+            "avg_cost_per_acre": 22000.0,
+            "avg_yield_per_acre": "10 - 13 Quintals",
+            "avg_gross_revenue_per_acre": 74000.0,
+            "avg_net_profit_per_acre": 52000.0,
+            "profit_ratio": 2.36,
+            "roi_percent": 236.0,
+            "risk_factor": "Low-Medium (Tikka Leaf Spot)",
+            "advantages": "Short 110-day oilseed enriching soil nitrogen; high cold-pressed oil & cattle-cake demand."
+        },
+        {
+            "crop_name": "Cotton (Bt Kapas High-Density)",
+            "crop_kannada": "ಹತ್ತಿ (ಬಿಟಿ ಕಪಾಸ್)",
+            "suitable_soil_types": json.dumps(["Black Cotton Soil", "Clay Loam", "Red Sandy Loam"]),
+            "min_temp_c": 20.0,
+            "max_temp_c": 42.0,
+            "water_demand_level": "Medium-Low",
+            "water_requirement_mm": "600 - 850 mm",
+            "growth_duration_days": 165,
+            "avg_cost_per_acre": 28000.0,
+            "avg_yield_per_acre": "11 - 14 Quintals",
+            "avg_gross_revenue_per_acre": 88000.0,
+            "avg_net_profit_per_acre": 60000.0,
+            "profit_ratio": 2.14,
+            "roi_percent": 214.0,
+            "risk_factor": "Medium (Pink Bollworm & Whitefly)",
+            "advantages": "Thrives in deep Black Cotton Soil with MSP support and high-protein cottonseed cake."
+        },
     ]
 
     for b in benchmarks:
-        db.add(models.AlternativeCropBenchmark(**b))
+        if b["crop_name"] not in existing_names:
+            db.add(models.AlternativeCropBenchmark(**b))
 
     db.commit()
 
@@ -2010,6 +2529,519 @@ def seed_wealth_plan_profile(db):
     db.commit()
 
 
+def seed_catalog_and_success_rates(db):
+    """Seed pan-India & Karnataka agricultural products, service providers, verified reviews, and business ledger logs."""
+    if db.query(models.CatalogEntity).count() == 0:
+        entities_data = [
+            # ── Products: Water Pumps ─────────────────────────────────────────
+            {
+                "entity_type": "product",
+                "name": "Kirloskar 5HP Submersible Pump",
+                "category": "water_pump",
+                "brand_or_specialty": "Kirloskar Brothers · 5HP 3-Phase Borewell",
+                "district": "Tumakuru",
+                "state": "Karnataka",
+                "contact_phone": "+91 98441 90345",
+            },
+            {
+                "entity_type": "product",
+                "name": "CRI 7.5HP Borewell Pump Set",
+                "category": "water_pump",
+                "brand_or_specialty": "CRI Pumps · Deep Borewell Stainless Impeller",
+                "district": "Coimbatore",
+                "state": "Tamil Nadu",
+                "contact_phone": "+91 98422 55110",
+            },
+            {
+                "entity_type": "product",
+                "name": "Texmo 3HP Monoblock Centrifugal Pump",
+                "category": "water_pump",
+                "brand_or_specialty": "Texmo · Openwell & Canal Irrigation",
+                "district": "Mandya",
+                "state": "Karnataka",
+                "contact_phone": "+91 99002 45198",
+            },
+            {
+                "entity_type": "product",
+                "name": "Shakti Solar 5HP DC Submersible Pump",
+                "category": "water_pump",
+                "brand_or_specialty": "Shakti Pumps · PM-KUSUM Solar Compatible",
+                "district": "Indore",
+                "state": "Madhya Pradesh",
+                "contact_phone": "+91 98260 44120",
+            },
+            # ── Products: Machinery ───────────────────────────────────────────
+            {
+                "entity_type": "product",
+                "name": "VST Shakti 13HP Power Tiller",
+                "category": "machinery",
+                "brand_or_specialty": "VST Tillers · Inter-Row Paddy & Areca Tiller",
+                "district": "Hassan",
+                "state": "Karnataka",
+                "contact_phone": "+91 94480 99415",
+            },
+            {
+                "entity_type": "product",
+                "name": "Honda UMK435T Brush Cutter",
+                "category": "machinery",
+                "brand_or_specialty": "Honda Power · 4-Stroke Orchard Weed Cutter",
+                "district": "Shivamogga",
+                "state": "Karnataka",
+                "contact_phone": "+91 94495 11284",
+            },
+            {
+                "entity_type": "product",
+                "name": "KisanKraft 7HP Power Weeder",
+                "category": "machinery",
+                "brand_or_specialty": "KisanKraft · Ginger & Vegetable Bed Weeder",
+                "district": "Bengaluru",
+                "state": "Karnataka",
+                "contact_phone": "+91 98450 77881",
+            },
+            {
+                "entity_type": "product",
+                "name": "John Deere 5050D Combine & Tractor Rotavator",
+                "category": "machinery",
+                "brand_or_specialty": "John Deere · 50HP Heavy Duty Farm Tractor",
+                "district": "Ludhiana",
+                "state": "Punjab",
+                "contact_phone": "+91 98140 66230",
+            },
+            # ── Products: Tools ───────────────────────────────────────────────
+            {
+                "entity_type": "product",
+                "name": "Aspee Neptune Knapsack Battery Sprayer 16L",
+                "category": "tools",
+                "brand_or_specialty": "Aspee · 12V Li-Ion Double Motor Sprayer",
+                "district": "Dharwad",
+                "state": "Karnataka",
+                "contact_phone": "+91 98802 14567",
+            },
+            {
+                "entity_type": "product",
+                "name": "Stihl MS 250 Petrol Chainsaw",
+                "category": "tools",
+                "brand_or_specialty": "Stihl · Estate Timber & Areca Pruning",
+                "district": "Uttara Kannada",
+                "state": "Karnataka",
+                "contact_phone": "+91 94495 11284",
+            },
+            {
+                "entity_type": "product",
+                "name": "Jain Drip Irrigation Lateral & Venturi Kit",
+                "category": "tools",
+                "brand_or_specialty": "Jain Irrigation · 16mm Inline Drip System",
+                "district": "Nashik",
+                "state": "Maharashtra",
+                "contact_phone": "+91 98230 51900",
+            },
+            # ── Service Providers: Borewell ───────────────────────────────────
+            {
+                "entity_type": "service_provider",
+                "name": "Sri Vinayaka Borewells",
+                "category": "borewell",
+                "brand_or_specialty": "6.5-Inch Hydraulic Borewell Drilling & Yield Survey",
+                "district": "Tumakuru",
+                "state": "Karnataka",
+                "contact_phone": "+91 98455 31204",
+            },
+            {
+                "entity_type": "service_provider",
+                "name": "Kaveri Deep Rock Borewells",
+                "category": "borewell",
+                "brand_or_specialty": "High-Pressure Compressor Drilling & Casing",
+                "district": "Mandya",
+                "state": "Karnataka",
+                "contact_phone": "+91 99012 74580",
+            },
+            {
+                "entity_type": "service_provider",
+                "name": "Deccan Hydro Borewell Services",
+                "category": "borewell",
+                "brand_or_specialty": "Basalt Rock Drilling & Groundwater Scanning",
+                "district": "Pune",
+                "state": "Maharashtra",
+                "contact_phone": "+91 98220 88412",
+            },
+            # ── Service Providers: Mechanics (aligned with Help Directory) ────
+            {
+                "entity_type": "service_provider",
+                "name": "Ravi Submersible & Borewell Pump Works",
+                "category": "mechanic",
+                "brand_or_specialty": "Motor Rewinding, 5HP-15HP Pump Lifting & Overhaul",
+                "district": "Tumakuru",
+                "state": "Karnataka",
+                "contact_phone": "+91 98441 90345",
+            },
+            {
+                "entity_type": "service_provider",
+                "name": "Vijayanagara Power Tiller & Chaff Cutter Garage",
+                "category": "mechanic",
+                "brand_or_specialty": "On-Farm VST/Kubota Tiller & Sprayer Repair",
+                "district": "Haveri",
+                "state": "Karnataka",
+                "contact_phone": "+91 99456 28710",
+            },
+            # ── Service Providers: Electricians (aligned with Help Directory) ─
+            {
+                "entity_type": "service_provider",
+                "name": "Prakash Agri Starter & 3-Phase Line Electrician",
+                "category": "electrician",
+                "brand_or_specialty": "Auto-Starter Panels, Dry-Run Relays & Solar Wiring",
+                "district": "Kolar",
+                "state": "Karnataka",
+                "contact_phone": "+91 94489 65230",
+            },
+            {
+                "entity_type": "service_provider",
+                "name": "Mahesh Rural Motor & Shed Electricals",
+                "category": "electrician",
+                "brand_or_specialty": "Dairy Shed Earthing & Phase-Failure Protectors",
+                "district": "Mysuru",
+                "state": "Karnataka",
+                "contact_phone": "+91 98863 41209",
+            },
+            # ── Service Providers: Contract Services & Directory Partners ─────
+            {
+                "entity_type": "service_provider",
+                "name": "Cauvery Custom Hiring & Combine Harvesters",
+                "category": "contract_service",
+                "brand_or_specialty": "4WD Tractor, Combine Harvester & Laser Leveling",
+                "district": "Mandya",
+                "state": "Karnataka",
+                "contact_phone": "+91 99002 45198",
+            },
+            {
+                "entity_type": "service_provider",
+                "name": "Sharavathi Tree Cutters & Farm Machinery Rental",
+                "category": "contract_service",
+                "brand_or_specialty": "Chainsaws, Brush Cutters & Areca Tree Pruners",
+                "district": "Shivamogga",
+                "state": "Karnataka",
+                "contact_phone": "+91 94495 11284",
+            },
+            {
+                "entity_type": "service_provider",
+                "name": "Nagaraj Malnad Areca & Pepper Spraying Team",
+                "category": "contract_service",
+                "brand_or_specialty": "Areca Palm Climbing & Bordeaux Mixture Spraying",
+                "district": "Uttara Kannada",
+                "state": "Karnataka",
+                "contact_phone": "+91 97412 88904",
+            },
+            {
+                "entity_type": "service_provider",
+                "name": "Kaveri Agri Drone & Power Sprayer Services",
+                "category": "contract_service",
+                "brand_or_specialty": "DGCA Agri Spraying Drones & Boom Sprayers",
+                "district": "Hassan",
+                "state": "Karnataka",
+                "contact_phone": "+91 96118 34092",
+            },
+            {
+                "entity_type": "service_provider",
+                "name": "Manjunatha Rural Farm Labour Group",
+                "category": "contract_service",
+                "brand_or_specialty": "Paddy Transplanting, Ginger Bed & Harvest Team",
+                "district": "Hassan",
+                "state": "Karnataka",
+                "contact_phone": "+91 99804 55312",
+            },
+            {
+                "entity_type": "service_provider",
+                "name": "Tungabhadra Plantation & Trenching Contractors",
+                "category": "contract_service",
+                "brand_or_specialty": "Areca/Coconut Harvest & Monsoon Trenching",
+                "district": "Chikkamagaluru",
+                "state": "Karnataka",
+                "contact_phone": "+91 94483 77620",
+            },
+            {
+                "entity_type": "service_provider",
+                "name": "Kaveri Drip, Sprinkler & HDPE Pipeline Fitters",
+                "category": "contract_service",
+                "brand_or_specialty": "HDPE Butt-Fusion & Borewell Column Pipe Fitting",
+                "district": "Hassan",
+                "state": "Karnataka",
+                "contact_phone": "+91 99164 70831",
+            },
+            {
+                "entity_type": "service_provider",
+                "name": "Malnad Arecanut & Pepper Traders",
+                "category": "contract_service",
+                "brand_or_specialty": "Spot Weighing & Farm-Gate Arecanut Procurement",
+                "district": "Shivamogga",
+                "state": "Karnataka",
+                "contact_phone": "+91 94481 24510",
+            },
+            {
+                "entity_type": "service_provider",
+                "name": "Raitha Mitra Seeds, Fertilizers & Agro Centre",
+                "category": "contract_service",
+                "brand_or_specialty": "Licensed Agro-Inputs, Seeds & Pump Spares Dealer",
+                "district": "Hassan",
+                "state": "Karnataka",
+                "contact_phone": "+91 94480 99415",
+            },
+            {
+                "entity_type": "service_provider",
+                "name": "Annapoorneshwari Agro Inputs & Cattle Feed Depot",
+                "category": "contract_service",
+                "brand_or_specialty": "Cattle Feed, Tarpaulins & Battery Sprayers",
+                "district": "Dharwad",
+                "state": "Karnataka",
+                "contact_phone": "+91 98802 14567",
+            },
+        ]
+        for ent in entities_data:
+            db.add(models.CatalogEntity(**ent))
+        db.commit()
+
+    # Map entities by name for review & business ledger seeding
+    entity_map = {e.name: e for e in db.query(models.CatalogEntity).all()}
+
+    # Link one seeded FarmLedgerEntry (Combine Harvester) to Cauvery Custom Hiring so pending & verified both appear
+    harvester_expense = (
+        db.query(models.FarmLedgerEntry)
+        .filter(models.FarmLedgerEntry.sub_category == "Combine Harvester")
+        .first()
+    )
+    if harvester_expense and harvester_expense.entity_id is None:
+        cauvery = entity_map.get("Cauvery Custom Hiring & Combine Harvesters")
+        if cauvery:
+            harvester_expense.entity_id = cauvery.id
+            harvester_expense.product_or_provider_name = cauvery.name
+            db.commit()
+
+    if db.query(models.VerifiedReview).count() == 0:
+        reviews_seed = [
+            # Kirloskar 5HP Submersible Pump
+            ("Kirloskar 5HP Submersible Pump", "farmer", "Basavaraj Gowda", "Tumakuru", None, "success", 5, ["Durable", "Low Voltage Friendly", "Strong Discharge"], "Running smoothly at 420ft depth for 2 years without coil burnout even during voltage drops."),
+            ("Kirloskar 5HP Submersible Pump", "farmer", "Ramesh Kulkarni", "Davanagere", None, "success", 5, ["Fuel/Power Efficient", "Good After-Sales"], "Gives full 2.5-inch delivery; service spare parts easily available in taluk town."),
+            ("Kirloskar 5HP Submersible Pump", "shop_owner", "Raitha Mitra Agro Centre", "Hassan", None, "success", 5, ["Zero Returns", "Fast Moving"], "Sold 14 units this quarter with zero warranty returns."),
+
+            # CRI 7.5HP Borewell Pump Set
+            ("CRI 7.5HP Borewell Pump Set", "farmer", "Suresh Reddy", "Coimbatore", None, "success", 5, ["Heavy Duty", "Sand Resistant"], "Stainless steel impeller handles silty borewell water well."),
+            ("CRI 7.5HP Borewell Pump Set", "farmer", "Mahesh Patil", "Belagavi", None, "average", 4, ["Good Discharge", "Slightly Pricey"], "Strong water output, though initial installation cost was ₹2,000 higher than local brands."),
+
+            # Texmo 3HP Monoblock Centrifugal Pump
+            ("Texmo 3HP Monoblock Centrifugal Pump", "farmer", "Manjunath Naik", "Mandya", None, "success", 5, ["Fair Price", "Easy Maintenance"], "Ideal for canal & open-well paddy irrigation; low maintenance."),
+            ("Texmo 3HP Monoblock Centrifugal Pump", "shop_owner", "Annapoorneshwari Agro Depot", "Dharwad", None, "success", 4, ["Reliable", "Good Margin"], "Farmers prefer it for 2-acre plots; rare seal leakage complaints."),
+
+            # Shakti Solar 5HP DC Submersible Pump
+            ("Shakti Solar 5HP DC Submersible Pump", "farmer", "Harish Verma", "Indore", None, "success", 5, ["Zero Power Bill", "PM-KUSUM Ready"], "Daytime irrigation from 9 AM to 4 PM works reliably; no diesel expense."),
+            ("Shakti Solar 5HP DC Submersible Pump", "farmer", "Nanjundaiah S", "Kolar", None, "average", 4, ["Good Subsidy Fit", "Cloudy Drop"], "Output dips slightly on overcast monsoon days, otherwise very dependable."),
+
+            # VST Shakti 13HP Power Tiller
+            ("VST Shakti 13HP Power Tiller", "farmer", "Shankarappa H", "Hassan", None, "success", 5, ["Durable", "Spares Available"], "Easy to maneuver inside areca gardens; spare belts and blades available locally."),
+            ("VST Shakti 13HP Power Tiller", "farmer", "Praveen Hegde", "Shivamogga", None, "success", 4, ["Fuel Efficient", "Good Torque"], "Great for inter-cultivation; needs timely gear oil change every 100 hours."),
+            ("VST Shakti 13HP Power Tiller", "shop_owner", "Raitha Mitra Agro Centre", "Hassan", None, "success", 5, ["High Demand", "Low Complaints"], "Most trusted tiller in Malnad belt; minimal return issues."),
+
+            # Honda UMK435T Brush Cutter
+            ("Honda UMK435T Brush Cutter", "farmer", "Girish Bhat", "Shivamogga", None, "success", 5, ["Easy Start", "Lightweight"], "4-stroke engine starts in one pull and saves 60% weeding labour in areca estates."),
+            ("Honda UMK435T Brush Cutter", "farmer", "Kiran Shetty", "Dakshina Kannada", None, "success", 5, ["Low Vibration", "Fuel Saver"], "Runs 4 hours on a single tank; zero overheating."),
+
+            # KisanKraft 7HP Power Weeder
+            ("KisanKraft 7HP Power Weeder", "farmer", "Venkatesh Murthy", "Bengaluru", None, "average", 4, ["Fair Price", "Good for Ginger"], "Good width for ginger beds, though recoil starter rope needed replacement after 4 months."),
+            ("KisanKraft 7HP Power Weeder", "farmer", "Anand Deshmukh", "Nashik", None, "complaint", 2, ["Blade Wear", "Vibration"], "Blades wore out fast in rocky red soil; needed heavy-duty blade upgrade."),
+
+            # John Deere 5050D
+            ("John Deere 5050D Combine & Tractor Rotavator", "farmer", "Gurpreet Singh", "Ludhiana", None, "success", 5, ["High Power", "Durable"], "Pulls 7-feet rotavator effortlessly in wet paddy stubbles."),
+
+            # Aspee Neptune Sprayer
+            ("Aspee Neptune Knapsack Battery Sprayer 16L", "farmer", "Mallikarjun K", "Dharwad", None, "success", 5, ["Long Battery", "Even Mist"], "Covers 3.5 acres on single charge; brass nozzles don't clog easily."),
+            ("Aspee Neptune Knapsack Battery Sprayer 16L", "shop_owner", "Annapoorneshwari Agro Depot", "Dharwad", None, "success", 4, ["Popular", "Good Warranty"], "Battery pack holds charge well; occasional switch replacement only."),
+
+            # Stihl MS 250 Chainsaw
+            ("Stihl MS 250 Petrol Chainsaw", "farmer", "Ganapati Bhat", "Uttara Kannada", None, "success", 5, ["Clean Cut", "Durable"], "Best chainsaw for silver oak pruning and fallen estate trees."),
+
+            # Jain Drip Kit
+            ("Jain Drip Irrigation Lateral & Venturi Kit", "farmer", "Sanjay Pawar", "Nashik", None, "success", 5, ["Uniform Drip", "Clog Resistant"], "Saved 45% water in summer banana & arecanut plots."),
+
+            # Sri Vinayaka Borewells
+            ("Sri Vinayaka Borewells", "farmer", "Nagaraju T", "Tumakuru", None, "success", 5, ["On-Time Rig", "Honest Depth Billing"], "Struck 3.5-inch water at 380ft; transparent footage meter and proper casing pipe."),
+            ("Sri Vinayaka Borewells", "farmer", "Channabasavaiah", "Tumakuru", None, "success", 5, ["Accurate Geologist", "Fair Price"], "Clean flushing and no hidden rig charges."),
+
+            # Kaveri Deep Rock Borewells
+            ("Kaveri Deep Rock Borewells", "farmer", "Puttaraju M", "Mandya", None, "success", 4, ["Fast Drilling", "Strong Rig"], "Finished 450ft granite bore in single day; slight delay in morning arrival."),
+
+            # Deccan Hydro Borewell Services
+            ("Deccan Hydro Borewell Services", "farmer", "Vikram Shinde", "Pune", None, "success", 5, ["Scientific Survey", "High Yield"], "Pre-drill resistivity scan pinpointed fracture zone accurately."),
+
+            # Ravi Submersible & Borewell Pump Works
+            ("Ravi Submersible & Borewell Pump Works", "farmer", "Siddalingappa", "Tumakuru", None, "success", 5, ["Quick Lifting", "Genuine Winding"], "Pulled 5HP pump from 400ft and rewound copper coil in 24 hours."),
+            ("Ravi Submersible & Borewell Pump Works", "farmer", "Lakshman Rao", "Hassan", None, "success", 5, ["Fair Labour Charge", "Emergency Service"], "Came to the farm on Sunday evening when borewell stopped during peak summer."),
+
+            # Vijayanagara Power Tiller Garage
+            ("Vijayanagara Power Tiller & Chaff Cutter Garage", "farmer", "Basanagouda P", "Haveri", None, "success", 4, ["On-Farm Repair", "Skilled Mechanic"], "Fixed gearbox oil seal right at the field."),
+
+            # Prakash Electrician
+            ("Prakash Agri Starter & 3-Phase Line Electrician", "farmer", "Muniraju K", "Kolar", None, "success", 5, ["Safe Wiring", "Dry-Run Relay Expert"], "Installed auto-starter with dry-run protection; saved motor twice during phase cut."),
+
+            # Mahesh Electrician
+            ("Mahesh Rural Motor & Shed Electricals", "farmer", "Shivakumar N", "Mysuru", None, "success", 4, ["Neat Earthing", "Prompt"], "Proper dairy shed earthing and milking machine point setup."),
+
+            # Cauvery Custom Hiring (linked to seeded Combine Harvester expense if available)
+            ("Cauvery Custom Hiring & Combine Harvesters", "farmer", "Raju Gowda", "Mandya", harvester_expense.id if harvester_expense else None, "success", 5, ["Zero Grain Loss", "On-Time"], "Harvested 2 acres of paddy cleanly in 3 hours with minimal straw shatter."),
+
+            # Sharavathi Tree Cutters
+            ("Sharavathi Tree Cutters & Farm Machinery Rental", "farmer", "Umesh Acharya", "Shivamogga", None, "success", 5, ["Sharp Equipment", "Fair Hourly Rate"], "Well-maintained brush cutters and chainsaws available on short notice."),
+
+            # Nagaraj Spraying Team
+            ("Nagaraj Malnad Areca & Pepper Spraying Team", "farmer", "Subramanya Hegde", "Uttara Kannada", None, "success", 5, ["Skilled Climbers", "Uniform Bordeaux Spray"], "Covered 400 areca palms safely before monsoon onset."),
+
+            # Kaveri Agri Drone
+            ("Kaveri Agri Drone & Power Sprayer Services", "farmer", "Devaraj H", "Hassan", None, "success", 5, ["Fast Coverage", "Saves Chemical"], "Sprayed 6 acres of paddy in 45 minutes with uniform droplet coverage."),
+
+            # Manjunatha Labour Group
+            ("Manjunatha Rural Farm Labour Group", "farmer", "Yogesh Gowda", "Hassan", None, "success", 4, ["Punctual Team", "Clean Transplanting"], "Completed 3 acres paddy transplanting in 2 days."),
+
+            # Tungabhadra Contractors
+            ("Tungabhadra Plantation & Trenching Contractors", "farmer", "Raghuveer Bhat", "Chikkamagaluru", None, "success", 4, ["Hardworking", "Good Drainage Work"], "Cleared 800m monsoon trenches cleanly."),
+
+            # Kaveri Drip Fitters
+            ("Kaveri Drip, Sprinkler & HDPE Pipeline Fitters", "farmer", "Puttaswamy G", "Hassan", None, "success", 5, ["Leak-Free Joints", "Clean Pressure Test"], "HDPE fusion joints held 5kg/cm2 pressure with zero leaks."),
+
+            # Malnad Arecanut Traders
+            ("Malnad Arecanut & Pepper Traders", "farmer", "Vishwanath Pai", "Shivamogga", None, "success", 5, ["Digital Weighing", "Same-Day UPI/Bank"], "Transparent moisture check and instant payment on APMC rate."),
+
+            # Raitha Mitra Agro Centre
+            ("Raitha Mitra Seeds, Fertilizers & Agro Centre", "farmer", "Karthik Gowda", "Hassan", None, "success", 5, ["Genuine Bills", "Fair MRP"], "Always provides GST bill and original batch certified seeds."),
+
+            # Annapoorneshwari Agro
+            ("Annapoorneshwari Agro Inputs & Cattle Feed Depot", "farmer", "Eshwarappa M", "Dharwad", None, "success", 4, ["Good Stock", "Helpful Advice"], "Stocks genuine Nandini feed and battery sprayer spares."),
+        ]
+
+        for ent_name, role, fname, dist, exp_id, outcome, rating, tags, comment in reviews_seed:
+            ent = entity_map.get(ent_name)
+            if not ent:
+                continue
+            db.add(models.VerifiedReview(
+                entity_id=ent.id,
+                reviewer_role=role,
+                farmer_name=fname,
+                district=dist,
+                linked_expense_id=exp_id,
+                outcome_status=outcome,
+                rating_score=rating,
+                tags=tags,
+                comment_text=comment,
+            ))
+        db.commit()
+
+    if db.query(models.BusinessLedgerEntry).count() == 0:
+        today = datetime.utcnow()
+        d0 = today.strftime("%Y-%m-%d")
+        d1 = (today - timedelta(days=1)).strftime("%Y-%m-%d")
+        d2 = (today - timedelta(days=2)).strftime("%Y-%m-%d")
+
+        biz_entries = [
+            # Shop Owner Portal Seed Data (Raitha Mitra Seeds, Fertilizers & Agro Centre)
+            {
+                "business_role": "shop_owner",
+                "business_name": "Raitha Mitra Agro Centre",
+                "district": "Hassan",
+                "entry_date": d2,
+                "item_or_service_name": "VST Shakti 13HP Power Tiller",
+                "entity_id": entity_map["VST Shakti 13HP Power Tiller"].id if "VST Shakti 13HP Power Tiller" in entity_map else None,
+                "quantity_or_units": 1,
+                "revenue_amount": 185000.0,
+                "expense_cost": 166000.0,
+                "credit_pending": 25000.0,
+                "customer_impression": "positive",
+                "notes": "Delivered with rotary blades & demo; balance ₹25k credit due in 15 days",
+            },
+            {
+                "business_role": "shop_owner",
+                "business_name": "Raitha Mitra Agro Centre",
+                "district": "Hassan",
+                "entry_date": d1,
+                "item_or_service_name": "Aspee Neptune Knapsack Battery Sprayer 16L",
+                "entity_id": entity_map["Aspee Neptune Knapsack Battery Sprayer 16L"].id if "Aspee Neptune Knapsack Battery Sprayer 16L" in entity_map else None,
+                "quantity_or_units": 4,
+                "revenue_amount": 17200.0,
+                "expense_cost": 13800.0,
+                "credit_pending": 0.0,
+                "customer_impression": "positive",
+                "notes": "4 units sold to paddy growers; all tested before handover",
+            },
+            {
+                "business_role": "shop_owner",
+                "business_name": "Raitha Mitra Agro Centre",
+                "district": "Hassan",
+                "entry_date": d0,
+                "item_or_service_name": "Kirloskar 5HP Submersible Pump",
+                "entity_id": entity_map["Kirloskar 5HP Submersible Pump"].id if "Kirloskar 5HP Submersible Pump" in entity_map else None,
+                "quantity_or_units": 2,
+                "revenue_amount": 54000.0,
+                "expense_cost": 46500.0,
+                "credit_pending": 8000.0,
+                "customer_impression": "positive",
+                "notes": "2 submersible units with starter panel; farmer very satisfied with head pressure",
+            },
+            {
+                "business_role": "shop_owner",
+                "business_name": "Raitha Mitra Agro Centre",
+                "district": "Hassan",
+                "entry_date": d0,
+                "item_or_service_name": "KisanKraft 7HP Power Weeder",
+                "entity_id": entity_map["KisanKraft 7HP Power Weeder"].id if "KisanKraft 7HP Power Weeder" in entity_map else None,
+                "quantity_or_units": 1,
+                "revenue_amount": 38500.0,
+                "expense_cost": 34000.0,
+                "credit_pending": 5000.0,
+                "customer_impression": "neutral",
+                "notes": "Customer requested extra hardened blades for stony red soil",
+            },
+            # Service Provider Portal Seed Data (Sri Vinayaka Borewells + Ravi Pump Works)
+            {
+                "business_role": "service_provider",
+                "business_name": "Sri Vinayaka Borewells",
+                "district": "Tumakuru",
+                "entry_date": d2,
+                "item_or_service_name": "420ft Borewell Drilling & Casing (Gubbi Farm)",
+                "entity_id": entity_map["Sri Vinayaka Borewells"].id if "Sri Vinayaka Borewells" in entity_map else None,
+                "quantity_or_units": 1,
+                "revenue_amount": 58000.0,
+                "expense_cost": 31500.0,
+                "credit_pending": 10000.0,
+                "customer_impression": "positive",
+                "notes": "Diesel + casing pipes + crew wages ₹31,500; struck 3-inch water",
+            },
+            {
+                "business_role": "service_provider",
+                "business_name": "Sri Vinayaka Borewells",
+                "district": "Tumakuru",
+                "entry_date": d0,
+                "item_or_service_name": "Borewell Flushing & Yield Testing (Sira Road)",
+                "entity_id": entity_map["Sri Vinayaka Borewells"].id if "Sri Vinayaka Borewells" in entity_map else None,
+                "quantity_or_units": 1,
+                "revenue_amount": 12500.0,
+                "expense_cost": 4800.0,
+                "credit_pending": 0.0,
+                "customer_impression": "positive",
+                "notes": "Repeat farmer customer; compressor flushing completed in 3 hours",
+            },
+            {
+                "business_role": "service_provider",
+                "business_name": "Ravi Submersible & Borewell Pump Works",
+                "district": "Tumakuru",
+                "entry_date": d1,
+                "item_or_service_name": "5HP Submersible Pump Lifting & Copper Rewinding",
+                "entity_id": entity_map["Ravi Submersible & Borewell Pump Works"].id if "Ravi Submersible & Borewell Pump Works" in entity_map else None,
+                "quantity_or_units": 1,
+                "revenue_amount": 7800.0,
+                "expense_cost": 3400.0,
+                "credit_pending": 1500.0,
+                "customer_impression": "positive",
+                "notes": "Replaced thrust bearing, oil seal, and copper winding",
+            },
+        ]
+        for b in biz_entries:
+            db.add(models.BusinessLedgerEntry(**b))
+        db.commit()
+
+
 def seed():
     db = SessionLocal()
     try:
@@ -2019,6 +3051,7 @@ def seed():
         seed_seasonal_prices(db)
         seed_news_articles(db)
         seed_dairy_module(db)
+        seed_dairy_members(db)
         seed_notifications(db)
         seed_farm_ledger(db)
         seed_alternative_crop_benchmarks(db)
@@ -2027,6 +3060,7 @@ def seed():
         seed_cattle_listings(db)
         seed_livestock_pet_listings(db)
         seed_wealth_plan_profile(db)
+        seed_catalog_and_success_rates(db)
         print("✅ Farm Advisor Sprint 1, 2, 3 & 5 database successfully seeded!")
     finally:
         db.close()

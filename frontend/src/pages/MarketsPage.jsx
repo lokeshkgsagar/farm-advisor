@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import {
   BarChart2, TrendingUp, TrendingDown, Minus, Building2,
-  Calendar, Clock, Sparkles, Filter, Search, ArrowRight, MapPin
+  Calendar, Clock, Sparkles, Filter, Search, ArrowRight, MapPin, Package
 } from 'lucide-react'
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis,
@@ -13,6 +13,15 @@ import { useLocationContext } from '../context/LocationContext'
 
 const CURRENCY = '₹'
 
+const CATEGORY_FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'fruits', label: 'Fruits' },
+  { id: 'vegetables', label: 'Vegetables' },
+  { id: 'sugarcane_cash', label: 'Sugarcane & Cash' },
+  { id: 'grains_pulses', label: 'Grains & Pulses' },
+  { id: 'oilseeds_plantation', label: 'Oilseeds & Plantation' },
+]
+
 export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) {
   const { lang, t, getCommodityName } = useI18n()
   const { location } = useLocationContext()
@@ -21,6 +30,7 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
   const [analytics, setAnalytics] = useState(null)
   const [loading, setLoading] = useState(true)
   const [chartView, setChartView] = useState('seasonal_pattern') // 'seasonal_pattern' or 'six_year_trend'
+  const [activeCategory, setActiveCategory] = useState('all')
   const [search, setSearch] = useState('')
 
   const activeState = location?.state || 'Karnataka'
@@ -32,7 +42,6 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
         const list = res.data || []
         setCommodities(list)
         if (list.length > 0) {
-          // If current selected commodity is not in this state's list, select first crop
           const exists = list.some(c => c.name.toLowerCase() === selectedCommodity.toLowerCase())
           if (!exists) {
             setSelectedCommodity(list[0].name)
@@ -64,24 +73,40 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
       })
   }, [selectedCommodity, location?.state, location?.district, location?.location_name, lang])
 
-  const filteredCommodities = commodities.filter(c =>
-    c.name.toLowerCase().includes(search.toLowerCase()) ||
-    (c.name_kannada && c.name_kannada.includes(search)) ||
-    (c.name_hindi && c.name_hindi.includes(search))
-  )
+  const filteredCommodities = commodities.filter(c => {
+    const matchesCat = activeCategory === 'all' || c.category === activeCategory
+    const q = search.trim().toLowerCase()
+    const matchesSearch = !q ||
+      c.name.toLowerCase().includes(q) ||
+      (c.name_kannada && c.name_kannada.includes(search)) ||
+      (c.name_hindi && c.name_hindi.includes(search)) ||
+      (Array.isArray(c.by_products) && c.by_products.some(bp => bp.name?.toLowerCase().includes(q)))
+    return matchesCat && matchesSearch
+  })
+
+  const handleCategoryChange = (catId) => {
+    setActiveCategory(catId)
+    const nextList = commodities.filter(c => catId === 'all' || c.category === catId)
+    if (nextList.length > 0 && !nextList.some(c => c.name.toLowerCase() === selectedCommodity.toLowerCase())) {
+      setSelectedCommodity(nextList[0].name)
+    }
+  }
 
   const regionTitle = analytics?.state || activeState
   const searchPlaceholderText = lang === 'te-IN'
-    ? 'పంటను శోధించండి (వరి, మిర్చి, పత్తి)…'
+    ? 'పంటను శోధించండి (చెరకు, మామిడి, టమోటా)…'
     : lang === 'hi-IN'
-    ? 'फसल खोजें (गेहूं, कपास, धान)…'
+    ? 'फसल खोजें (गन्ना, आम, टमाटर, अरहर)…'
     : lang === 'ta-IN'
-    ? 'பயிரைத் தேடுங்கள் (நெல், பருத்தி)…'
+    ? 'பயிரைத் தேடுங்கள் (கரும்பு, மா, வாழை)…'
     : lang === 'mr-IN'
-    ? 'पीक शोधा (कापूस, सोयाबीन, कांदा)…'
+    ? 'पीक शोधा (ऊस, कांदा, आंबा, तूर)…'
     : lang === 'kn-IN'
-    ? 'ಬೆಳೆ ಹುಡುಕಿ (ಭತ್ತ, ಅಡಿಕೆ, ಮೆಕ್ಕೆಜೋಳ)…'
-    : 'Search crop (Paddy, Cotton, Maize)…'
+    ? 'ಬೆಳೆ ಹುಡುಕಿ (ಕಬ್ಬು, ಮಾವು, ಟೊಮ್ಯಾಟೋ, ತೊಗರಿ)…'
+    : 'Search crop or by-product (Sugarcane, Mango, Tomato)…'
+
+  const activeUnit = analytics?.commodity?.unit === 'tonne' ? 'tonne' : (analytics?.commodity?.unit || 'quintal')
+  const byProducts = analytics?.by_products || analytics?.commodity?.by_products || []
 
   return (
     <div className="px-4 py-4 space-y-5 max-w-4xl mx-auto">
@@ -93,16 +118,16 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
           </div>
           <div>
             <h1 className="text-base sm:text-lg font-bold text-gray-800">
-              {regionTitle} APMC Market Analytics
+              {regionTitle} APMC & FRP Market Analytics
             </h1>
             <p className="text-xs text-gray-500">
-              Live Mandi Selling Rates · Cross-Market Arbitrage · 6-Year Seasonal Price Trends
+              Fruits · Vegetables · Sugarcane & Cash · Grains & Pulses · Oilseeds & Plantation
             </p>
           </div>
         </div>
 
         {/* Search */}
-        <div className="relative w-full sm:w-60">
+        <div className="relative w-full sm:w-64">
           <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
           <input
             type="text"
@@ -114,13 +139,47 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
         </div>
       </div>
 
-      {/* Commodity Selector Chips */}
+      {/* Category Filter Pills */}
       <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
-        {filteredCommodities.map(c => {
-          const isSelected = selectedCommodity === c.name || (analytics?.commodity?.name === c.name)
+        {CATEGORY_FILTERS.map(cat => {
+          const count = cat.id === 'all'
+            ? commodities.length
+            : commodities.filter(c => c.category === cat.id).length
+          const isCatActive = activeCategory === cat.id
           return (
             <button
-              key={c.id}
+              key={cat.id}
+              onClick={() => handleCategoryChange(cat.id)}
+              className={`flex-shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all border ${
+                isCatActive
+                  ? 'bg-emerald-700 text-white border-emerald-800 shadow-xs'
+                  : 'bg-white text-gray-600 border-gray-200 hover:bg-emerald-50 hover:text-emerald-800'
+              }`}
+            >
+              <span>{cat.label}</span>
+              <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                isCatActive ? 'bg-emerald-900/60 text-emerald-200' : 'bg-gray-100 text-gray-500'
+              }`}>
+                {count}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Commodity Selector Chips */}
+      <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+        {filteredCommodities.length === 0 ? (
+          <div className="text-xs text-gray-400 py-2 px-1">No crops match "{search}" in this category.</div>
+        ) : filteredCommodities.map(c => {
+          const isSelected = selectedCommodity === c.name || (analytics?.commodity?.name === c.name)
+          const isUp = c.trend === 'up'
+          const isDown = c.trend === 'down'
+          const arrow = isUp ? '▲' : isDown ? '▼' : '—'
+          const shortUnit = c.unit === 'tonne' ? '/tonne' : '/q'
+          return (
+            <button
+              key={c.id || c.name}
               onClick={() => setSelectedCommodity(c.name)}
               className={`flex-shrink-0 flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all border ${
                 isSelected
@@ -130,9 +189,12 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
             >
               <span>{getCommodityName(c.name) || c.name.split(' (')[0]}</span>
               <span className={`text-[11px] font-bold ${
-                isSelected ? 'text-emerald-200' : (c.trend === 'up' ? 'text-emerald-600' : 'text-red-500')
+                isSelected
+                  ? (isUp ? 'text-emerald-200' : isDown ? 'text-red-200' : 'text-gray-200')
+                  : (isUp ? 'text-emerald-600' : isDown ? 'text-red-500' : 'text-gray-500')
               }`}>
-                {CURRENCY}{c.current_price.toLocaleString('en-IN')}
+                {arrow} {CURRENCY}{c.current_price.toLocaleString('en-IN')}
+                <span className="text-[10px] font-normal opacity-85">{shortUnit}</span>
               </span>
             </button>
           )
@@ -151,15 +213,17 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
           {/* Key Metric Highlights */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4">
-              <span className="text-[11px] font-bold text-emerald-800 uppercase tracking-wide">Modal Price</span>
+              <span className="text-[11px] font-bold text-emerald-800 uppercase tracking-wide">
+                {activeUnit === 'tonne' ? 'FRP / Mill Rate' : 'Modal Price'}
+              </span>
               <p className="text-2xl font-black text-emerald-950 mt-1">
                 {CURRENCY}{analytics.commodity.current_price.toLocaleString('en-IN')}
               </p>
               <div className="flex items-center gap-1.5 mt-1 text-xs">
-                <span className={`font-semibold ${analytics.commodity.trend === 'up' ? 'text-emerald-700' : 'text-red-600'}`}>
-                  {analytics.commodity.trend === 'up' ? '▲ +' : '▼ -'}{Math.abs(analytics.commodity.change_pct)}%
+                <span className={`font-semibold ${analytics.commodity.trend === 'up' ? 'text-emerald-700' : analytics.commodity.trend === 'down' ? 'text-red-600' : 'text-gray-600'}`}>
+                  {analytics.commodity.trend === 'up' ? '▲ +' : analytics.commodity.trend === 'down' ? '▼ -' : '— '}{Math.abs(analytics.commodity.change_pct)}%
                 </span>
-                <span className="text-gray-400">/{analytics.commodity.unit}</span>
+                <span className="text-gray-500 font-medium">₹/{activeUnit}</span>
               </div>
             </div>
 
@@ -167,7 +231,7 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
               <span className="text-[11px] font-bold text-blue-800 uppercase tracking-wide">Top Regional Mandi</span>
               <p className="text-base font-bold text-blue-950 mt-1 truncate">{analytics.best_mandi}</p>
               <p className="text-xs font-bold text-blue-700 mt-1">
-                {CURRENCY}{analytics.highest_modal_price?.toLocaleString('en-IN')} /{analytics.commodity.unit}
+                {CURRENCY}{analytics.highest_modal_price?.toLocaleString('en-IN')} /{activeUnit}
               </p>
             </div>
 
@@ -187,6 +251,44 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
               <p className="text-[11px] text-purple-700 mt-1">Recommended sale period</p>
             </div>
           </div>
+
+          {/* BY-PRODUCTS & DERIVATIVES CARDS */}
+          {byProducts.length > 0 && (
+            <div className="bg-white rounded-2xl border border-amber-200 p-4 sm:p-5 shadow-sm space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-amber-100">
+                <div>
+                  <h3 className="font-bold text-gray-800 flex items-center gap-2 text-sm sm:text-base">
+                    <Package className="w-4 h-4 text-amber-600" />
+                    By-Products & Value-Added Derivatives ({analytics.commodity.name})
+                  </h3>
+                  <p className="text-xs text-gray-500">
+                    Secondary processing rates & value-addition benchmarks across India
+                  </p>
+                </div>
+                <span className="text-[11px] bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full font-semibold">
+                  {byProducts.length} Derivatives
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                {byProducts.map((bp, idx) => (
+                  <div key={idx} className="bg-amber-50/60 border border-amber-200 rounded-xl p-3 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <h4 className="font-bold text-gray-900 text-xs sm:text-sm leading-snug">{bp.name}</h4>
+                        <span className="text-xs font-black text-emerald-700 whitespace-nowrap">
+                          {CURRENCY}{Number(bp.price).toLocaleString('en-IN')}/{bp.unit}
+                        </span>
+                      </div>
+                      {bp.note && (
+                        <p className="text-[11px] text-gray-600 mt-1.5 leading-relaxed">{bp.note}</p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* PANEL 1: 5-to-6 Year Seasonal Price Chart */}
           <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 shadow-sm space-y-4">
@@ -309,7 +411,7 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
                   Cross-Mandi Selling Price Comparison (Today)
                 </h3>
                 <p className="text-xs text-gray-500">
-                  Side-by-side selling prices across 5–6 Karnataka APMC markets for {analytics.commodity.name}
+                  Side-by-side selling prices across regional APMC markets for {analytics.commodity.name} (₹/{activeUnit})
                 </p>
               </div>
               <span className="text-xs bg-blue-100 text-blue-800 px-2.5 py-0.5 rounded-full font-semibold">

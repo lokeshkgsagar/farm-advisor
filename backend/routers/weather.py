@@ -25,7 +25,7 @@ KARNATAKA_LOCATIONS = [
         "zone": "Eastern Dry Zone",
         "lat": 12.9716,
         "lon": 77.5946,
-        "major_crops": ["Ragi", "Maize", "Vegetables", "Flowers"],
+        "major_crops": ["Ragi", "Maize", "Mango", "Tomato", "Banana"],
     },
     {
         "id": "shivamogga",
@@ -35,7 +35,7 @@ KARNATAKA_LOCATIONS = [
         "zone": "Southern Transition Zone / Malnad",
         "lat": 13.9299,
         "lon": 75.5681,
-        "major_crops": ["Areca Nut", "Paddy", "Ginger", "Pepper", "Corn"],
+        "major_crops": ["Arecanut", "Paddy", "Ginger", "Black Pepper", "Maize", "Banana"],
     },
     {
         "id": "mangaluru",
@@ -45,7 +45,7 @@ KARNATAKA_LOCATIONS = [
         "zone": "Coastal Zone",
         "lat": 12.9141,
         "lon": 74.8560,
-        "major_crops": ["Paddy", "Areca Nut", "Coconut", "Cashew", "Black Pepper"],
+        "major_crops": ["Paddy", "Arecanut", "Coconut", "Cashew", "Black Pepper"],
     },
     {
         "id": "belagavi",
@@ -55,7 +55,7 @@ KARNATAKA_LOCATIONS = [
         "zone": "Northern Transition Zone",
         "lat": 15.8497,
         "lon": 74.4977,
-        "major_crops": ["Sugarcane", "Maize", "Cotton", "Soybean", "Paddy"],
+        "major_crops": ["Sugarcane", "Maize", "Cotton", "Soybean", "Onion", "Cabbage"],
     },
     {
         "id": "davanagere",
@@ -65,7 +65,7 @@ KARNATAKA_LOCATIONS = [
         "zone": "Central Dry Zone",
         "lat": 14.4644,
         "lon": 75.9218,
-        "major_crops": ["Corn / Maize", "Paddy", "Areca Nut", "Cotton"],
+        "major_crops": ["Maize", "Paddy", "Arecanut", "Cotton", "Groundnut"],
     },
     {
         "id": "kalaburagi",
@@ -75,7 +75,7 @@ KARNATAKA_LOCATIONS = [
         "zone": "North Eastern Dry Zone",
         "lat": 17.3297,
         "lon": 76.8343,
-        "major_crops": ["Tur / Red Gram", "Jowar", "Bengal Gram", "Sunflower"],
+        "major_crops": ["Tur (Arhar)", "Jowar", "Chana (Bengal Gram)", "Sugarcane"],
     },
     {
         "id": "hassan",
@@ -85,7 +85,7 @@ KARNATAKA_LOCATIONS = [
         "zone": "Southern Transition Zone",
         "lat": 13.0072,
         "lon": 76.1031,
-        "major_crops": ["Paddy", "Potato", "Coffee", "Pepper", "Ginger", "Areca"],
+        "major_crops": ["Paddy", "Potato", "Coffee (Arabica/Robusta)", "Black Pepper", "Ginger", "Arecanut"],
     },
     {
         "id": "mysuru",
@@ -96,7 +96,7 @@ KARNATAKA_LOCATIONS = [
         "zone": "Southern Dry Zone",
         "lat": 12.2958,
         "lon": 76.6394,
-        "major_crops": ["Ragi", "Paddy", "Cotton", "Sugarcane", "Pulses"],
+        "major_crops": ["Ragi", "Paddy", "Banana (Yelakki)", "Sugarcane", "Turmeric"],
     },
 ]
 
@@ -398,6 +398,18 @@ ADVISORY_CATEGORY_LOCALIZED = {
         "gu-IN": "શીત લહેર / ઝાકળ ચેતવણી",
         "pa-IN": "ਕੋਰਾ / ਠੰਢ ਦੀ ਚੇਤਾਵਨੀ",
         "en-IN": "Cold / Frost Alert",
+    },
+    "Horticulture & Sugarcane Care": {
+        "kn-IN": "ತೋಟಗಾರಿಕೆ ಮತ್ತು ಕಬ್ಬು ಬೆಳೆ ಸಲಹೆ",
+        "hi-IN": "बागवानी, गन्ना एवं दलहन सुरक्षा",
+        "te-IN": "ఉద్యానవన, చెరకు & పప్పుధాన్యాల సలహా",
+        "ta-IN": "தோட்டக்கலை & கரும்பு பயிர் பாதுகாப்பு",
+        "mr-IN": "फळबाग, भाजीपाला व ऊस सल्ला",
+        "ml-IN": "ഹോർട്ടികൾച്ചർ & കരിമ്പ് സംരക്ഷണം",
+        "bn-IN": "উদ্যানপালন ও আখ সুরক্ষা",
+        "gu-IN": "બાગાયત અને શેરડી સંરક્ષણ",
+        "pa-IN": "ਬਾਗਬਾਨੀ ਅਤੇ ਗੰਨਾ ਸੁਰੱਖਿਆ",
+        "en-IN": "Horticulture & Sugarcane Care",
     },
 }
 
@@ -791,6 +803,73 @@ def compute_farm_advisories(daily_forecast: list, location_name: str, language: 
             "action": f"Daily evapotranspiration loss is ~{recent_et0:.1f} mm. Apply drip irrigation in the late evening to reduce evaporative water loss.",
             "action_localized": actions.get(lang, actions["en-IN"]),
             "action_kannada": actions["kn-IN"],
+        })
+
+    # 5. Horticulture, Sugarcane, Pulses & Oilseeds Crop-Weather Advisory
+    total_5d_rain = sum(d.get("precipitation_sum_mm", 0) for d in daily_forecast[:5])
+    max_5d_temp = max(d.get("temp_max", 28.0) for d in daily_forecast[:5])
+    horti_cat = "Horticulture & Sugarcane Care"
+    if total_5d_rain >= 20.0:
+        horti_titles = {
+            "kn-IN": "ತೋಟಗಾರಿಕೆ & ಕಬ್ಬು: ತೇವಾಂಶದಿಂದ ಬರುವ ರೋಗ ತಡೆಗಟ್ಟಿ",
+            "hi-IN": "सब्जी, फल व गन्ना: नमी जनित रोग (झुलसा/लाल सड़न) से बचाव करें",
+            "te-IN": "కూరగాయలు, పండ్లు & చెరకు: తేమ వల్ల వచ్చే తెగుళ్లపై నిఘా",
+            "ta-IN": "தோட்டக்கலை & கரும்பு: மழைக்கால பூஞ்சை நோய் தடுப்பு",
+            "mr-IN": "फळबाग, कांदा व ऊस: करपा व लाल कुजवा रोगापासून संरक्षण",
+            "en-IN": "Fruits, Vegetables & Sugarcane: Prevent Fungal Blight & Waterlogging",
+        }
+        horti_actions = {
+            "kn-IN": f"ಮುಂದಿನ 5 ದಿನ {total_5d_rain:.1f} ಮಿ.ಮೀ ಮಳೆ ನಿರೀಕ್ಷೆಯಿದೆ. ಟೊಮ್ಯಾಟೋ/ಆಲೂಗಡ್ಡೆ ಬ್ಲೈಟ್, ಈರುಳ್ಳಿ ನೇರಳೆ ಮಚ್ಚೆ, ಬಾಳೆ ಸಿಗಟೋಕಾ ಮತ್ತು ಕಬ್ಬು ಕೆಂಪು ಕೊಳೆ ತಡೆಗೆ ಬಸಿಗಾಲುವೆ ಸರಿಪಡಿಸಿ.",
+            "hi-IN": f"आगामी 5 दिनों में {total_5d_rain:.1f} मिमी वर्षा संभव है। टमाटर/आलू में पछेती झुलसा, प्याज में बैंगनी धब्बा, केले में सिगाटोका और गन्ने में लाल सड़न से बचाव के लिए जल निकासी सुधारें।",
+            "te-IN": f"రాబోయే 5 రోజుల్లో {total_5d_rain:.1f} మి.మీ వర్షం సూచన. టమోటా/బంగాళదుంప ఆకుమాడు, ఉల్లి ఊదా మచ్చ, అరటి సిగటోకా మరియు చెరకు ఎర్రకుళ్లు నివారణకు మురుగునీటి కాలువలు శుభ్రం చేయండి.",
+            "ta-IN": f"அடுத்த 5 நாட்களில் {total_5d_rain:.1f} மி.மீ மழை எதிர்பார்க்கப்படுகிறது. தக்காளி/உருளை பின்பனி கருகல், வாழை சிகடோகா மற்றும் கரும்பு செவ்வழுகல் நோயைத் தடுக்க வடிகால் வசதி செய்யவும்.",
+            "mr-IN": f"पुढील 5 दिवसांत {total_5d_rain:.1f} मिमी पाऊस अपेक्षित आहे. टोमॅटो करपा, कांदा जांभळा करपा, केळी सिगाटोका आणि उसातील लाल कुजवा टाळण्यासाठी पाण्याचा निचरा करा.",
+            "en-IN": f"{total_5d_rain:.1f} mm rain forecast over 5 days. Clear field drains in Sugarcane (Red Rot risk) and monitor Tomato/Potato Late Blight, Onion Purple Blotch, Banana Sigatoka, and Mango Anthracnose.",
+        }
+        advisories.append({
+            "type": "crop_care",
+            "priority": "medium",
+            "category": horti_cat,
+            "category_localized": ADVISORY_CATEGORY_LOCALIZED[horti_cat].get(lang, horti_cat),
+            "icon": "Sprout",
+            "badge_color": "amber",
+            "title": horti_titles["en-IN"],
+            "title_localized": horti_titles.get(lang, horti_titles["en-IN"]),
+            "title_kannada": horti_titles["kn-IN"],
+            "action": horti_actions["en-IN"],
+            "action_localized": horti_actions.get(lang, horti_actions["en-IN"]),
+            "action_kannada": horti_actions["kn-IN"],
+        })
+    else:
+        horti_titles = {
+            "kn-IN": "ಕಬ್ಬು, ಬಾಳೆ, ತರಕಾರಿ ಹನಿ ನೀರಾವರಿ & ಬೇಳೆಕಾಳು ಒಣಗಿಸಲು ಅನುಕೂಲ",
+            "hi-IN": "गन्ना, फल-सब्जी ड्रिप सिंचाई एवं दलहन/तिलहन सुखाने का उत्तम समय",
+            "te-IN": "చెరకు, అరటి, కూరగాయల డ్రిప్ & పప్పుధాన్యాలు ఆరబెట్టడానికి అనుకూలం",
+            "ta-IN": "கரும்பு, வாழை, காய்கறி சொட்டுநீர் & பயறு/நிலக்கடலை உலர்த்த உகந்த நேரம்",
+            "mr-IN": "ऊस, केळी, भाजीपाला ठिबक सिंचन व तूर/भुईमूग वाळवण्यासाठी उत्तम काळ",
+            "en-IN": "Optimal Window for Drip Fertigation (Sugarcane/Fruits) & Pulse/Oilseed Curing",
+        }
+        horti_actions = {
+            "kn-IN": f"ಗರಿಷ್ಠ ತಾಪಮಾನ {max_5d_temp:.1f}°C ಇದ್ದು ಮಳೆ ಕಡಿಮೆಯಿದೆ. ಕಬ್ಬು, ಬಾಳೆ, ಮಾವು, ಟೊಮ್ಯಾಟೋಗೆ ಹನಿ ನೀರಾವರಿ ನೀಡಿ ಮತ್ತು ತೊಗರಿ, ಕಡಲೆ, ಶೇಂಗಾ ಒಣಗಿಸಿ.",
+            "hi-IN": f"अधिकतम तापमान {max_5d_temp:.1f}°C व मौसम शुष्क है। गन्ना, केला, आम और सब्जियों में मल्चिंग व ड्रिप सिंचाई करें; अरहर, चना व मूंगफली सुखाने के लिए अनुकूल समय है।",
+            "te-IN": f"గరిష్ట ఉష్ణోగ్రత {max_5d_temp:.1f}°C వద్ద పొడి వాతావరణం ఉంది. చెరకు, అరటి, మామిడి, టమోటాకు డ్రిప్ నీరందించి కంది, శనగ, వేరుశనగను ఆరబెట్టండి.",
+            "ta-IN": f"அதிகபட்ச வெப்பநிலை {max_5d_temp:.1f}°C மற்றும் வறண்ட வானிலை. கரும்பு, வாழை, மா, தக்காளிக்கு சொட்டுநீர் பாசனம் செய்து துவரை, நிலக்கடலையை நன்கு உலர்த்தவும்.",
+            "mr-IN": f"कमाल तापमान {max_5d_temp:.1f}°C आणि कोरडे हवामान आहे. ऊस, केळी, आंबा व टोमॅटोला ठिबक सिंचन द्या आणि तूर, हरभरा व भुईमूग वाळवण्याची कामे करा.",
+            "en-IN": f"Dry spell (max {max_5d_temp:.1f}°C). Maintain drip fertigation & trash mulching in Sugarcane, Banana, Mango, and Tomato; ideal sun-curing weather for Tur, Chana, Groundnut, and Ragi.",
+        }
+        advisories.append({
+            "type": "crop_care",
+            "priority": "normal",
+            "category": horti_cat,
+            "category_localized": ADVISORY_CATEGORY_LOCALIZED[horti_cat].get(lang, horti_cat),
+            "icon": "Sprout",
+            "badge_color": "emerald",
+            "title": horti_titles["en-IN"],
+            "title_localized": horti_titles.get(lang, horti_titles["en-IN"]),
+            "title_kannada": horti_titles["kn-IN"],
+            "action": horti_actions["en-IN"],
+            "action_localized": horti_actions.get(lang, horti_actions["en-IN"]),
+            "action_kannada": horti_actions["kn-IN"],
         })
 
     return advisories

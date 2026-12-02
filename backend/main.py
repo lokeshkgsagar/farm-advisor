@@ -13,6 +13,7 @@ import json
 from database import engine, ensure_sqlite_columns
 import models
 from routers import (
+    auth,
     commodities,
     voice,
     scan,
@@ -25,6 +26,9 @@ from routers import (
     help_directory,
     livestock_pets,
     schemes,
+    profile,
+    alerts,
+    success_rates,
 )
 import whatsapp_bot
 from seed_data import seed
@@ -58,6 +62,9 @@ app.add_middleware(
 os.makedirs("uploads", exist_ok=True)
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 
+# Authentication & RBAC Router
+app.include_router(auth.router)
+
 # Sprint 1 Routers
 app.include_router(commodities.router)
 app.include_router(voice.router)
@@ -77,6 +84,15 @@ app.include_router(finance.router)
 app.include_router(help_directory.router)
 app.include_router(livestock_pets.router)
 app.include_router(schemes.router)
+app.include_router(profile.router)
+app.include_router(alerts.router)
+app.include_router(success_rates.router)
+
+
+@app.on_event("startup")
+async def _startup_daily_alert_check():
+    await alerts.run_daily_alert_check_if_due()
+    dairy.run_month_end_dairy_settlement_if_due()
 
 # WhatsApp Cloud API Webhook & Local Simulation
 app.include_router(whatsapp_bot.router)

@@ -11,7 +11,16 @@ import time
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from database import get_db
+from scheme_service import (
+    get_farmer_eligible_schemes,
+    resolve_scheme,
+    toggle_scheme_checklist,
+)
 
 router = APIRouter(prefix="/api/schemes", tags=["schemes"])
 
@@ -173,7 +182,7 @@ def _init_cache_table() -> None:
 
 def _get_cached(state: str, lang: str) -> Optional[List[Dict[str, Any]]]:
     _init_cache_table()
-    key = f"{state.lower()}::{lang}"
+    key = f"{state.lower()}::{lang}::v2"
     try:
         conn = sqlite3.connect(CACHE_DB_PATH)
         row = conn.execute(
@@ -192,7 +201,7 @@ def _get_cached(state: str, lang: str) -> Optional[List[Dict[str, Any]]]:
 
 def _set_cached(state: str, lang: str, items: List[Dict[str, Any]]) -> None:
     _init_cache_table()
-    key = f"{state.lower()}::{lang}"
+    key = f"{state.lower()}::{lang}::v2"
     try:
         conn = sqlite3.connect(CACHE_DB_PATH)
         conn.execute(
@@ -298,6 +307,46 @@ def _build_central_schemes(state: str, land_doc: str, lang: str) -> List[Dict[st
             "helpline": "011-25843301",
             "urgency": "low",
         },
+        {
+            "id": "central-nlm-cattle-insurance",
+            "category": "cow_insurance",
+            "days_left": 27,
+            "subsidy_percentage": "50%-85%",
+            "title": "National Livestock Mission (NLM) Cattle & Buffalo Insurance",
+            "localized_title": (
+                "राष्ट्रीय पशुधन मिशन (NLM) गाय-भैंस बीमा योजना" if lang == "hi"
+                else "ರಾಷ್ಟ್ರೀಯ ಜಾನುವಾರು ಮಿಷನ್ (NLM) ಹಸು ಮತ್ತು ಎಮ್ಮೆ ವಿಮೆ" if lang == "kn"
+                else "National Livestock Mission (NLM) Cattle & Buffalo Insurance"
+            ),
+            "description": "50% (General) to 85% (SC/ST/BPL) premium subsidy for milch cow & buffalo mortality coverage up to ₹80,000/animal.",
+            "benefit": "50%–85% Premium Subsidy (Cover up to ₹80,000/animal)",
+            "deadline": _deadline_str(27),
+            "documents_required": ["Aadhaar Card", "12-Digit Pashu Aadhaar Ear-Tag ID", "Veterinary Health Certificate", "Aadhaar-Seeded Bank Passbook"],
+            "portal_url": "https://nlm.udyamimitra.in/",
+            "authority": "Dept of Animal Husbandry & Dairying (DAHD)",
+            "helpline": "1962",
+            "urgency": "high",
+        },
+        {
+            "id": "central-pashu-aadhaar-renewal",
+            "category": "cow_insurance",
+            "days_left": 4,
+            "subsidy_percentage": "70%-85%",
+            "title": "12-Digit Pashu Aadhaar Ear-Tag & Cattle Insurance Renewal Alert",
+            "localized_title": (
+                "12-अंकीय पशु आधार टैग और पशु बीमा नवीनीकरण अलर्ट" if lang == "hi"
+                else "12-ಅಂಕಿಯ ಪಶು ಆಧಾರ್ ಟ್ಯಾಗ್ ಮತ್ತು ಹಸು ವಿಮೆ ನವೀಕರಣ ಎಚ್ಚರಿಕೆ" if lang == "kn"
+                else "12-Digit Pashu Aadhaar Ear-Tag & Cattle Insurance Renewal Alert"
+            ),
+            "description": "Verify 12-digit Bharat Pashudhan ear tag and renew cow insurance before lapse to retain 50%–85% subsidy continuity.",
+            "benefit": "Free Ear-Tagging + 50%–85% Renewal Subsidy Continuity",
+            "deadline": _deadline_str(4),
+            "documents_required": ["12-Digit Pashu Aadhaar (Bharat Pashudhan Tag)", "Previous Cattle Insurance Policy", "Aadhaar Card", "Vet Vaccination / FMD Certificate"],
+            "portal_url": "https://bharatpashudhan.nddb.coop/",
+            "authority": "Bharat Pashudhan (NDDB / INAPH)",
+            "helpline": "1962",
+            "urgency": "high",
+        },
     ]
 
 
@@ -349,6 +398,22 @@ def _build_state_schemes(state: str, district: str, land_doc: str, lang: str) ->
                 "portal_url": "https://samrakshane.karnataka.gov.in/",
                 "authority": "Karnataka Crop Insurance Cell",
                 "helpline": "1800-425-3553",
+                "urgency": "high",
+            },
+            {
+                "id": "ka-kmf-cattle-yashaswini",
+                "category": "cow_insurance",
+                "days_left": 19,
+                "subsidy_percentage": "60%-75%",
+                "title": "KMF Nandini & State Milk Federation Cattle Mortality & Yashaswini Cover",
+                "localized_title": "ಕೆಎಂಎಫ್ ನಂದಿನಿ ಜಾನುವಾರು ಮರಣ ವಿಮೆ ಮತ್ತು ಯಶಸ್ವಿನಿ ಕವಚ" if lang == "kn" else "KMF Nandini Cattle Mortality & Yashaswini Cover",
+                "description": "60%–75% Milk Union subsidy on cattle mortality insurance + Yashaswini cooperative family health protection for active DCS members.",
+                "benefit": "60%–75% Union Subsidy + ₹50,000 Cattle & Yashaswini Cover",
+                "deadline": _deadline_str(19),
+                "documents_required": ["KMF / DCS Farmer ID", "12-Digit Pashu Aadhaar Ear-Tag ID", "Aadhaar Card", "Milk Union Passbook", "Yashaswini Enrollment Form"],
+                "portal_url": "https://www.kmfnandini.coop/",
+                "authority": "KMF Nandini / District Milk Unions",
+                "helpline": "1800-425-8030",
                 "urgency": "high",
             },
         ]
@@ -608,4 +673,160 @@ def get_schemes(
         "total": len(filtered),
         "unread_count": len(filtered),
         "schemes": filtered,
+    }
+
+
+class SchemeChecklistToggleRequest(BaseModel):
+    document_name: Optional[str] = None
+    document: Optional[str] = None
+    doc_name: Optional[str] = None
+    farmer_id: Optional[str] = None
+    user_id: Optional[str] = None
+    checked: Optional[bool] = None
+
+
+@router.get("/eligible")
+def get_eligible_schemes(
+    user_id: Optional[str] = Query(None),
+    farmer_id: Optional[str] = Query(None),
+    phone_number: Optional[str] = Query(None),
+    state: Optional[str] = Query(None),
+    category: str = Query("all", description="all, training/fellowships, subsidies, insurance, relief/drought"),
+    language: str = Query("en-IN"),
+    db: Session = Depends(get_db),
+):
+    """
+    Evaluate all schemes in SQLite against the farmer's RTC & landholding profile,
+    returning eligibility flags, ineligibility reasons, capped benefit estimates,
+    application window status badges, and persisted document checklists.
+    """
+    effective_farmer_id = (user_id or farmer_id or phone_number or "default_farmer").strip()
+    result = get_farmer_eligible_schemes(
+        db=db,
+        user_id=effective_farmer_id,
+        phone_number=phone_number,
+        state=state,
+        category=category,
+    )
+    result["language"] = language
+    return result
+
+
+@router.post("/{scheme_id}/checklist")
+def toggle_scheme_checklist_document(
+    scheme_id: str,
+    payload: SchemeChecklistToggleRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    Toggle (or explicitly set) a required document in farmer_scheme_checklists
+    and return updated ready_count and total_count.
+    """
+    scheme = resolve_scheme(db, scheme_id)
+    if not scheme:
+        raise HTTPException(status_code=404, detail=f"Scheme '{scheme_id}' not found")
+
+    doc_name = (payload.document_name or payload.document or payload.doc_name or "").strip()
+    if not doc_name:
+        raise HTTPException(status_code=422, detail="document_name is required")
+
+    farmer_id = (payload.farmer_id or payload.user_id or "default_farmer").strip()
+    return toggle_scheme_checklist(
+        db=db,
+        scheme=scheme,
+        document_name=doc_name,
+        farmer_id=farmer_id,
+        checked=payload.checked,
+    )
+
+
+class CowInsuranceReminderRequest(BaseModel):
+    farmer_id: Optional[str] = None
+    phone_number: Optional[str] = None
+    scheme_code: Optional[str] = "central-pashu-aadhaar-renewal"
+    ear_tag_id: Optional[str] = None
+
+
+@router.post("/cow-insurance/test-reminder")
+def send_cow_insurance_test_reminder(
+    payload: CowInsuranceReminderRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    Dispatch a single-line GSM-7 SMS reminder for cow insurance subsidy /
+    12-digit Pashu Aadhaar renewal using the configured SMS_PROVIDER.
+    """
+    import models
+    from routers import dairy as dairy_router
+
+    scheme = None
+    if payload.scheme_code:
+        scheme = (
+            db.query(models.Notification)
+            .filter(models.Notification.scheme_code == payload.scheme_code.strip())
+            .first()
+        )
+    if not scheme:
+        scheme = (
+            db.query(models.Notification)
+            .filter(models.Notification.category == "cow_insurance")
+            .order_by(models.Notification.id.asc())
+            .first()
+        )
+
+    phone = (payload.phone_number or "").strip()
+    if not phone and payload.farmer_id:
+        member = (
+            db.query(models.DairyMember)
+            .filter(models.DairyMember.farmer_id.ilike(payload.farmer_id.strip()))
+            .first()
+        )
+        if member and member.phone_number:
+            phone = member.phone_number.strip()
+    if not phone:
+        primary_member = (
+            db.query(models.DairyMember)
+            .filter(models.DairyMember.user_id == "default_farmer")
+            .first()
+        )
+        if primary_member and primary_member.phone_number:
+            phone = primary_member.phone_number.strip()
+    if not phone:
+        loc = (
+            db.query(models.UserLocation)
+            .filter(models.UserLocation.user_id == "default_farmer")
+            .first()
+        )
+        if loc and loc.phone_number:
+            phone = loc.phone_number.strip()
+    if not phone:
+        phone = os.getenv("FARMER_SMS_PHONE", "").strip() or "+919999999999"
+
+    deadline = (
+        (scheme.application_end_date or scheme.deadline_date)
+        if scheme
+        else _deadline_str(4)
+    )
+    short_title = "NLM/KMF Cow Ins"
+    if scheme and scheme.scheme_code == "central-pashu-aadhaar-renewal":
+        short_title = "Pashu Aadhaar Cow Ins"
+    elif scheme and scheme.scheme_code == "ka-kmf-cattle-yashaswini":
+        short_title = "KMF Cattle+Yashaswini"
+
+    tag_part = f" Tag:{payload.ear_tag_id.strip()}" if payload.ear_tag_id and payload.ear_tag_id.strip() else ""
+    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+    msg = (
+        f"FarmAdvisor Alert: {short_title} renewal due {deadline}{tag_part} "
+        f"(50-85% subsidy). Call 1962 or view {frontend_url}/dairy"
+    )
+    msg = msg.replace("\n", " ").replace("\r", " ").replace("₹", "Rs.")
+    msg = msg.encode("ascii", "ignore").decode("ascii")[:160]
+
+    sms_receipt = dairy_router.send_daily_milk_sms(phone, msg, db=db)
+    return {
+        "success": True,
+        "scheme_code": scheme.scheme_code if scheme else payload.scheme_code,
+        "scheme_title": scheme.title if scheme else "Cow & Livestock Insurance Renewal",
+        "deadline": deadline,
+        "sms_receipt": sms_receipt,
     }

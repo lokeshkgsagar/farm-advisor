@@ -14,7 +14,9 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
 import config
+import database
 import location_service
+import scheme_service
 
 logger = logging.getLogger("scan")
 
@@ -41,9 +43,15 @@ def _resolve_language_label(language_code: Optional[str]) -> str:
 
 _UNIFIED_SCHEMA = json.dumps(
     {
-        "image_classification": "diseased_leaf_or_pest | crop | agrochemical_label | soil | unclear_or_blurry",
-        "detected_mode": "disease | crop | agrochemical | soil | blurry",
+        "image_classification": "diseased_leaf_or_pest | crop | agrochemical_label | soil | bhoomi_rtc | unclear_or_blurry",
+        "detected_mode": "disease | crop | agrochemical | soil | rtc | blurry",
         "is_blurry_or_unreadable": False,
+        "is_bhoomi_rtc": False,
+        "rtc_acres": 0.0,
+        "rtc_guntas": 0.0,
+        "rtc_survey_number": "string",
+        "rtc_owner_name": "string",
+        "rtc_ownership_type": "sole_owner | joint_family",
         "retake_photo_message": "string (non-empty ONLY if image is blurry/dark/unreadable; ask farmer in native language to retake closer well-lit photo)",
         "direct_answer_to_question": "string (direct answer in native language to user's caption/question if provided, else empty string)",
         "formatted_whatsapp_reply": "string (complete WhatsApp-formatted advisory in native language covering classification, details, weather-aware cause, uses/dosage per L/200L barrel/acre, safety/PHI cautions, or retake request if blurry)",
@@ -126,7 +134,7 @@ def _build_vision_prompt(
         f"(First visually verify what is actually in the photo! If the photo is clearly a pesticide/fertilizer bottle/bag, classify it as `agrochemical_label` even if the hint was `auto` or `disease`; if it is blurry/unreadable, classify as `unclear_or_blurry`.)"
     )
 
-    return f"""You are an expert Indian agricultural scientist, plant pathologist, soil agronomist, and agrochemical label specialist.
+    return f"""You are an expert Indian agricultural scientist, horticulturist, plant pathologist, soil agronomist, and agrochemical label specialist covering Pan-Indian crops (Fruits: Mango, Banana, Pomegranate, Grapes, Papaya, Mosambi, Apple; Vegetables: Tomato, Onion, Potato, Chilli, Brinjal, Okra, Cabbage, Cauliflower; Sugarcane & Cash Crops: Sugarcane, Cotton, Turmeric, Ginger; Grains/Pulses/Millets: Paddy, Wheat, Maize, Ragi, Jowar, Tur/Arhar, Chana; Oilseeds & Plantation: Groundnut, Soybean, Mustard, Coconut, Arecanut, Coffee, Black Pepper).
 
 {mode_guidance}
 {question_block}
@@ -140,34 +148,40 @@ Response Language: {language_label} — ALL descriptive text values, advice, tre
 
 === CRITICAL CLASSIFICATION & ACCURACY RULES ===
 1. FIRST classify the image accurately into one of:
-   - `diseased_leaf_or_pest`: Diseased leaf, pest-damaged plant, insect, or fungal/bacterial/viral crop symptom.
-   - `crop`: Healthy crop/plant identification & cultivation guidance.
-   - `agrochemical_label`: Pesticide bottle, fungicide pack, herbicide container, fertilizer bag, or agrochemical label.
+   - `diseased_leaf_or_pest`: Diseased leaf, fruit, stem, cane, rhizome, or pest-damaged plant (including Sugarcane Red Rot / Shoot Borer, Tomato/Potato Late Blight, Onion Purple Blotch, Banana Sigatoka, Mango Anthracnose, Cotton Bollworm, Tur Pod Borer, Groundnut Tikka Leaf Spot, Areca Koleroga).
+   - `crop`: Healthy crop, fruit orchard, vegetable, sugarcane, pulse, millet, oilseed, or plantation plant identification & cultivation guidance (note FRP in Rs./tonne for Sugarcane; MSP/mandi rate in Rs./quintal for other crops).
+   - `agrochemical_label`: Pesticide bottle, fungicide pack, herbicide container, fertilizer bag, or micronutrient label.
    - `soil`: Soil sample / field soil photo.
+   - `bhoomi_rtc`: Karnataka Bhoomi RTC / Pahani (Record of Rights, Tenancy and Crops / Form 16) land document photo.
    - `unclear_or_blurry`: Photo is too blurry, dark, distant, out-of-focus, or occluded to read the label text or inspect leaf lesions.
-2. IF `unclear_or_blurry` (too blurry/dark to read label or inspect leaf):
+2. IF `bhoomi_rtc` (Karnataka Bhoomi RTC / Pahani document):
+   - Set `"category": "rtc"`, `"is_bhoomi_rtc": true`.
+   - Extract total land extent from the Extent / A.G. (Acres.Guntas) column into numeric `rtc_acres` (float) and `rtc_guntas` (float, 0-39.99).
+   - Extract `rtc_survey_number`, `rtc_owner_name`, and `rtc_ownership_type` (`"joint_family"` if multiple joint pattadars/co-sharers, else `"sole_owner"`).
+   - Summarize extracted survey number, land extent in Acres & Guntas, and owner name in `summary` and `formatted_whatsapp_reply` in {language_label}.
+3. IF `unclear_or_blurry` (too blurry/dark to read label or inspect leaf):
    - Set `"is_blurry_or_unreadable": true`, `"detected_mode": "blurry"`.
    - NEVER guess a product name, active ingredient, or disease, and NEVER return generic placeholder text.
    - Write a clear, polite message in `retake_photo_message` and `formatted_whatsapp_reply` (and put the same retake notice in `symptoms` / `purpose` / `disease_name` / `product_name` so any UI card displays it clearly) in {language_label} asking the farmer to retake a closer, sharper, well-lit photo (e.g., hold camera steady 15–20 cm from the label or affected leaf in daylight).
-3. IF `diseased_leaf_or_pest` (or `crop` with symptoms):
-   - Identify the exact crop and exact disease/pest (common + scientific name).
+4. IF `diseased_leaf_or_pest` (or `crop` with symptoms):
+   - Identify the exact crop (field crop, fruit, vegetable, sugarcane, pulse, oilseed, or plantation) and exact disease/pest (common + scientific name, e.g., Sugarcane Red Rot *Colletotrichum falcatum*, Early Shoot Borer *Chilo infuscatellus*, Tomato/Potato Late Blight *Phytophthora infestans*, Onion Purple Blotch *Alternaria porri*, Banana Sigatoka *Mycosphaerella musicola*, Mango Anthracnose *Colletotrichum gloeosporioides*).
    - List visible symptoms actually seen in the image.
    - Explain WHY it happened, explicitly factoring in the farmer's local weather above (humidity, rain, temperature).
    - Give step-by-step organic AND chemical treatments with exact dosage per liter (mL/L or g/L), per 200L barrel, and per acre, plus spray frequency and prevention.
-4. IF `agrochemical_label` (Pesticide / Fertilizer Bottle, Bag, or Label):
+5. IF `agrochemical_label` (Pesticide / Fertilizer Bottle, Bag, or Label):
    - Read the EXACT product name, active ingredient, and/or NPK ratio directly from the visible label.
-   - Explain its **Uses** (`purpose`, `uses`, `crops_suitable`): exact crops, target pests/diseases, or nutrient deficiencies.
+   - Explain its **Uses** (`purpose`, `uses`, `crops_suitable`): exact crops (across fruits, vegetables, sugarcane, pulses, oilseeds, grains, plantation), target pests/diseases, or nutrient deficiencies.
    - Explain its **Using Method** (`using_method`, `dosage`, `application_method`): exact dosage per acre, per 200L barrel, per 15L knapsack, and per liter, plus spray timing and mixing rules (e.g., jar test, water volume, morning/evening).
-   - Explain its **Safety Cautions** (`safety_cautions`, `side_effects`, `suitable_weather`): PPE (gloves, mask, full sleeves), Pre-Harvest Interval (PHI / waiting period in days), rainfastness window, and toxicity warnings (bees, fish, humans).
+   - Explain its **Safety Cautions** (`safety_cautions`, `side_effects`, `suitable_weather`): PPE (gloves, mask, full sleeves), Pre-Harvest Interval (PHI / waiting period in days, especially for vegetables & fruits), rainfastness window, and toxicity warnings (bees, fish, humans).
    - Directly answer any specific question the farmer asked in `direct_answer_to_question` and inside `formatted_whatsapp_reply`.
-5. IF `soil`:
-   - Identify soil type from colour/texture/structure, list likely deficiencies, amendments with per-acre dosage, and top 5 ranked suitable crops considering the local weather above.
-6. Return ONLY a valid JSON object matching this schema (omit or leave empty strings/arrays for unrelated mode fields):
+6. IF `soil`:
+   - Identify soil type from colour/texture/structure, list likely deficiencies, amendments with per-acre dosage, and top 5 ranked suitable crops across Fruits, Vegetables, Sugarcane, Pulses/Millets, Oilseeds, and Grains considering the local weather above.
+7. Return ONLY a valid JSON object matching this schema (omit or leave empty strings/arrays for unrelated mode fields):
 {_UNIFIED_SCHEMA}"""
 
 
 class ScanResultSchema(BaseModel):
-    category: str  # "disease" | "agrochemical" | "crop" | "soil" | "blurry"
+    category: str  # "disease" | "agrochemical" | "crop" | "soil" | "rtc" | "blurry"
     title: str
     summary: str
     uses_or_symptoms: list[str]
@@ -177,6 +191,12 @@ class ScanResultSchema(BaseModel):
     is_blurry_or_unreadable: bool = False
     retake_photo_message: str = ""
     direct_answer_to_question: str = ""
+    is_bhoomi_rtc: bool = False
+    rtc_acres: float = 0.0
+    rtc_guntas: float = 0.0
+    rtc_survey_number: str = ""
+    rtc_owner_name: str = ""
+    rtc_ownership_type: str = "sole_owner"
 
 
 def _safe_parse_scan_json(raw_text: str) -> dict:
@@ -210,9 +230,11 @@ def _safe_parse_scan_json(raw_text: str) -> dict:
 def _enrich_scan_dict(parsed: dict) -> dict:
     """Map ScanResultSchema fields onto the UI & WhatsApp response keys."""
     cat = (parsed.get("category") or "crop").strip().lower()
-    if cat not in ("disease", "agrochemical", "crop", "soil", "blurry"):
+    if parsed.get("is_bhoomi_rtc") or parsed.get("image_classification") == "bhoomi_rtc":
+        cat = "rtc"
+    if cat not in ("disease", "agrochemical", "crop", "soil", "rtc", "blurry"):
         cat = "crop"
-    title = parsed.get("title") or "Analysis Result"
+    title = parsed.get("title") or ("Bhoomi RTC (Pahani)" if cat == "rtc" else "Analysis Result")
     summary = parsed.get("summary") or ""
     uses_or_symptoms = parsed.get("uses_or_symptoms") or []
     dosage_and_method = parsed.get("dosage_and_method") or ""
@@ -227,8 +249,26 @@ def _enrich_scan_dict(parsed: dict) -> dict:
     enriched["is_blurry_or_unreadable"] = is_blurry
     enriched["retake_photo_message"] = retake_msg
     enriched["direct_answer_to_question"] = direct_ans
+    enriched["is_bhoomi_rtc"] = (cat == "rtc") and not is_blurry
 
-    if cat == "agrochemical":
+    if cat == "rtc":
+        try:
+            acres_val = max(0.0, float(parsed.get("rtc_acres") or 0.0))
+        except (TypeError, ValueError):
+            acres_val = 0.0
+        try:
+            guntas_val = max(0.0, float(parsed.get("rtc_guntas") or 0.0))
+        except (TypeError, ValueError):
+            guntas_val = 0.0
+        ownership_val = (parsed.get("rtc_ownership_type") or "sole_owner").strip().lower()
+        if ownership_val not in ("sole_owner", "joint_family"):
+            ownership_val = "sole_owner"
+        enriched["rtc_acres"] = acres_val
+        enriched["rtc_guntas"] = guntas_val
+        enriched["rtc_ownership_type"] = ownership_val
+        enriched["rtc_survey_number"] = parsed.get("rtc_survey_number") or ""
+        enriched["rtc_owner_name"] = parsed.get("rtc_owner_name") or ""
+    elif cat == "agrochemical":
         enriched.setdefault("product_name", title)
         enriched.setdefault("purpose", summary)
         enriched.setdefault("uses", uses_or_symptoms)
@@ -463,6 +503,7 @@ MODE_NAMES = {
     "disease": "Crop Disease",
     "agrochemical": "Fertilizer / Pesticide",
     "soil": "Soil Analysis",
+    "rtc": "Bhoomi RTC (Pahani)",
     "blurry": "Unclear / Blurry Photo",
 }
 
@@ -482,6 +523,10 @@ MODE_NORMALIZATION = {
     "4": "soil",
     "soil": "soil",
     "soil analysis": "soil",
+    "5": "rtc",
+    "rtc": "rtc",
+    "pahani": "rtc",
+    "bhoomi_rtc": "rtc",
 }
 
 
@@ -522,16 +567,39 @@ def process_scan_bytes(
             "agrochemical_label": "agrochemical",
             "soil": "soil",
             "crop": "crop",
+            "bhoomi_rtc": "rtc",
             "unclear_or_blurry": "blurry",
         }
         detected_mode = cls_map.get(result.get("image_classification", ""), "crop")
 
-    effective_mode = detected_mode if (norm_mode == "auto" or detected_mode in ("crop", "disease", "agrochemical", "soil")) else norm_mode
+    effective_mode = detected_mode if (norm_mode == "auto" or detected_mode in ("crop", "disease", "agrochemical", "soil", "rtc")) else norm_mode
     if result.get("is_blurry_or_unreadable"):
         effective_mode = "blurry" if norm_mode == "auto" else norm_mode
 
     if "mode_name" not in result:
         result["mode_name"] = MODE_NAMES.get(effective_mode, "Smart Analysis")
+
+    # Bhoomi RTC (Pahani) Auto-Fill: update farmer land profile & check off "Digitally Signed RTC"
+    if (effective_mode == "rtc" or result.get("is_bhoomi_rtc")) and not result.get("is_blurry_or_unreadable"):
+        effective_farmer_id = (user_id or "default_farmer").strip()
+        phone_val = effective_farmer_id if effective_farmer_id.isdigit() else None
+        db = database.SessionLocal()
+        try:
+            rtc_sync = scheme_service.apply_rtc_scan_to_profile(
+                db=db,
+                farmer_id=effective_farmer_id,
+                rtc_acres=float(result.get("rtc_acres") or 0.0),
+                rtc_guntas=float(result.get("rtc_guntas") or 0.0),
+                rtc_ownership_type=result.get("rtc_ownership_type") or "sole_owner",
+                phone_number=phone_val,
+            )
+            result["profile_updated"] = rtc_sync["profile"]
+            result["rtc_checklist_marked"] = rtc_sync["rtc_checklist_marked"]
+            result["schemes_marked_count"] = rtc_sync["schemes_marked_count"]
+        except Exception as exc:
+            logger.error("[RTC Scan Auto-Fill] Failed updating profile for %s: %s", effective_farmer_id, exc, exc_info=True)
+        finally:
+            db.close()
 
     model_used = result.pop("_model_used", "gemini-3.8-flash")
     weather_ctx = result.pop("_weather_context", None)
