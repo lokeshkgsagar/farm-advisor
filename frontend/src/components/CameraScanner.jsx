@@ -494,7 +494,7 @@ function Row({ label, value }) {
   if (!value) return null
   return (
     <div className="w-full flex flex-col gap-1 text-left">
-      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</p>
+      <p className="w-full text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</p>
       <p className="w-full text-[15px] sm:text-base text-gray-800 leading-relaxed whitespace-pre-line break-words">
         {value}
       </p>
@@ -502,27 +502,26 @@ function Row({ label, value }) {
   )
 }
 
-function BulletList({ label, items, badgeClass = 'bg-gray-50 text-gray-800' }) {
+function BulletList({ label, items, badgeClass = 'bg-gray-50 border-gray-200 text-gray-800' }) {
   if (!Array.isArray(items) || items.length === 0) return null
   return (
-    <div className="w-full space-y-2 text-left">
+    <div className="w-full space-y-1.5 text-left">
       {label && (
-        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</p>
+        <p className="w-full text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</p>
       )}
-      <ul className="w-full space-y-2.5">
-        {items.map((item, idx) => (
-          <li
-            key={idx}
-            className={`w-full flex items-start gap-3 rounded-xl px-4 py-2.5 text-[15px] sm:text-base leading-relaxed text-left ${badgeClass}`}
-          >
-            <span
-              className="mt-2.5 w-1.5 h-1.5 rounded-full bg-current opacity-70 shrink-0"
-              aria-hidden="true"
-            />
-            <span className="flex-1 min-w-0 break-words">{item}</span>
-          </li>
-        ))}
-      </ul>
+      <div className={`w-full rounded-lg border p-3.5 text-left ${badgeClass}`}>
+        <ul className="w-full space-y-1.5">
+          {items.map((item, idx) => (
+            <li
+              key={idx}
+              className="w-full flex items-start gap-2 text-[15px] sm:text-base leading-relaxed text-left"
+            >
+              <span className="shrink-0" aria-hidden="true">•</span>
+              <span className="flex-1 min-w-0 break-words">{item}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   )
 }
@@ -623,16 +622,19 @@ function StructuredScanReport({
 
         {data.soil_type && <Row label="Soil Type" value={data.soil_type} />}
         {data.characteristics && typeof data.characteristics === 'object' && Object.values(data.characteristics).some(Boolean) && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-            {Object.entries(data.characteristics).map(([k, v]) => v ? (
-              <div key={k} className="w-full bg-amber-50 rounded-xl px-4 py-2.5 text-left">
-                <p className="text-xs font-medium text-amber-700 capitalize">{k.replace(/_/g, ' ')}</p>
-                <p className="text-[15px] sm:text-base font-semibold text-amber-900 leading-relaxed">{v}</p>
-              </div>
-            ) : null)}
+          <div className="w-full space-y-1.5 text-left">
+            <p className="w-full text-xs font-semibold uppercase tracking-wide text-gray-500">Characteristics</p>
+            <div className="w-full rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 space-y-3 text-left">
+              {Object.entries(data.characteristics).map(([k, v]) => v ? (
+                <div key={k} className="w-full flex flex-col gap-0.5 text-left">
+                  <p className="w-full text-xs font-semibold uppercase tracking-wide text-amber-700 capitalize">{k.replace(/_/g, ' ')}</p>
+                  <p className="w-full text-[15px] sm:text-base font-medium text-amber-900 leading-relaxed break-words">{v}</p>
+                </div>
+              ) : null)}
+            </div>
           </div>
         )}
-        <BulletList label="Deficiencies" items={data.deficiencies} badgeClass="bg-amber-50 text-amber-900" />
+        <BulletList label="Deficiencies" items={data.deficiencies} badgeClass="bg-amber-50 border-amber-200 text-amber-900" />
       </SectionBlock>
 
       {/* 2. Uses & Solution */}
@@ -649,29 +651,32 @@ function StructuredScanReport({
         shortLang={shortLang}
       >
         {data.purpose && <Row label="Uses / Purpose" value={data.purpose} />}
-        <BulletList label="Target Uses" items={data.uses} badgeClass="bg-blue-50 text-blue-900" />
+        <BulletList label="Target Uses" items={data.uses} badgeClass="bg-blue-50 border-blue-200 text-blue-900" />
         {Array.isArray(data.crops_suitable) && data.crops_suitable.length > 0 && (
           <Row label="Suitable Crops" value={data.crops_suitable.join(', ')} />
         )}
-        <BulletList label="Organic Treatments" items={data.organic_treatments} badgeClass="bg-green-50 text-green-800" />
-        <BulletList label="Chemical Treatments" items={data.chemical_treatments} badgeClass="bg-blue-50 text-blue-800" />
+        <BulletList label="Organic Treatments" items={data.organic_treatments} badgeClass="bg-green-50 border-green-200 text-green-800" />
+        <BulletList label="Chemical Treatments" items={data.chemical_treatments} badgeClass="bg-blue-50 border-blue-200 text-blue-800" />
         {data.recommended_fertilizers && <Row label="Nutrition Support" value={data.recommended_fertilizers} />}
-        <BulletList label="Cultivation Steps" items={data.cultivation_steps} badgeClass="bg-green-50 text-green-800" />
-        <BulletList label="Soil Amendments" items={data.amendments_recommended} badgeClass="bg-amber-50 text-amber-900" />
+        <BulletList label="Cultivation Steps" items={data.cultivation_steps} badgeClass="bg-green-50 border-green-200 text-green-800" />
+        <BulletList label="Soil Amendments" items={data.amendments_recommended} badgeClass="bg-amber-50 border-amber-200 text-amber-900" />
         {Array.isArray(data.ranked_suitable_crops) && data.ranked_suitable_crops.length > 0 && (
-          <div className="w-full space-y-2.5 pt-1 text-left">
-            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Recommended Crops</p>
-            {data.ranked_suitable_crops.map((c, idx) => (
-              <div key={idx} className="w-full flex gap-3 items-start bg-green-50 rounded-xl px-4 py-3 text-left">
-                <span className="w-6 h-6 rounded-full bg-green-600 text-white text-xs flex items-center justify-center font-bold shrink-0 mt-0.5">
-                  {c.rank || idx + 1}
-                </span>
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <p className="text-[15px] sm:text-base font-semibold text-gray-900 leading-snug">{c.crop}</p>
-                  <p className="text-[15px] sm:text-base text-gray-700 leading-relaxed">{c.reason}</p>
+          <div className="w-full space-y-1.5 text-left">
+            <p className="w-full text-xs font-semibold uppercase tracking-wide text-gray-500">Recommended Crops</p>
+            <div className="w-full rounded-lg border border-green-200 bg-green-50/70 p-3.5 space-y-3 text-left">
+              {data.ranked_suitable_crops.map((c, idx) => (
+                <div key={idx} className="w-full flex flex-col gap-0.5 text-left">
+                  <p className="w-full text-[15px] sm:text-base font-semibold text-gray-900 leading-snug break-words">
+                    {c.rank || idx + 1}. {c.crop}
+                  </p>
+                  {c.reason && (
+                    <p className="w-full text-[15px] sm:text-base text-gray-700 leading-relaxed break-words">
+                      {c.reason}
+                    </p>
+                  )}
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
         {data.current_weather_context && <Row label="Weather Context" value={data.current_weather_context} />}
@@ -691,7 +696,7 @@ function StructuredScanReport({
         shortLang={shortLang}
       >
         {hasDosage && (
-          <div className="w-full bg-blue-50/80 rounded-xl px-4 py-3 space-y-3 text-left">
+          <div className="w-full rounded-lg border border-blue-200 bg-blue-50/70 p-3.5 space-y-3 text-left">
             {dosage.per_litre && <Row label="Per Litre" value={dosage.per_litre} />}
             {dosage.per_knapsack_15L && <Row label="Per 15L Knapsack" value={dosage.per_knapsack_15L} />}
             {dosage.per_barrel_200L && <Row label="Per 200L Barrel" value={dosage.per_barrel_200L} />}
@@ -728,14 +733,14 @@ function StructuredScanReport({
         uiLabels={uiLabels}
         shortLang={shortLang}
       >
-        <BulletList label="Precautions & PHI" items={data.safety_cautions} badgeClass="bg-red-50 text-red-800" />
-        <BulletList label="Side Effects / Risks" items={data.side_effects} badgeClass="bg-amber-50 text-amber-900" />
+        <BulletList label="Precautions & PHI" items={data.safety_cautions} badgeClass="bg-red-50 border-red-200 text-red-800" />
+        <BulletList label="Side Effects / Risks" items={data.side_effects} badgeClass="bg-amber-50 border-amber-200 text-amber-900" />
         {data.weather_note && data.weather_note !== data.cause && (
           <Row label="Weather Advice" value={data.weather_note} />
         )}
         {data.mfr_date_check && <Row label="Expiry Check" value={data.mfr_date_check} />}
         {data.prevention && <Row label="Prevention" value={data.prevention} />}
-        <BulletList label="Not Recommended" items={data.not_recommended} badgeClass="bg-red-50 text-red-800" />
+        <BulletList label="Not Recommended" items={data.not_recommended} badgeClass="bg-red-50 border-red-200 text-red-800" />
       </SectionBlock>
     </div>
   )
