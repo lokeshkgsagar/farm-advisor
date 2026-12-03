@@ -293,13 +293,19 @@ export const voiceApi = {
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 60000,
   }),
+  tts: (text, language = 'kn-IN') => api.post('/voice/tts', { text, language }, {
+    timeout: 30000,
+  }),
 }
 
 export const scanApi = {
   getModes: () => api.get('/scan/modes'),
   scan: (formData) => api.post('/scan/', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
-    timeout: 35000,
+    timeout: 60000,
+  }),
+  followUp: (payload) => api.post('/scan/follow-up', payload, {
+    timeout: 45000,
   }),
 }
 

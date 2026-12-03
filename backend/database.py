@@ -3,7 +3,7 @@ import hashlib
 import logging
 import os
 import secrets
-from sqlalchemy import create_engine, text
+from sqlalchemy import String, Text, create_engine, text
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 
@@ -67,20 +67,20 @@ def ensure_sqlite_columns():
 
     table_column_specs = {
         "user_locations": {
-            "language_code": "VARCHAR(20)",
+            "language_code": "VARCHAR(50)",
             "awaiting_language_choice": "BOOLEAN DEFAULT 0",
-            "rtc_ownership_type": "VARCHAR(30) DEFAULT 'landless'",
+            "rtc_ownership_type": "VARCHAR(150) DEFAULT 'landless'",
             "land_acres": "FLOAT DEFAULT 0.0",
             "land_guntas": "FLOAT DEFAULT 0.0",
             "land_hectares": "FLOAT DEFAULT 0.0",
-            "farmer_category": "VARCHAR(30) DEFAULT 'landless'",
+            "farmer_category": "VARCHAR(150) DEFAULT 'landless'",
             "has_fruits_id": "BOOLEAN DEFAULT 0",
-            "social_category": "VARCHAR(20) DEFAULT 'general'",
-            "whatsapp_onboarding_step": "VARCHAR(50)",
+            "social_category": "VARCHAR(150) DEFAULT 'general'",
+            "whatsapp_onboarding_step": "VARCHAR(150)",
         },
         "notifications": {
-            "scheme_code": "VARCHAR(100)",
-            "state": "VARCHAR(50) DEFAULT 'Karnataka'",
+            "scheme_code": "VARCHAR(150)",
+            "state": "VARCHAR(150) DEFAULT 'Karnataka'",
             "min_hectares": "FLOAT DEFAULT 0.0",
             "max_hectares": "FLOAT",
             "requires_rtc_ownership": "BOOLEAN DEFAULT 0",
@@ -88,8 +88,8 @@ def ensure_sqlite_columns():
             "benefit_per_hectare": "FLOAT",
             "max_subsidy_hectares": "FLOAT DEFAULT 2.0",
             "subsidy_slabs": "JSON",
-            "application_start_date": "VARCHAR(20)",
-            "application_end_date": "VARCHAR(20)",
+            "application_start_date": "VARCHAR(50)",
+            "application_end_date": "VARCHAR(50)",
             "required_documents": "JSON",
             "apply_url": "VARCHAR(255)",
         },
@@ -98,35 +98,35 @@ def ensure_sqlite_columns():
         },
         "mandi_price_cache": {
             "commodity_id": "INTEGER",
-            "category": "VARCHAR(50)",
-            "unit": "VARCHAR(20) DEFAULT 'quintal'",
+            "category": "VARCHAR(150)",
+            "unit": "VARCHAR(150) DEFAULT 'quintal'",
             "previous_price": "FLOAT",
             "by_products": "JSON",
         },
         "two_week_history": {
-            "state": "VARCHAR(50) DEFAULT 'Karnataka'",
+            "state": "VARCHAR(150) DEFAULT 'Karnataka'",
         },
         "seasonal_historical_prices": {
-            "state": "VARCHAR(50) DEFAULT 'Karnataka'",
+            "state": "VARCHAR(150) DEFAULT 'Karnataka'",
         },
         "farm_ledger_entries": {
             "entity_id": "INTEGER",
             "product_or_provider_name": "VARCHAR(200)",
         },
         "dairy_collection_logs": {
-            "farmer_id": "VARCHAR(40)",
-            "society_code": "VARCHAR(60)",
-            "operator_name": "VARCHAR(100)",
+            "farmer_id": "VARCHAR(100)",
+            "society_code": "VARCHAR(150)",
+            "operator_name": "VARCHAR(150)",
             "is_corrected": "BOOLEAN DEFAULT 0",
             "last_correction_reason": "VARCHAR(300)",
             "is_locked": "BOOLEAN DEFAULT 1",
-            "source_device": "VARCHAR(60) DEFAULT 'AMCS-IOT-SCALE'",
+            "source_device": "VARCHAR(150) DEFAULT 'AMCS-IOT-SCALE'",
             "integrity_hash": "VARCHAR(64)",
         },
         "dairy_members": {
-            "user_id": "VARCHAR(100)",
-            "bank_name": "VARCHAR(120)",
-            "bank_account_last3": "VARCHAR(3)",
+            "user_id": "VARCHAR(150)",
+            "bank_name": "VARCHAR(150)",
+            "bank_account_last3": "VARCHAR(10)",
         },
     }
     try:
@@ -135,9 +135,9 @@ def ensure_sqlite_columns():
             conn.execute(text("""
                 CREATE TABLE IF NOT EXISTS dairy_cache (
                     cache_key VARCHAR(150) PRIMARY KEY,
-                    endpoint VARCHAR(50),
-                    state VARCHAR(60),
-                    language VARCHAR(20),
+                    endpoint VARCHAR(150),
+                    state VARCHAR(150),
+                    language VARCHAR(50),
                     data_json TEXT,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     expires_at TIMESTAMP
@@ -145,10 +145,10 @@ def ensure_sqlite_columns():
             """))
             conn.execute(text("""
                 CREATE TABLE IF NOT EXISTS news_cache (
-                    state VARCHAR(80) NOT NULL,
-                    lang VARCHAR(20) NOT NULL,
+                    state VARCHAR(150) NOT NULL,
+                    lang VARCHAR(50) NOT NULL,
                     articles_json TEXT NOT NULL,
-                    source VARCHAR(40) DEFAULT 'fallback',
+                    source VARCHAR(150) DEFAULT 'fallback',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     expires_at TIMESTAMP,
@@ -158,7 +158,7 @@ def ensure_sqlite_columns():
             conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS farmer_scheme_checklists (
                     id {pk_col},
-                    farmer_id VARCHAR(100) NOT NULL,
+                    farmer_id VARCHAR(150) NOT NULL,
                     scheme_id INTEGER NOT NULL,
                     checked_documents JSON NOT NULL DEFAULT '[]',
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -172,13 +172,13 @@ def ensure_sqlite_columns():
             conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS catalog_entities (
                     id {pk_col},
-                    entity_type VARCHAR(30) NOT NULL,
+                    entity_type VARCHAR(150) NOT NULL,
                     name VARCHAR(200) NOT NULL,
-                    category VARCHAR(50) NOT NULL,
+                    category VARCHAR(150) NOT NULL,
                     brand_or_specialty VARCHAR(200),
-                    district VARCHAR(100),
-                    state VARCHAR(100) DEFAULT 'Karnataka',
-                    contact_phone VARCHAR(50),
+                    district VARCHAR(150),
+                    state VARCHAR(150) DEFAULT 'Karnataka',
+                    contact_phone VARCHAR(100),
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """))
@@ -186,11 +186,11 @@ def ensure_sqlite_columns():
                 CREATE TABLE IF NOT EXISTS verified_reviews (
                     id {pk_col},
                     entity_id INTEGER NOT NULL,
-                    reviewer_role VARCHAR(30) NOT NULL DEFAULT 'farmer',
+                    reviewer_role VARCHAR(150) NOT NULL DEFAULT 'farmer',
                     farmer_name VARCHAR(150) NOT NULL,
-                    district VARCHAR(100),
+                    district VARCHAR(150),
                     linked_expense_id INTEGER,
-                    outcome_status VARCHAR(30) NOT NULL DEFAULT 'success',
+                    outcome_status VARCHAR(150) NOT NULL DEFAULT 'success',
                     rating_score INTEGER NOT NULL DEFAULT 5,
                     tags JSON NOT NULL DEFAULT '[]',
                     comment_text TEXT,
@@ -201,17 +201,17 @@ def ensure_sqlite_columns():
             conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS business_ledger_entries (
                     id {pk_col},
-                    business_role VARCHAR(30) NOT NULL,
+                    business_role VARCHAR(150) NOT NULL,
                     business_name VARCHAR(200) NOT NULL,
-                    district VARCHAR(100),
-                    entry_date VARCHAR(20) NOT NULL,
+                    district VARCHAR(150),
+                    entry_date VARCHAR(50) NOT NULL,
                     item_or_service_name VARCHAR(200) NOT NULL,
                     entity_id INTEGER,
                     quantity_or_units FLOAT NOT NULL DEFAULT 1.0,
                     revenue_amount FLOAT NOT NULL DEFAULT 0.0,
                     expense_cost FLOAT NOT NULL DEFAULT 0.0,
                     credit_pending FLOAT NOT NULL DEFAULT 0.0,
-                    customer_impression VARCHAR(30) NOT NULL DEFAULT 'positive',
+                    customer_impression VARCHAR(150) NOT NULL DEFAULT 'positive',
                     notes TEXT,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY(entity_id) REFERENCES catalog_entities(id)
@@ -220,14 +220,14 @@ def ensure_sqlite_columns():
             conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS dairy_members (
                     id {pk_col},
-                    farmer_id VARCHAR(40) NOT NULL UNIQUE,
-                    user_id VARCHAR(100),
+                    farmer_id VARCHAR(100) NOT NULL UNIQUE,
+                    user_id VARCHAR(150),
                     name VARCHAR(150) NOT NULL,
-                    phone_number VARCHAR(30) NOT NULL,
-                    village VARCHAR(120),
+                    phone_number VARCHAR(100) NOT NULL,
+                    village VARCHAR(150),
                     cattle_count INTEGER NOT NULL DEFAULT 1,
-                    bank_name VARCHAR(120),
-                    bank_account_last3 VARCHAR(3),
+                    bank_name VARCHAR(150),
+                    bank_account_last3 VARCHAR(10),
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """))
@@ -235,7 +235,7 @@ def ensure_sqlite_columns():
                 CREATE TABLE IF NOT EXISTS dairy_pour_audits (
                     id {pk_col},
                     pour_id INTEGER NOT NULL,
-                    farmer_id VARCHAR(40),
+                    farmer_id VARCHAR(100),
                     old_litres FLOAT NOT NULL,
                     new_litres FLOAT NOT NULL,
                     old_fat FLOAT NOT NULL,
@@ -245,7 +245,7 @@ def ensure_sqlite_columns():
                     old_amount FLOAT NOT NULL,
                     new_amount FLOAT NOT NULL,
                     reason VARCHAR(300) NOT NULL,
-                    edited_by VARCHAR(100) NOT NULL DEFAULT 'Secretary',
+                    edited_by VARCHAR(150) NOT NULL DEFAULT 'Secretary',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY(pour_id) REFERENCES dairy_collection_logs(id)
                 )
@@ -257,11 +257,11 @@ def ensure_sqlite_columns():
             conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS dairy_security_alerts (
                     id {pk_col},
-                    alert_type VARCHAR(40) NOT NULL,
-                    farmer_id VARCHAR(40),
+                    alert_type VARCHAR(150) NOT NULL,
+                    farmer_id VARCHAR(100),
                     pour_id INTEGER,
                     details TEXT NOT NULL,
-                    operator_name VARCHAR(100),
+                    operator_name VARCHAR(150),
                     sms_dispatched BOOLEAN NOT NULL DEFAULT {bool_false},
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
@@ -273,26 +273,26 @@ def ensure_sqlite_columns():
             conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS milk_yield_certificates (
                     id {pk_col},
-                    cert_number VARCHAR(60) NOT NULL UNIQUE,
-                    farmer_id VARCHAR(40) NOT NULL,
+                    cert_number VARCHAR(150) NOT NULL UNIQUE,
+                    farmer_id VARCHAR(100) NOT NULL,
                     member_name VARCHAR(150) NOT NULL,
-                    village VARCHAR(120),
-                    society_code VARCHAR(60),
-                    pashu_aadhaar_tag VARCHAR(20),
-                    cattle_breed VARCHAR(80) NOT NULL,
-                    lactation_info VARCHAR(60) NOT NULL,
+                    village VARCHAR(150),
+                    society_code VARCHAR(150),
+                    pashu_aadhaar_tag VARCHAR(60),
+                    cattle_breed VARCHAR(150) NOT NULL,
+                    lactation_info VARCHAR(150) NOT NULL,
                     period_days INTEGER NOT NULL,
-                    start_date VARCHAR(20) NOT NULL,
-                    end_date VARCHAR(20) NOT NULL,
+                    start_date VARCHAR(50) NOT NULL,
+                    end_date VARCHAR(50) NOT NULL,
                     total_pours INTEGER NOT NULL DEFAULT 0,
                     total_litres FLOAT NOT NULL DEFAULT 0.0,
                     avg_daily_litres FLOAT NOT NULL DEFAULT 0.0,
                     peak_day_litres FLOAT NOT NULL DEFAULT 0.0,
                     avg_fat FLOAT NOT NULL DEFAULT 0.0,
                     avg_snf FLOAT NOT NULL DEFAULT 0.0,
-                    authorized_by VARCHAR(120) NOT NULL,
+                    authorized_by VARCHAR(150) NOT NULL,
                     ledger_digest_hash VARCHAR(64) NOT NULL,
-                    status VARCHAR(30) NOT NULL DEFAULT 'AUTHORIZED',
+                    status VARCHAR(150) NOT NULL DEFAULT 'AUTHORIZED',
                     issued_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """))
@@ -303,12 +303,12 @@ def ensure_sqlite_columns():
             conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS users (
                     id {pk_col},
-                    role VARCHAR(40) NOT NULL,
+                    role VARCHAR(150) NOT NULL,
                     full_name VARCHAR(150) NOT NULL,
-                    phone_number VARCHAR(30) NOT NULL,
+                    phone_number VARCHAR(100) NOT NULL,
                     pin_hash VARCHAR(128) NOT NULL,
                     village_or_city VARCHAR(150),
-                    linked_entity_id VARCHAR(80),
+                    linked_entity_id VARCHAR(150),
                     business_or_license_info VARCHAR(200),
                     is_verified BOOLEAN NOT NULL DEFAULT {bool_true},
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -326,9 +326,9 @@ def ensure_sqlite_columns():
             conn.execute(text(f"""
                 CREATE TABLE IF NOT EXISTS auth_otps (
                     id {pk_col},
-                    phone_number VARCHAR(30) NOT NULL,
-                    role VARCHAR(40) NOT NULL,
-                    otp_code VARCHAR(10) NOT NULL,
+                    phone_number VARCHAR(100) NOT NULL,
+                    role VARCHAR(150) NOT NULL,
+                    otp_code VARCHAR(30) NOT NULL,
                     expires_at TIMESTAMP NOT NULL,
                     verified BOOLEAN NOT NULL DEFAULT {bool_false},
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -424,6 +424,39 @@ def ensure_sqlite_columns():
                         ddl_type = _dialect_column_type(col_type, is_postgres)
                         conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {ddl_type}"))
                         logger.info("[DB Migration] Added column %s.%s (%s)", table_name, col_name, ddl_type)
+
+            # Widen existing PostgreSQL VARCHAR columns that are narrower than ORM models
+            if is_postgres and Base.metadata.tables:
+                pg_col_rows = conn.execute(
+                    text(
+                        "SELECT table_name, column_name, data_type, character_maximum_length "
+                        "FROM information_schema.columns "
+                        "WHERE table_schema = current_schema()"
+                    )
+                ).fetchall()
+                pg_cols = {(row[0], row[1]): (row[2], row[3]) for row in pg_col_rows}
+                for tbl_name, table in Base.metadata.tables.items():
+                    for col in table.columns:
+                        existing_meta = pg_cols.get((tbl_name, col.name))
+                        if not existing_meta:
+                            continue
+                        data_type, max_len = existing_meta
+                        if data_type != "character varying":
+                            continue
+                        if isinstance(col.type, Text):
+                            conn.execute(text(
+                                f'ALTER TABLE "{tbl_name}" ALTER COLUMN "{col.name}" TYPE TEXT'
+                            ))
+                            logger.info("[DB Migration] Widened %s.%s to TEXT", tbl_name, col.name)
+                        elif isinstance(col.type, String) and col.type.length:
+                            if max_len is not None and max_len < col.type.length:
+                                conn.execute(text(
+                                    f'ALTER TABLE "{tbl_name}" ALTER COLUMN "{col.name}" TYPE VARCHAR({col.type.length})'
+                                ))
+                                logger.info(
+                                    "[DB Migration] Widened %s.%s from VARCHAR(%s) to VARCHAR(%s)",
+                                    tbl_name, col.name, max_len, col.type.length,
+                                )
 
             # Backfill bank details for seeded/existing dairy_members missing bank metadata
             seeded_banks = [

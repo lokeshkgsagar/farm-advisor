@@ -893,13 +893,8 @@ async def _sarvam_tts(text: str, language_code: str) -> Optional[str]:
 
 
 EDGE_TTS_VOICES = {
-    "kn-IN": "kn-IN-SapnaNeural",
-    "hi-IN": "hi-IN-SwaraNeural",
-    "te-IN": "te-IN-ShrutiNeural",
-    "ta-IN": "ta-IN-PallaviNeural",
-    "mr-IN": "mr-IN-AarohiNeural",
-    "ml-IN": "ml-IN-SobhanaNeural",
-    "en-IN": "en-IN-NeerjaNeural",
+    code: str(cfg["edge_tts_voice"])
+    for code, cfg in language_config.SUPPORTED_LANGUAGES.items()
 }
 
 
@@ -907,7 +902,7 @@ async def _edge_tts(text: str, language_code: str) -> Optional[str]:
     """Synthesize text to MP3 audio using free edge-tts. Returns base64-encoded MP3 string."""
     norm = normalize_language_code(language_code, default="kn-IN")
     lang = "kn-IN" if norm == "auto" else norm
-    voice_name = EDGE_TTS_VOICES.get(lang, "en-IN-NeerjaNeural")
+    voice_name = EDGE_TTS_VOICES.get(lang, language_config.get_edge_tts_voice(lang))
     clean_speech_text = clean_text_for_speech(text)
     if not clean_speech_text:
         return None
@@ -936,7 +931,47 @@ async def synthesize_speech(text: str, language_code: str = "kn-IN") -> Optional
         return None
 
 
+async def synthesize_tts_audio(text: str, language_code: str = "kn-IN") -> tuple[Optional[str], str, str, str]:
+    """Synthesize speech via Sarvam bulbul:v3 (WAV) with Edge-TTS (MP3) fallback."""
+    speech_text = clean_text_for_speech(text)
+    if not speech_text:
+        return None, "audio/mpeg", "skipped", ""
+
+    audio_b64 = None
+    out_audio_mime = "audio/mpeg"
+    tts_status = "unavailable"
+
+    if config.has_sarvam():
+        try:
+            audio_b64 = await asyncio.wait_for(
+                _sarvam_tts(speech_text, language_code),
+                timeout=12.0,
+            )
+            if audio_b64:
+                return audio_b64, "audio/wav", "sarvam", speech_text
+        except Exception as exc:
+            logger.warning("[TTS] Sarvam TTS failed, falling back to edge-tts: %s", exc)
+
+    try:
+        audio_b64 = await asyncio.wait_for(
+            _edge_tts(speech_text, language_code),
+            timeout=15.0,
+        )
+        if audio_b64:
+            return audio_b64, "audio/mpeg", "edge_tts", speech_text
+    except Exception as exc:
+        logger.error("[TTS] edge-tts failed: %s", exc, exc_info=True)
+        tts_status = "error"
+
+    return None, out_audio_mime, tts_status, speech_text
+
+
 # ─────────────────────────── ENDPOINTS ───────────────────────────────────────
+
+class TtsRequest(BaseModel):
+    text: str
+    language: str = "kn-IN"
+
 
 class TextQueryRequest(BaseModel):
     text: Optional[str] = None
@@ -1173,35 +1208,10 @@ async def process_voice_or_text(
     out_audio_mime = "audio/mpeg"
     tts_status = "skipped"
     if not skip_tts:
-        if config.has_sarvam():
-            try:
-                audio_b64 = await asyncio.wait_for(
-                    _sarvam_tts(speech_text, current_lang),
-                    timeout=12.0,
-                )
-                if audio_b64:
-                    out_audio_mime = "audio/wav"
-                    tts_status = "sarvam"
-            except Exception as exc:
-                logger.warning("[Voice Pipeline] Sarvam TTS failed, falling back to edge-tts: %s", exc)
-                audio_b64 = None
-
-        if not audio_b64:
-            try:
-                audio_b64 = await asyncio.wait_for(
-                    _edge_tts(speech_text, current_lang),
-                    timeout=15.0,
-                )
-                if audio_b64:
-                    out_audio_mime = "audio/mpeg"
-                    tts_status = "live"
-                else:
-                    tts_status = "unavailable"
-            except Exception as exc:
-                logger.error("[Voice Pipeline] edge-tts failed: %s", exc, exc_info=True)
-                print(f"[Voice Pipeline TTS ERROR] {type(exc).__name__}: {exc}", flush=True)
-                audio_b64 = None
-                tts_status = "error"
+        audio_b64, out_audio_mime, raw_tts_status, speech_text = await synthesize_tts_audio(
+            response_text, current_lang
+        )
+        tts_status = "live" if raw_tts_status == "edge_tts" else raw_tts_status
 
     elapsed_total = time.perf_counter() - t_start
     logger.info(
@@ -1322,3 +1332,123 @@ async def voice_query_alt(req: TextQueryRequest):
         raise HTTPException(status_code=400, detail=str(exc))
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
+
+
+@router.post("/tts")
+async def text_to_speech(req: TtsRequest):
+    """Synthesize clean read-aloud audio via Sarvam bulbul:v3 with Edge-TTS fallback."""
+    raw_text = (req.text or "").strip()
+    if not raw_text:
+        raise HTTPException(status_code=400, detail="Text for TTS cannot be empty.")
+
+    target_lang = normalize_language_code(req.language, default="kn-IN")
+    if target_lang in ("auto", "unknown", ""):
+        target_lang = detect_language_from_text(raw_text, default="kn-IN")
+
+    audio_b64, audio_mime, tts_provider, speech_text = await synthesize_tts_audio(
+        raw_text, target_lang
+    )
+    return {
+        "audio_base64": audio_b64,
+        "audio_mime": audio_mime,
+        "language": target_lang,
+        "speech_text": speech_text,
+        "tts_provider": tts_provider,
+    }
+
+
+def _transcribe_audio_with_gemini_sync(audio_bytes: bytes, audio_mime: str, language_code: str) -> str:
+    """Transcribe short speech clip verbatim using Gemini Native Audio when Sarvam STT is unavailable."""
+    import google.genai as genai
+    from google.genai import types as gtypes
+
+    if not config.has_gemini():
+        return ""
+    lang_info = LANGUAGE_MAP.get(language_code[:2], LANGUAGE_MAP["en"])
+    client = genai.Client(
+        api_key=config.GEMINI_API_KEY,
+        http_options=gtypes.HttpOptions(
+            timeout=15000,
+            retry_options=gtypes.HttpRetryOptions(attempts=1),
+        ),
+    )
+    prompt = (
+        f"Transcribe the farmer's speech verbatim in {lang_info['gemini_name']} (native script). "
+        "Output ONLY the transcribed words with no commentary. If there is no clear speech, output empty text."
+    )
+    for model_name in ("gemini-3.5-flash-lite", "gemini-3.8-flash"):
+        try:
+            resp = client.models.generate_content(
+                model=model_name,
+                contents=[
+                    gtypes.Content(
+                        role="user",
+                        parts=[
+                            gtypes.Part.from_bytes(data=audio_bytes, mime_type=audio_mime),
+                            gtypes.Part(text=prompt),
+                        ],
+                    )
+                ],
+                config=gtypes.GenerateContentConfig(
+                    max_output_tokens=256,
+                    thinking_config=gtypes.ThinkingConfig(thinking_level="LOW"),
+                ),
+            )
+            text = (resp.text or "").strip()
+            if text:
+                return text
+        except Exception as exc:
+            logger.warning("[Gemini STT Fallback] %s failed: %s", model_name, exc)
+    return ""
+
+
+@router.post("/stt")
+async def speech_to_text(
+    audio: UploadFile = File(...),
+    language: str = Form("auto"),
+    browser_transcript: Optional[str] = Form(None),
+):
+    """Transcribe uploaded audio via Sarvam saarika:v2.5 with browser transcript & Gemini audio fallback."""
+    audio_bytes = await audio.read()
+    clean_browser = (browser_transcript or "").strip()
+    target_lang = normalize_language_code(language, default="kn-IN")
+    if target_lang in ("auto", "unknown", ""):
+        target_lang = detect_language_from_text(clean_browser, default="kn-IN")
+
+    if len(audio_bytes) >= 1500 and config.has_sarvam():
+        try:
+            sarvam_res = await _sarvam_stt(audio_bytes, target_lang, AGRICULTURAL_KEYTERMS)
+            sarvam_text = (sarvam_res.get("transcript") or "").strip()
+            if not _is_garbled_transcript(sarvam_text):
+                return {
+                    "transcript": sarvam_text,
+                    "language_code": sarvam_res.get("language_code") or target_lang,
+                    "stt_provider": "sarvam",
+                }
+        except Exception as exc:
+            logger.warning("[STT Endpoint] Sarvam STT failed: %s", exc)
+
+    if not _is_garbled_transcript(clean_browser):
+        return {
+            "transcript": clean_browser,
+            "language_code": target_lang,
+            "stt_provider": "browser_transcript",
+        }
+
+    if len(audio_bytes) >= 1500 and config.has_gemini():
+        audio_mime, _ = _detect_audio_mime_and_filename(audio_bytes)
+        gemini_text = await asyncio.to_thread(
+            _transcribe_audio_with_gemini_sync, audio_bytes, audio_mime, target_lang
+        )
+        if not _is_garbled_transcript(gemini_text):
+            return {
+                "transcript": gemini_text.strip(),
+                "language_code": target_lang,
+                "stt_provider": "gemini_audio",
+            }
+
+    return {
+        "transcript": "",
+        "language_code": target_lang,
+        "stt_provider": "none",
+    }

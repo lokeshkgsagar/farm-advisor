@@ -1,8 +1,9 @@
-import React, { useState, useRef } from 'react'
+import React, { useState, useRef, useEffect } from 'react'
 import {
   Camera, Upload, Sprout, Bug, FlaskConical, Layers,
   Loader2, X, CheckCircle, AlertTriangle,
-  Mic, MicOff, MapPin, ShieldAlert, Droplets, Stethoscope, MessageSquare
+  Mic, MicOff, MapPin, ShieldAlert, Droplets, Stethoscope, MessageSquare,
+  Volume2, Square, Send, RotateCcw
 } from 'lucide-react'
 import { scanApi, voiceApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
@@ -19,6 +20,58 @@ const LANG_BCP47 = {
   gu: 'gu-IN',
   pa: 'pa-IN',
   en: 'en-IN',
+}
+
+const LISTEN_UI_LABELS = {
+  kn: { listen: 'ಆಲಿಸಿ', stop: 'ನಿಲ್ಲಿಸಿ', loading: 'ಲೋಡ್…', followupTitle: 'ಈ ಸ್ಕ್ಯಾನ್ ಬಗ್ಗೆ ಪ್ರಶ್ನೆ ಕೇಳಿ', followupPlaceholder: 'ಈ ಬೆಳೆ ಅಥವಾ ಔಷಧಿಯ ಬಗ್ಗೆ ಹೆಚ್ಚಿನ ಪ್ರಶ್ನೆ ಕೇಳಿ…' },
+  hi: { listen: 'सुनें', stop: 'रोकें', loading: 'लोड…', followupTitle: 'इस स्कैन के बारे में आगे के सवाल पूछें', followupPlaceholder: 'इस फसल, रोग या दवा के बारे में आगे का सवाल पूछें…' },
+  te: { listen: 'వినండి', stop: 'ఆపండి', loading: 'లోడ్…', followupTitle: 'ఈ స్కాన్ గురించి తదుపరి ప్రశ్నలు అడగండి', followupPlaceholder: 'ఈ పంట లేదా మందు గురించి మరింత అడగండి…' },
+  ta: { listen: 'கேளுங்கள்', stop: 'நிறுத்து', loading: 'ஏற்றுகிறது…', followupTitle: 'இந்த ஸ்கேன் பற்றி மேலும் கேளுங்கள்', followupPlaceholder: 'இந்த பயிர் அல்லது மருந்து பற்றி மேலும் கேளுங்கள்…' },
+  mr: { listen: 'ऐका', stop: 'थांबवा', loading: 'लोड…', followupTitle: 'या स्कॅनबद्दल पुढील प्रश्न विचारा', followupPlaceholder: 'या पिकाबद्दल किंवा औषधाबद्दल पुढील प्रश्न विचारा…' },
+  ml: { listen: 'കേൾക്കുക', stop: 'നിർത്തുക', loading: 'ലോഡ്…', followupTitle: 'ഈ സ്കാനിനെക്കുറിച്ച് തുടർ ചോദ്യങ്ങൾ ചോദിക്കുക', followupPlaceholder: 'കൂടുതൽ വിവരങ്ങൾക്കായി ചോദിക്കുക…' },
+  bn: { listen: 'শুনুন', stop: 'থামুন', loading: 'লোড…', followupTitle: 'এই স্ক্যান সম্পর্কে পরবর্তী প্রশ্ন জিজ্ঞাসা করুন', followupPlaceholder: 'ফসল বা ডোজ সম্পর্কে প্রশ্ন লিখুন…' },
+  gu: { listen: 'સાંભળો', stop: 'રોકો', loading: 'લોડ…', followupTitle: 'આ સ્કેન વિશે વધુ પ્રશ્નો પૂછો', followupPlaceholder: 'પાક અથવા દવાના પ્રમાણ વિશે પૂછો…' },
+  pa: { listen: 'ਸੁਣੋ', stop: 'ਰੋਕੋ', loading: 'ਲੋਡ…', followupTitle: 'ਇਸ ਸਕੈਨ ਬਾਰੇ ਅਗਲੇ ਸਵਾਲ ਪੁੱਛੋ', followupPlaceholder: 'ਫ਼ਸਲ ਜਾਂ ਖੁਰਾਕ ਬਾਰੇ ਹੋਰ ਪੁੱਛੋ…' },
+  en: { listen: 'Listen', stop: 'Stop', loading: 'Loading…', followupTitle: 'Ask Follow-Up Questions About This Scan', followupPlaceholder: 'Ask about organic options, 1-acre dosage, mixing, or spray timing…' },
+}
+
+const FOLLOWUP_CHIPS = {
+  kn: [
+    'ಸಾವಯವ ಪರ್ಯಾಯ ಯಾವುದು?',
+    '1 ಎಕರೆಗೆ ನಿಖರ ಪ್ರಮಾಣ ಎಷ್ಟು?',
+    'ಸಿಂಪಡಿಸಲು ಉತ್ತಮ ಸಮಯ ಯಾವಾಗ?',
+    'ರಸಗೊಬ್ಬರದೊಂದಿಗೆ ಮಿಶ್ರಣ ಮಾಡಬಹುದೇ?',
+  ],
+  hi: [
+    'जैविक विकल्प क्या है?',
+    '1 एकड़ के लिए सही मात्रा कितनी है?',
+    'छिड़काव करने का सबसे अच्छा समय?',
+    'क्या इसे अन्य खाद या दवा के साथ मिला सकते हैं?',
+  ],
+  te: [
+    'సేంద్రీయ ప్రత్యామ్నాయం ఏమిటి?',
+    '1 ఎకరాకు ఖచ్చితమైన మోతాదు ఎంత?',
+    'పిచికారీ చేయడానికి ఉత్తమ సమయం?',
+    'కలపడం మరియు భద్రతా జాగ్రత్తలు ఏమిటి?',
+  ],
+  ta: [
+    'இயற்கை மாற்று வழி என்ன?',
+    '1 ஏக்கருக்கு சரியான அளவு எவ்வளவு?',
+    'தெளிக்க சிறந்த நேரம் எது?',
+    'பாதுகாப்பு மற்றும் கலவை முறைகள் என்ன?',
+  ],
+  mr: [
+    'सेंद्रिय पर्याय कोणता?',
+    '1 एकरसाठी अचूक प्रमाण किती?',
+    'फवारणीची सर्वोत्तम वेळ कोणती?',
+    'मिसळण्याचे नियम आणि काळजी काय घ्यावी?',
+  ],
+  en: [
+    'Organic alternative?',
+    'Exact dosage for 1 acre?',
+    'Best time to spray?',
+    'Mixing order & safety precautions?',
+  ],
 }
 
 const SCANNER_SUBTITLES = {
@@ -196,12 +249,146 @@ function formatRangeOrValue(val, unit = '') {
   return `${val}${unit ? ` ${unit}` : ''}`
 }
 
-function SectionBlock({ icon: Icon, title, accentClass, children }) {
+function ListenButton({
+  speakKey,
+  text,
+  ttsLoadingKey,
+  ttsPlayingKey,
+  onSpeak,
+  uiLabels,
+  shortLang,
+  compact = false,
+  className = '',
+}) {
+  if (!text || !text.trim()) return null
+  const isLoading = ttsLoadingKey === speakKey
+  const isPlaying = ttsPlayingKey === speakKey
+  const idleLabel = shortLang === 'en' ? uiLabels.listen : `${uiLabels.listen} / Listen`
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSpeak(text, speakKey)}
+      disabled={isLoading}
+      title={isPlaying ? uiLabels.stop : idleLabel}
+      className={`inline-flex items-center gap-1 rounded-full font-semibold transition-colors shrink-0 ${
+        compact ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-1 text-[11px] shadow-2xs'
+      } ${
+        isPlaying
+          ? 'bg-red-600 text-white hover:bg-red-700'
+          : isLoading
+          ? 'bg-emerald-100 text-emerald-700 border border-emerald-200 cursor-wait'
+          : 'bg-white text-emerald-700 border border-emerald-200 hover:bg-emerald-50'
+      } ${className}`}
+    >
+      {isLoading ? (
+        <Loader2 className={`${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} animate-spin`} />
+      ) : isPlaying ? (
+        <Square className={`${compact ? 'w-2.5 h-2.5' : 'w-3 h-3'} fill-current`} />
+      ) : (
+        <Volume2 className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
+      )}
+      <span>
+        {isLoading
+          ? uiLabels.loading
+          : isPlaying
+          ? uiLabels.stop
+          : compact
+          ? uiLabels.listen
+          : idleLabel}
+      </span>
+    </button>
+  )
+}
+
+function buildSectionSpeechTexts(data) {
+  if (!data || typeof data !== 'object') {
+    return { diagnosis: '', solution: '', dosage: '', safety: '', full: '' }
+  }
+  const joinNonEmpty = (arr) => arr.filter(Boolean).join('. ')
+  const dosage = data.dosage && typeof data.dosage === 'object' ? data.dosage : {}
+
+  const diagnosis = joinNonEmpty([
+    data.direct_answer_to_question,
+    data.product_name || data.disease_name || data.detected_crop || data.soil_type || data.title,
+    data.active_ingredient,
+    data.symptoms || data.summary,
+    data.cause,
+    Array.isArray(data.deficiencies) && data.deficiencies.length ? data.deficiencies.join(', ') : '',
+  ])
+
+  const solution = joinNonEmpty([
+    data.purpose,
+    Array.isArray(data.uses) ? data.uses.join('. ') : '',
+    Array.isArray(data.organic_treatments) ? data.organic_treatments.join('. ') : '',
+    Array.isArray(data.chemical_treatments) ? data.chemical_treatments.join('. ') : '',
+    data.recommended_fertilizers,
+    Array.isArray(data.cultivation_steps) ? data.cultivation_steps.join('. ') : '',
+    Array.isArray(data.amendments_recommended) ? data.amendments_recommended.join('. ') : '',
+    !data.uses?.length && !data.organic_treatments?.length && !data.cultivation_steps?.length && Array.isArray(data.uses_or_symptoms)
+      ? data.uses_or_symptoms.join('. ')
+      : '',
+  ])
+
+  const dosageText = joinNonEmpty([
+    dosage.per_litre,
+    dosage.per_knapsack_15L,
+    dosage.per_barrel_200L,
+    dosage.per_acre,
+    data.using_method || data.dosage_and_method,
+    data.application_method,
+    data.spray_frequency,
+    data.irrigation_method,
+    data.harvest_timing,
+  ])
+
+  const safety = joinNonEmpty([
+    Array.isArray(data.safety_cautions) ? data.safety_cautions.join('. ') : '',
+    Array.isArray(data.side_effects) ? data.side_effects.join('. ') : '',
+    data.suitable_weather || data.weather_note,
+    data.prevention,
+    Array.isArray(data.not_recommended) ? data.not_recommended.join('. ') : '',
+  ])
+
+  const full = data.is_blurry_or_unreadable
+    ? (data.retake_photo_message || data.formatted_whatsapp_reply || '')
+    : joinNonEmpty([diagnosis, solution, dosageText, safety])
+
+  return { diagnosis, solution, dosage: dosageText, safety, full }
+}
+
+function SectionBlock({
+  icon: Icon,
+  title,
+  accentClass,
+  speakKey,
+  speakTextValue,
+  ttsLoadingKey,
+  ttsPlayingKey,
+  onSpeak,
+  uiLabels,
+  shortLang,
+  children,
+}) {
   return (
     <div className="bg-white rounded-xl border border-gray-200 p-3 space-y-2 shadow-2xs">
-      <div className="flex items-center gap-1.5 pb-1.5 border-b border-gray-100">
-        <Icon className={`w-4 h-4 shrink-0 ${accentClass}`} />
-        <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700">{title}</h4>
+      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-gray-100">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Icon className={`w-4 h-4 shrink-0 ${accentClass}`} />
+          <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700 truncate">{title}</h4>
+        </div>
+        {onSpeak && speakTextValue && (
+          <ListenButton
+            speakKey={speakKey}
+            text={speakTextValue}
+            ttsLoadingKey={ttsLoadingKey}
+            ttsPlayingKey={ttsPlayingKey}
+            onSpeak={onSpeak}
+            uiLabels={uiLabels}
+            shortLang={shortLang}
+            compact
+          />
+        )}
       </div>
       <div className="space-y-1.5">{children}</div>
     </div>
@@ -234,7 +421,17 @@ function BulletList({ label, items, badgeClass = 'bg-gray-50 text-gray-800' }) {
   )
 }
 
-function StructuredScanReport({ data, effectiveMode, onReset }) {
+function StructuredScanReport({
+  data,
+  effectiveMode,
+  onReset,
+  sectionSpeech,
+  ttsLoadingKey,
+  ttsPlayingKey,
+  onSpeak,
+  uiLabels,
+  shortLang,
+}) {
   if (data.is_blurry_or_unreadable || effectiveMode === 'blurry') {
     return (
       <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 space-y-3">
@@ -278,7 +475,18 @@ function StructuredScanReport({ data, effectiveMode, onReset }) {
       )}
 
       {/* 1. Diagnosis / Product Identified */}
-      <SectionBlock icon={Stethoscope} title="Diagnosis / Product Identified" accentClass="text-emerald-600">
+      <SectionBlock
+        icon={Stethoscope}
+        title="Diagnosis / Product Identified"
+        accentClass="text-emerald-600"
+        speakKey="section-diagnosis"
+        speakTextValue={sectionSpeech.diagnosis}
+        ttsLoadingKey={ttsLoadingKey}
+        ttsPlayingKey={ttsPlayingKey}
+        onSpeak={onSpeak}
+        uiLabels={uiLabels}
+        shortLang={shortLang}
+      >
         {data.product_name && <Row label="Product Name" value={data.product_name} />}
         {data.type && <Row label="Product Type" value={data.type} />}
         {data.manufacturer && <Row label="Manufacturer" value={data.manufacturer} />}
@@ -291,6 +499,9 @@ function StructuredScanReport({ data, effectiveMode, onReset }) {
           <Row label="Affected Parts" value={data.affected_parts.join(', ')} />
         )}
         {data.symptoms && <Row label="Symptoms" value={data.symptoms} />}
+        {data.summary && data.summary !== data.symptoms && data.summary !== data.purpose && (
+          <Row label="Overview" value={data.summary} />
+        )}
         {data.cause && <Row label="Cause (Weather)" value={data.cause} />}
 
         {data.lifespan && <Row label="Lifespan" value={data.lifespan} />}
@@ -317,7 +528,18 @@ function StructuredScanReport({ data, effectiveMode, onReset }) {
       </SectionBlock>
 
       {/* 2. Uses & Solution */}
-      <SectionBlock icon={Sprout} title="Uses & Solution" accentClass="text-blue-600">
+      <SectionBlock
+        icon={Sprout}
+        title="Uses & Solution"
+        accentClass="text-blue-600"
+        speakKey="section-solution"
+        speakTextValue={sectionSpeech.solution}
+        ttsLoadingKey={ttsLoadingKey}
+        ttsPlayingKey={ttsPlayingKey}
+        onSpeak={onSpeak}
+        uiLabels={uiLabels}
+        shortLang={shortLang}
+      >
         {data.purpose && <Row label="Uses / Purpose" value={data.purpose} />}
         <BulletList label="Target Uses" items={data.uses} badgeClass="bg-blue-50 text-blue-900" />
         {Array.isArray(data.crops_suitable) && data.crops_suitable.length > 0 && (
@@ -348,7 +570,18 @@ function StructuredScanReport({ data, effectiveMode, onReset }) {
       </SectionBlock>
 
       {/* 3. Dosage & Method */}
-      <SectionBlock icon={Droplets} title="Dosage & Method" accentClass="text-sky-600">
+      <SectionBlock
+        icon={Droplets}
+        title="Dosage & Method"
+        accentClass="text-sky-600"
+        speakKey="section-dosage"
+        speakTextValue={sectionSpeech.dosage}
+        ttsLoadingKey={ttsLoadingKey}
+        ttsPlayingKey={ttsPlayingKey}
+        onSpeak={onSpeak}
+        uiLabels={uiLabels}
+        shortLang={shortLang}
+      >
         {hasDosage && (
           <div className="bg-blue-50 rounded-lg p-2.5 space-y-1">
             {dosage.per_litre && <Row label="Per Litre" value={dosage.per_litre} />}
@@ -358,6 +591,9 @@ function StructuredScanReport({ data, effectiveMode, onReset }) {
           </div>
         )}
         {data.using_method && <Row label="Using Method" value={data.using_method} />}
+        {data.dosage_and_method && data.dosage_and_method !== data.using_method && data.dosage_and_method !== data.spray_frequency && (
+          <Row label="Schedule / Rate" value={data.dosage_and_method} />
+        )}
         {data.application_method && <Row label="Application" value={data.application_method} />}
         {data.spray_frequency && <Row label="Spray Frequency" value={data.spray_frequency} />}
         {Array.isArray(data.recommended_pesticides) && data.recommended_pesticides.length > 0 && (
@@ -371,10 +607,24 @@ function StructuredScanReport({ data, effectiveMode, onReset }) {
         {data.harvest_timing && <Row label="Harvest Timing" value={data.harvest_timing} />}
       </SectionBlock>
 
-      {/* 4. Safety Cautions */}
-      <SectionBlock icon={ShieldAlert} title="Safety Cautions" accentClass="text-red-600">
+      {/* 4. Safety Cautions & Weather Advice */}
+      <SectionBlock
+        icon={ShieldAlert}
+        title="Safety Cautions & Weather Advice"
+        accentClass="text-red-600"
+        speakKey="section-safety"
+        speakTextValue={sectionSpeech.safety}
+        ttsLoadingKey={ttsLoadingKey}
+        ttsPlayingKey={ttsPlayingKey}
+        onSpeak={onSpeak}
+        uiLabels={uiLabels}
+        shortLang={shortLang}
+      >
         <BulletList label="Precautions & PHI" items={data.safety_cautions} badgeClass="bg-red-50 text-red-800" />
         <BulletList label="Side Effects / Risks" items={data.side_effects} badgeClass="bg-amber-50 text-amber-900" />
+        {data.weather_note && data.weather_note !== data.cause && (
+          <Row label="Weather Advice" value={data.weather_note} />
+        )}
         {data.mfr_date_check && <Row label="Expiry Check" value={data.mfr_date_check} />}
         {data.prevention && <Row label="Prevention" value={data.prevention} />}
         <BulletList label="Not Recommended" items={data.not_recommended} badgeClass="bg-red-50 text-red-800" />
@@ -392,10 +642,20 @@ export default function CameraScanner() {
   const [imagePreview, setImagePreview] = useState(null)
   const [question, setQuestion] = useState('')
   const [activeQuickPreset, setActiveQuickPreset] = useState(null)
-  const [isListeningQuestion, setIsListeningQuestion] = useState(false)
+  const [listeningTarget, setListeningTarget] = useState(null) // null | 'question' | 'followup'
   const [scanning, setScanning] = useState(false)
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
+
+  // TTS read-aloud state
+  const [ttsLoadingKey, setTtsLoadingKey] = useState(null)
+  const [ttsPlayingKey, setTtsPlayingKey] = useState(null)
+  const [ttsError, setTtsError] = useState(null)
+
+  // Follow-up conversation state
+  const [followUpMessages, setFollowUpMessages] = useState([])
+  const [followUpInput, setFollowUpInput] = useState('')
+  const [followUpLoading, setFollowUpLoading] = useState(false)
 
   const fileInputRef = useRef(null)
   const cameraInputRef = useRef(null)
@@ -403,12 +663,130 @@ export default function CameraScanner() {
   const mediaRecorderRef = useRef(null)
   const chunksRef = useRef([])
   const liveTranscriptRef = useRef('')
-  const questionPrefixRef = useRef('')
-  const isListeningRef = useRef(false)
+  const prefixTextRef = useRef('')
+  const activeMicTargetRef = useRef(null)
+  const audioRef = useRef(null)
+  const audioUrlRef = useRef(null)
+  const followUpBottomRef = useRef(null)
+
+  const shortLang = (lang || 'en').split('-')[0].toLowerCase()
+  const bcpLang = LANG_BCP47[shortLang] || 'en-IN'
+  const uiLabels = LISTEN_UI_LABELS[shortLang] || LISTEN_UI_LABELS.en
+  const quickChips = FOLLOWUP_CHIPS[shortLang] || FOLLOWUP_CHIPS.en
+
+  const stopAudio = () => {
+    if (audioRef.current) {
+      try {
+        audioRef.current.pause()
+        audioRef.current.currentTime = 0
+      } catch {
+        // ignore
+      }
+      audioRef.current = null
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current)
+      audioUrlRef.current = null
+    }
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      window.speechSynthesis.cancel()
+    }
+    setTtsLoadingKey(null)
+    setTtsPlayingKey(null)
+  }
+
+  useEffect(() => {
+    return () => {
+      stopAudio()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (followUpMessages.length > 0 || followUpLoading) {
+      followUpBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+  }, [followUpMessages, followUpLoading])
+
+  const speakWithBrowserFallback = (text, key) => {
+    if (typeof window === 'undefined' || !window.speechSynthesis) return false
+    const cleanText = (text || '').replace(/[*#_`~>|]/g, '').replace(/\s+/g, ' ').trim()
+    if (!cleanText) return false
+
+    const voices = window.speechSynthesis.getVoices()
+    const matchingVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(shortLang))
+    if (shortLang !== 'en' && !matchingVoice) {
+      return false
+    }
+
+    window.speechSynthesis.cancel()
+    const utter = new SpeechSynthesisUtterance(cleanText)
+    utter.lang = bcpLang
+    if (matchingVoice) utter.voice = matchingVoice
+    utter.rate = 0.94
+    utter.onend = () => setTtsPlayingKey((curr) => (curr === key ? null : curr))
+    utter.onerror = () => setTtsPlayingKey((curr) => (curr === key ? null : curr))
+    setTtsPlayingKey(key)
+    window.speechSynthesis.speak(utter)
+    return true
+  }
+
+  const handleSpeak = async (text, key) => {
+    if (!text || !text.trim()) return
+    if (ttsPlayingKey === key) {
+      stopAudio()
+      return
+    }
+    stopAudio()
+    setTtsError(null)
+    setTtsLoadingKey(key)
+
+    try {
+      const res = await voiceApi.tts(text, bcpLang)
+      const audioB64 = res?.data?.audio_base64
+      const audioMime = res?.data?.audio_mime || 'audio/mpeg'
+      if (audioB64) {
+        const binary = atob(audioB64)
+        const bytes = new Uint8Array(binary.length)
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+        const blob = new Blob([bytes], { type: audioMime })
+        const url = URL.createObjectURL(blob)
+        const audio = new Audio(url)
+        audioRef.current = audio
+        audioUrlRef.current = url
+        audio.onended = () => stopAudio()
+        audio.onerror = () => {
+          stopAudio()
+          const spoke = speakWithBrowserFallback(text, key)
+          if (!spoke) setTtsError('Audio playback failed in this browser.')
+        }
+        setTtsLoadingKey(null)
+        setTtsPlayingKey(key)
+        await audio.play()
+        return
+      }
+    } catch {
+      // Fall through to browser SpeechSynthesis fallback
+    }
+
+    setTtsLoadingKey(null)
+    const spoke = speakWithBrowserFallback(text, key)
+    if (!spoke) {
+      setTtsError('Audio readout unavailable for this language right now.')
+    }
+  }
+
+  const clearScanResult = () => {
+    stopAudio()
+    setTtsError(null)
+    setResult(null)
+    setFollowUpMessages([])
+    setFollowUpInput('')
+    setFollowUpLoading(false)
+  }
 
   const applyQuickCropPreset = (preset) => {
     setError(null)
-    setResult(null)
+    clearScanResult()
     setMode(preset.mode)
     setQuestion(preset.prompt)
     setActiveQuickPreset(preset.id)
@@ -417,7 +795,7 @@ export default function CameraScanner() {
   const loadSamplePreset = async (preset) => {
     try {
       setError(null)
-      setResult(null)
+      clearScanResult()
       setMode(preset.mode)
       const res = await fetch(preset.file)
       const blob = await res.blob()
@@ -433,16 +811,16 @@ export default function CameraScanner() {
     const file = e.target.files[0]
     if (!file) return
     setImageFile(file)
-    setResult(null)
+    clearScanResult()
     setError(null)
     const reader = new FileReader()
     reader.onload = ev => setImagePreview(ev.target.result)
     reader.readAsDataURL(file)
   }
 
-  const stopQuestionVoice = () => {
-    isListeningRef.current = false
-    setIsListeningQuestion(false)
+  const stopVoiceCapture = () => {
+    activeMicTargetRef.current = null
+    setListeningTarget(null)
     try {
       speechRecRef.current?.stop()
     } catch {
@@ -458,25 +836,30 @@ export default function CameraScanner() {
     }
   }
 
-  const toggleQuestionVoice = async () => {
-    if (isListeningQuestion) {
-      stopQuestionVoice()
+  const toggleVoiceCapture = async (target) => {
+    if (listeningTarget === target) {
+      stopVoiceCapture()
       return
     }
+    if (listeningTarget) {
+      stopVoiceCapture()
+    }
+
+    const currentText = target === 'question' ? question : followUpInput
+    const applyText = target === 'question' ? setQuestion : setFollowUpInput
 
     setError(null)
-    isListeningRef.current = true
-    setIsListeningQuestion(true)
+    activeMicTargetRef.current = target
+    setListeningTarget(target)
     liveTranscriptRef.current = ''
-    questionPrefixRef.current = question.trim()
+    prefixTextRef.current = currentText.trim()
     chunksRef.current = []
 
-    // Start browser SpeechRecognition in parallel for live interim text
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (SpeechRecognition) {
       try {
         const rec = new SpeechRecognition()
-        rec.lang = LANG_BCP47[lang] || 'en-IN'
+        rec.lang = bcpLang
         rec.continuous = true
         rec.interimResults = true
         rec.maxAlternatives = 1
@@ -487,8 +870,8 @@ export default function CameraScanner() {
           }
           const cleaned = combined.trim()
           liveTranscriptRef.current = cleaned
-          const prefix = questionPrefixRef.current
-          setQuestion(prefix ? `${prefix} ${cleaned}` : cleaned)
+          const prefix = prefixTextRef.current
+          applyText(prefix ? `${prefix} ${cleaned}` : cleaned)
         }
         rec.onerror = () => {
           // Do not abort MediaRecorder if SpeechRecognition errors
@@ -510,7 +893,7 @@ export default function CameraScanner() {
             channelCount: 1,
           },
         })
-        if (!isListeningRef.current) {
+        if (activeMicTargetRef.current !== target) {
           stream.getTracks().forEach(tr => tr.stop())
           return
         }
@@ -527,15 +910,15 @@ export default function CameraScanner() {
 
           const fd = new FormData()
           fd.append('audio', blob, 'recording.webm')
-          fd.append('language', LANG_BCP47[lang] || 'en-IN')
+          fd.append('language', bcpLang)
           if (browserTranscript) fd.append('browser_transcript', browserTranscript)
 
           try {
             const res = await voiceApi.stt(fd)
             const transcript = (res?.data?.transcript || res?.data?.transcription || browserTranscript || '').trim()
             if (transcript) {
-              const prefix = questionPrefixRef.current
-              setQuestion(prefix ? `${prefix} ${transcript}` : transcript)
+              const prefix = prefixTextRef.current
+              applyText(prefix ? `${prefix} ${transcript}` : transcript)
             } else {
               setError('Could not transcribe audio. Please try speaking again.')
             }
@@ -556,21 +939,22 @@ export default function CameraScanner() {
       return
     }
 
-    isListeningRef.current = false
-    setIsListeningQuestion(false)
+    activeMicTargetRef.current = null
+    setListeningTarget(null)
     setError('Microphone access denied or unavailable in this browser.')
   }
 
   const handleScan = async () => {
     if (!imageFile) return
+    stopVoiceCapture()
     setScanning(true)
     setError(null)
-    setResult(null)
+    clearScanResult()
 
     const fd = new FormData()
     fd.append('image', imageFile)
     fd.append('mode', mode)
-    fd.append('language', LANG_BCP47[lang] || 'en-IN')
+    fd.append('language', bcpLang)
     if (question.trim()) fd.append('question', question.trim())
     if (location?.lat != null) fd.append('lat', String(location.lat))
     if (location?.lon != null) fd.append('lon', String(location.lon))
@@ -586,18 +970,81 @@ export default function CameraScanner() {
     }
   }
 
+  const sendFollowUpQuestion = async (overrideText = null, isRetry = false) => {
+    const q = (overrideText ?? followUpInput).trim()
+    if (!q || followUpLoading || !result) return
+
+    if (listeningTarget === 'followup') {
+      stopVoiceCapture()
+    }
+    if (overrideText === null) {
+      setFollowUpInput('')
+    }
+
+    const historyPayload = followUpMessages
+      .filter((m) => m.role === 'user' || m.role === 'assistant')
+      .map((m) => ({ role: m.role, content: m.text }))
+
+    if (!isRetry) {
+      setFollowUpMessages((prev) => [
+        ...prev,
+        { id: `u-${Date.now()}`, role: 'user', text: q },
+      ])
+    }
+    setFollowUpLoading(true)
+
+    const scanData = result.analysis || result.result || {}
+    const scanContextPayload = {
+      ...scanData,
+      ...(result.weather_context ? { weather_context: result.weather_context } : {}),
+    }
+
+    try {
+      const res = await scanApi.followUp({
+        question: q,
+        mode: result.mode || activeMode.name,
+        language: bcpLang,
+        scan_context: scanContextPayload,
+        history: historyPayload,
+        image_base64: typeof imagePreview === 'string' && imagePreview.startsWith('data:') ? imagePreview : null,
+        ...(location?.lat != null ? { lat: location.lat } : {}),
+        ...(location?.lon != null ? { lon: location.lon } : {}),
+        ...(location?.location_name ? { location_name: location.location_name } : {}),
+      })
+      const reply = (res?.data?.reply || '').trim()
+      if (!reply) throw new Error('Empty response returned by AI.')
+
+      setFollowUpMessages((prev) => [
+        ...prev,
+        { id: `a-${Date.now()}`, role: 'assistant', text: reply },
+      ])
+    } catch (err) {
+      const detail = err.response?.data?.detail || err.message || 'Follow-up query failed.'
+      setFollowUpMessages((prev) => [
+        ...prev,
+        { id: `e-${Date.now()}`, role: 'error', text: detail, retryQuestion: q },
+      ])
+    } finally {
+      setFollowUpLoading(false)
+    }
+  }
+
   const reset = () => {
+    stopVoiceCapture()
     setImageFile(null)
     setImagePreview(null)
     setQuestion('')
     setActiveQuickPreset(null)
-    setResult(null)
+    clearScanResult()
     setError(null)
   }
 
-  const shortLang = (lang || 'en').split('-')[0].toLowerCase()
   const activeMode = MODES.find(m => m.id === mode)
   const colors = COLOR_MAP[activeMode.color]
+  const scanData = result ? (result.analysis || result.result || {}) : null
+  const sectionSpeech = scanData ? buildSectionSpeechTexts(scanData) : { diagnosis: '', solution: '', dosage: '', safety: '', full: '' }
+  const isListeningQuestion = listeningTarget === 'question'
+  const isListeningFollowUp = listeningTarget === 'followup'
 
   return (
     <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
@@ -631,7 +1078,7 @@ export default function CameraScanner() {
               return (
                 <button
                   key={m.id}
-                  onClick={() => { setMode(m.id); setResult(null) }}
+                  onClick={() => { setMode(m.id); clearScanResult() }}
                   className={`flex items-center gap-2 p-2.5 rounded-xl border-2 text-left transition-all min-w-0 ${
                     isActive
                       ? `ring-2 ${c.active} border-transparent`
@@ -741,7 +1188,7 @@ export default function CameraScanner() {
             />
             <button
               type="button"
-              onClick={toggleQuestionVoice}
+              onClick={() => toggleVoiceCapture('question')}
               disabled={scanning}
               className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-colors shrink-0 ${
                 isListeningQuestion
@@ -791,19 +1238,193 @@ export default function CameraScanner() {
         {/* Result card */}
         {result && (
           <div className={`${colors.bg} ${colors.border} border rounded-xl p-3.5 space-y-3`}>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <CheckCircle className={`w-4 h-4 ${colors.text} shrink-0`} />
-              <span className={`text-xs font-bold uppercase tracking-wide ${colors.text} truncate`}>
+              <span className={`text-xs font-bold uppercase tracking-wide ${colors.text} truncate min-w-0 flex-1`}>
                 {result.analysis?.mode_name || activeMode.name} – Live Gemini Analysis
               </span>
-              <span className="ml-auto text-[11px] text-gray-500 shrink-0">{result.file_size_kb} KB</span>
+              <span className="text-[11px] text-gray-500 shrink-0">{result.file_size_kb} KB</span>
+              <ListenButton
+                speakKey="full"
+                text={sectionSpeech.full}
+                ttsLoadingKey={ttsLoadingKey}
+                ttsPlayingKey={ttsPlayingKey}
+                onSpeak={handleSpeak}
+                uiLabels={uiLabels}
+                shortLang={shortLang}
+              />
             </div>
 
+            {ttsError && (
+              <div className="bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 text-[11px] text-amber-800">
+                {ttsError}
+              </div>
+            )}
+
             <StructuredScanReport
-              data={result.analysis || result.result || {}}
+              data={scanData || {}}
               effectiveMode={result.mode}
               onReset={reset}
+              sectionSpeech={sectionSpeech}
+              ttsLoadingKey={ttsLoadingKey}
+              ttsPlayingKey={ttsPlayingKey}
+              onSpeak={handleSpeak}
+              uiLabels={uiLabels}
+              shortLang={shortLang}
             />
+
+            {/* Continue Conversation / Follow-Up Thread */}
+            {!scanData?.is_blurry_or_unreadable && result.mode !== 'blurry' && (
+              <div className="bg-white rounded-xl border border-gray-200 p-3 space-y-3 shadow-2xs">
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-gray-100">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <MessageSquare className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <div className="min-w-0">
+                      <h4 className="text-xs font-bold text-gray-800 truncate">
+                        Ask Follow-Up Questions About This Scan
+                      </h4>
+                      {shortLang !== 'en' && (
+                        <p className="text-[11px] text-emerald-700 truncate">{uiLabels.followupTitle}</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quick suggested follow-up chips */}
+                <div className="flex flex-wrap gap-1.5">
+                  {quickChips.map((chip, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      disabled={followUpLoading}
+                      onClick={() => sendFollowUpQuestion(chip)}
+                      className="px-2.5 py-1 text-[11px] font-medium rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 transition-colors disabled:opacity-50"
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Thread messages */}
+                {followUpMessages.length > 0 && (
+                  <div className="max-h-72 overflow-y-auto space-y-2.5 pr-1">
+                    {followUpMessages.map((msg) => {
+                      if (msg.role === 'error') {
+                        return (
+                          <div
+                            key={msg.id}
+                            className="bg-red-50 border border-red-200 rounded-xl p-2.5 text-xs text-red-700 flex items-center justify-between gap-2"
+                          >
+                            <span>{msg.text}</span>
+                            {msg.retryQuestion && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setFollowUpMessages((prev) => prev.filter((m) => m.id !== msg.id))
+                                  sendFollowUpQuestion(msg.retryQuestion, true)
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold shrink-0"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                Retry
+                              </button>
+                            )}
+                          </div>
+                        )
+                      }
+
+                      const isUser = msg.role === 'user'
+                      return (
+                        <div key={msg.id} className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
+                          <div
+                            className={`max-w-[88%] rounded-2xl px-3 py-2 text-xs leading-relaxed ${
+                              isUser
+                                ? 'bg-green-600 text-white rounded-br-sm'
+                                : 'bg-gray-50 border border-gray-200 text-gray-800 rounded-bl-sm'
+                            }`}
+                          >
+                            {!isUser && (
+                              <div className="flex items-center justify-between gap-2 mb-1 pb-1 border-b border-gray-200">
+                                <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wide">
+                                  Farm Advisor
+                                </span>
+                                <ListenButton
+                                  speakKey={`followup-${msg.id}`}
+                                  text={msg.text}
+                                  ttsLoadingKey={ttsLoadingKey}
+                                  ttsPlayingKey={ttsPlayingKey}
+                                  onSpeak={handleSpeak}
+                                  uiLabels={uiLabels}
+                                  shortLang={shortLang}
+                                  compact
+                                />
+                              </div>
+                            )}
+                            <div className="whitespace-pre-wrap">{msg.text}</div>
+                          </div>
+                        </div>
+                      )
+                    })}
+                    {followUpLoading && (
+                      <div className="flex justify-start">
+                        <div className="bg-gray-50 border border-gray-200 rounded-2xl rounded-bl-sm px-3 py-2 text-xs text-gray-600 flex items-center gap-1.5">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                          <span>Thinking…</span>
+                        </div>
+                      </div>
+                    )}
+                    <div ref={followUpBottomRef} />
+                  </div>
+                )}
+
+                {followUpMessages.length === 0 && followUpLoading && (
+                  <div className="flex items-center gap-1.5 text-xs text-gray-600 py-1">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                    <span>Thinking…</span>
+                  </div>
+                )}
+
+                {/* Follow-up input + mic + send */}
+                <div className="flex items-center gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={followUpInput}
+                    onChange={(e) => setFollowUpInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault()
+                        sendFollowUpQuestion()
+                      }
+                    }}
+                    placeholder={uiLabels.followupPlaceholder}
+                    disabled={followUpLoading}
+                    className="flex-1 text-xs rounded-xl border border-gray-300 px-3 py-2 bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => toggleVoiceCapture('followup')}
+                    disabled={followUpLoading}
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-colors shrink-0 ${
+                      isListeningFollowUp
+                        ? 'bg-red-500 text-white border-red-600 animate-pulse'
+                        : 'bg-gray-100 text-gray-700 border-gray-300 hover:bg-green-50 hover:text-green-700'
+                    }`}
+                    title={isListeningFollowUp ? 'Stop listening' : 'Speak follow-up question'}
+                  >
+                    {isListeningFollowUp ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => sendFollowUpQuestion()}
+                    disabled={followUpLoading || !followUpInput.trim()}
+                    className="w-9 h-9 rounded-xl flex items-center justify-center bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shrink-0 disabled:opacity-50"
+                    title="Send follow-up question"
+                  >
+                    {followUpLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <button onClick={reset} className="mt-2 w-full text-xs text-gray-500 underline hover:text-gray-700">
               Scan another image
