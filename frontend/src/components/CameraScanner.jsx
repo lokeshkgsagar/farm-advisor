@@ -173,64 +173,6 @@ const COLOR_MAP = {
   amber: { bg: 'bg-amber-50', border: 'border-amber-200', text: 'text-amber-700', badge: 'bg-amber-100 text-amber-800', btn: 'bg-amber-600 hover:bg-amber-700', active: 'ring-amber-500 bg-amber-600 text-white' },
 }
 
-const SAMPLE_PRESETS = [
-  { label: 'Crop (Paddy)',     mode: 1, file: '/samples/sample_paddy.jpg',       name: 'sample_paddy.jpg' },
-  { label: 'Leaf Blight',      mode: 2, file: '/samples/sample_leaf_blight.jpg', name: 'sample_leaf_blight.jpg' },
-  { label: 'Pesticide Bottle', mode: 3, file: '/samples/sample_pesticide.jpg',   name: 'sample_pesticide.jpg' },
-  { label: 'Soil',             mode: 4, file: '/samples/sample_soil.jpg',        name: 'sample_soil.jpg' },
-]
-
-const QUICK_CROP_PRESETS = [
-  {
-    id: 'sugarcane_red_rot',
-    label: 'Sugarcane Red Rot / Shoot Borer',
-    mode: 2,
-    prompt: 'Check for Sugarcane Red Rot or Early Shoot Borer and give exact per-acre treatment & drainage steps.',
-  },
-  {
-    id: 'tomato_late_blight',
-    label: 'Tomato / Potato Late Blight',
-    mode: 2,
-    prompt: 'Diagnose Tomato or Potato Late Blight / Early Blight and give dosage per 15L knapsack & PHI waiting days.',
-  },
-  {
-    id: 'onion_purple_blotch',
-    label: 'Onion Purple Blotch',
-    mode: 2,
-    prompt: 'Check for Onion Purple Blotch or Stemphylium blight and recommend spray frequency.',
-  },
-  {
-    id: 'banana_sigatoka',
-    label: 'Banana Sigatoka',
-    mode: 2,
-    prompt: 'Diagnose Banana Yellow/Black Sigatoka leaf spot and give organic & chemical spray schedule.',
-  },
-  {
-    id: 'mango_anthracnose',
-    label: 'Mango Anthracnose',
-    mode: 2,
-    prompt: 'Check for Mango Anthracnose or Powdery Mildew / Hopper and give safe fruiting-stage treatment.',
-  },
-  {
-    id: 'tur_pod_borer',
-    label: 'Pulses (Tur / Chana) Pod Borer',
-    mode: 2,
-    prompt: 'Check Tur (Arhar) or Chana for Pod Borer / Wilt and give IPM dosage per acre.',
-  },
-  {
-    id: 'groundnut_tikka',
-    label: 'Oilseeds (Groundnut / Soybean)',
-    mode: 2,
-    prompt: 'Check Groundnut Tikka Leaf Spot or Soybean Rust and recommend control.',
-  },
-  {
-    id: 'horticulture_crop_guide',
-    label: 'Fruits / Veg / Sugarcane ID',
-    mode: 1,
-    prompt: 'Identify this Fruit, Vegetable, Sugarcane, Pulse, or Oilseed crop and share spacing, irrigation & yield.',
-  },
-]
-
 function formatRangeOrValue(val, unit = '') {
   if (val == null || val === '') return null
   if (typeof val === 'object') {
@@ -641,7 +583,6 @@ export default function CameraScanner() {
   const [imageFile, setImageFile] = useState(null)
   const [imagePreview, setImagePreview] = useState(null)
   const [question, setQuestion] = useState('')
-  const [activeQuickPreset, setActiveQuickPreset] = useState(null)
   const [listeningTarget, setListeningTarget] = useState(null) // null | 'question' | 'followup'
   const [scanning, setScanning] = useState(false)
   const [result, setResult] = useState(null)
@@ -782,29 +723,6 @@ export default function CameraScanner() {
     setFollowUpMessages([])
     setFollowUpInput('')
     setFollowUpLoading(false)
-  }
-
-  const applyQuickCropPreset = (preset) => {
-    setError(null)
-    clearScanResult()
-    setMode(preset.mode)
-    setQuestion(preset.prompt)
-    setActiveQuickPreset(preset.id)
-  }
-
-  const loadSamplePreset = async (preset) => {
-    try {
-      setError(null)
-      clearScanResult()
-      setMode(preset.mode)
-      const res = await fetch(preset.file)
-      const blob = await res.blob()
-      const file = new File([blob], preset.name, { type: 'image/jpeg' })
-      setImageFile(file)
-      setImagePreview(preset.file)
-    } catch {
-      setError('Failed to load sample image.')
-    }
   }
 
   const handleFileSelect = (e) => {
@@ -1034,7 +952,6 @@ export default function CameraScanner() {
     setImageFile(null)
     setImagePreview(null)
     setQuestion('')
-    setActiveQuickPreset(null)
     clearScanResult()
     setError(null)
   }
@@ -1090,50 +1007,6 @@ export default function CameraScanner() {
                     <p className={`text-xs font-bold truncate ${isActive ? 'text-white' : ''}`}>{m.name}</p>
                     <p className={`text-[10px] leading-tight truncate ${isActive ? 'text-white/80' : 'opacity-70'}`}>{modeSub}</p>
                   </div>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* Try Sample Photo Preset Buttons */}
-        <div>
-          <p className="text-xs font-semibold text-gray-500 mb-1.5 uppercase tracking-wide">Try Sample Photo</p>
-          <div className="flex flex-wrap gap-2 items-center">
-            {SAMPLE_PRESETS.map((preset, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => loadSamplePreset(preset)}
-                className="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-gray-100 hover:bg-green-50 hover:text-green-700 hover:border-green-300 border border-gray-200 text-gray-700 transition-colors text-center shrink-0 min-w-0"
-                title={`Try ${preset.label}`}
-              >
-                📸 {preset.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Pan-Indian Crop & Disease Quick-Select Presets */}
-        <div>
-          <p className="text-xs font-semibold text-gray-500 mb-1.5 uppercase tracking-wide">
-            Quick-Select Crop & Disease Prompt (Fruits, Veg, Sugarcane, Pulses, Oilseeds)
-          </p>
-          <div className="flex flex-wrap gap-1.5 items-center">
-            {QUICK_CROP_PRESETS.map((qp) => {
-              const isSelected = activeQuickPreset === qp.id
-              return (
-                <button
-                  key={qp.id}
-                  type="button"
-                  onClick={() => applyQuickCropPreset(qp)}
-                  className={`px-2.5 py-1 text-[11px] font-medium rounded-full border transition-colors ${
-                    isSelected
-                      ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs'
-                      : 'bg-emerald-50/60 hover:bg-emerald-100 text-emerald-900 border-emerald-200'
-                  }`}
-                >
-                  {qp.label}
                 </button>
               )
             })}
