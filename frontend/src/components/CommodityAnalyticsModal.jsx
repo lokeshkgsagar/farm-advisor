@@ -52,7 +52,6 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
   const displayCropName = getCommodityName(canonicalCropName) || data?.commodity?.localized_name || canonicalCropName
   const rawUnit = data?.commodity?.unit || 'quintal'
   const localizedUnit = data?.commodity?.unit_localized || getUnitLabel(rawUnit)
-  const byProducts = data?.by_products || data?.commodity?.by_products || []
 
   const formatSeasonalLabel = (label) => {
     if (!label) return ''
@@ -397,38 +396,6 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
                       .replace('{margin}', `${CURRENCY}${data.highest_modal_price - data.commodity.current_price}`)
                       .replace('{unit}', localizedUnit)}
                   </p>
-                </div>
-              )}
-
-              {/* BY-PRODUCTS & DERIVATIVES */}
-              {byProducts.length > 0 && (
-                <div className="bg-white rounded-2xl border border-amber-200 p-4 sm:p-5 shadow-sm space-y-3">
-                  <div className="flex items-center justify-between pb-2 border-b border-amber-100">
-                    <div>
-                      <h3 className="font-bold text-gray-800 text-sm">
-                        {t('markets_byproducts_title', 'By-Products & Value-Added Derivatives')}
-                      </h3>
-                      <p className="text-xs text-gray-500">
-                        {t('markets_byproducts_modal_subtitle', 'Secondary processing & derivative market benchmarks')}
-                      </p>
-                    </div>
-                    <span className="text-[11px] bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full font-semibold">
-                      {byProducts.length} {t('markets_derivatives_badge', 'Derivatives')}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {byProducts.map((bp, idx) => (
-                      <div key={idx} className="bg-amber-50/70 border border-amber-200 rounded-xl p-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="font-bold text-xs text-gray-900">{bp.name}</span>
-                          <span className="text-xs font-extrabold text-emerald-700 whitespace-nowrap">
-                            {CURRENCY}{Number(bp.price).toLocaleString('en-IN')}/{bp.unit_localized || getUnitLabel(bp.unit)}
-                          </span>
-                        </div>
-                        {bp.note && <p className="text-[11px] text-gray-600 mt-1">{bp.note}</p>}
-                      </div>
-                    ))}
-                  </div>
                 </div>
               )}
 

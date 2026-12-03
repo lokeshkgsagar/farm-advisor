@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import {
   BarChart2, TrendingUp, TrendingDown, Minus, Building2,
-  Calendar, Clock, Sparkles, Filter, Search, ArrowRight, MapPin, Package
+  Calendar, Clock, Sparkles, Filter, Search, ArrowRight, MapPin
 } from 'lucide-react'
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis,
@@ -111,7 +111,6 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
 
   const activeUnit = analytics?.commodity?.unit === 'tonne' ? 'tonne' : (analytics?.commodity?.unit || 'quintal')
   const localizedActiveUnit = analytics?.commodity?.unit_localized || getUnitLabel(activeUnit)
-  const byProducts = analytics?.by_products || analytics?.commodity?.by_products || []
   const displaySelectedCommodity = getCommodityName(analytics?.commodity?.name || selectedCommodity) || selectedCommodity
 
   const formatSeasonalLabel = (label) => {
@@ -296,44 +295,6 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
               </p>
             </div>
           </div>
-
-          {/* BY-PRODUCTS & DERIVATIVES CARDS */}
-          {byProducts.length > 0 && (
-            <div className="bg-white rounded-2xl border border-amber-200 p-4 sm:p-5 shadow-sm space-y-3">
-              <div className="flex items-center justify-between pb-2 border-b border-amber-100">
-                <div>
-                  <h3 className="font-bold text-gray-800 flex items-center gap-2 text-sm sm:text-base">
-                    <Package className="w-4 h-4 text-amber-600" />
-                    {t('markets_byproducts_title', 'By-Products & Value-Added Derivatives')} ({displaySelectedCommodity})
-                  </h3>
-                  <p className="text-xs text-gray-500">
-                    {t('markets_byproducts_subtitle', 'Secondary processing rates & value-addition benchmarks across India')}
-                  </p>
-                </div>
-                <span className="text-[11px] bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full font-semibold">
-                  {byProducts.length} {t('markets_derivatives_badge', 'Derivatives')}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                {byProducts.map((bp, idx) => (
-                  <div key={idx} className="bg-amber-50/60 border border-amber-200 rounded-xl p-3 flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <h4 className="font-bold text-gray-900 text-xs sm:text-sm leading-snug">{bp.name}</h4>
-                        <span className="text-xs font-black text-emerald-700 whitespace-nowrap">
-                          {CURRENCY}{Number(bp.price).toLocaleString('en-IN')}/{bp.unit_localized || getUnitLabel(bp.unit)}
-                        </span>
-                      </div>
-                      {bp.note && (
-                        <p className="text-[11px] text-gray-600 mt-1.5 leading-relaxed">{bp.note}</p>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
 
           {/* PANEL 1: 5-to-6 Year Seasonal Price Chart */}
           <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 shadow-sm space-y-4">
