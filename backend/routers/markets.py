@@ -17,6 +17,15 @@ from pydantic import BaseModel
 from database import get_db, SessionLocal
 import models
 import config
+import language_config
+from market_i18n import (
+    localize_by_products,
+    localize_storage_text,
+    to_short_lang,
+    translate_commodity_name,
+    translate_months_in_text,
+    translate_unit,
+)
 from location_service import resolve_state
 from commodity_catalog import (
     EXPANDED_ALIASES,
@@ -210,15 +219,19 @@ def list_available_commodities(
     location_name: Optional[str] = Query(None, description="Location name"),
     lat: Optional[float] = Query(None),
     lon: Optional[float] = Query(None),
+    language: Optional[str] = Query(None, description="Language code"),
+    lang: Optional[str] = Query(None, description="Language code alias"),
     db: Session = Depends(get_db)
 ):
     """Return all available commodities for market analytics in the resolved state."""
+    req_lang = lang or language or "en-IN"
+    short_lang = to_short_lang(req_lang, default="en")
     canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
     norm_filter = normalize_category(category) if category and category != "all" else None
 
     if canonical_state != "Karnataka":
         from routers.commodities import _fetch_state_mandi_or_cache
-        cached_items = _fetch_state_mandi_or_cache(canonical_state, district, db)
+        cached_items = _fetch_state_mandi_or_cache(canonical_state, district, db, lang=req_lang)
         if cached_items:
             if norm_filter:
                 cached_items = [r for r in cached_items if r["category"] == norm_filter]
@@ -234,20 +247,24 @@ def list_available_commodities(
         diff = c.current_price - c.previous_price
         pct = round((diff / c.previous_price) * 100, 2) if c.previous_price else 0
         trend = "up" if diff > 0 else ("down" if diff < 0 else "stable")
+        unit_val = c.unit or (cat_entry.get("unit") if cat_entry else "quintal")
+        raw_bps = c.by_products if c.by_products else (cat_entry.get("by_products", []) if cat_entry else [])
         res.append({
             "id": c.id,
             "name": c.name,
+            "localized_name": translate_commodity_name(c.name, short_lang),
             "name_kannada": c.name_kannada,
             "name_hindi": c.name_hindi,
             "category": norm_cat,
-            "unit": c.unit or (cat_entry.get("unit") if cat_entry else "quintal"),
+            "unit": unit_val,
+            "unit_localized": translate_unit(unit_val, short_lang),
             "current_price": c.current_price,
             "previous_price": c.previous_price,
             "trend": trend,
             "change_pct": pct,
             "market": c.market,
             "state": "Karnataka",
-            "by_products": c.by_products if c.by_products else (cat_entry.get("by_products", []) if cat_entry else []),
+            "by_products": localize_by_products(raw_bps, short_lang),
         })
     return res
 
@@ -261,6 +278,7 @@ def get_commodity_analytics(
     lat: Optional[float] = Query(None),
     lon: Optional[float] = Query(None),
     language: Optional[str] = Query("kn-IN", description="Language code"),
+    lang: Optional[str] = Query(None, description="Language code alias"),
     db: Session = Depends(get_db)
 ):
     """
@@ -271,6 +289,9 @@ def get_commodity_analytics(
     4. 5-to-6 Year seasonal monthly price trends (2021-2026) with peak & drop months highlighted
     5. Actionable selling timing recommendations for farmers localized in requested language
     """
+    raw_lang = lang or language or "kn-IN"
+    norm_lang = language_config.normalize_language_code(raw_lang, default="en-IN")
+    short_lang = to_short_lang(norm_lang, default="en")
     canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
     canonical_name = _resolve_commodity_name(commodity_name)
     cat_entry = find_catalog_entry(canonical_name) or find_catalog_entry(commodity_name)
@@ -394,6 +415,10 @@ def get_commodity_analytics(
     active_crop_name = commodity_dict["name"]
     if not cat_entry:
         cat_entry = find_catalog_entry(active_crop_name)
+
+    commodity_dict["localized_name"] = translate_commodity_name(active_crop_name, short_lang)
+    commodity_dict["unit_localized"] = translate_unit(commodity_dict.get("unit"), short_lang)
+    commodity_dict["by_products"] = localize_by_products(commodity_dict.get("by_products", []), short_lang)
 
     # 2. Fetch 2-Week Price History (14 days)
     history_records = (
@@ -618,12 +643,13 @@ def get_commodity_analytics(
         peak_months,
         drop_months,
         canonical_state,
-        language or "kn-IN",
+        norm_lang,
         cat_entry=cat_entry,
     )
 
     return {
         "state": canonical_state,
+        "language": norm_lang,
         "commodity": commodity_dict,
         "by_products": commodity_dict.get("by_products", []),
         "two_week_history": two_week_data,
@@ -649,6 +675,8 @@ def _generate_timing_advice(
     cat_entry: Optional[Dict[str, Any]] = None,
 ) -> dict:
     """Generate farmer selling timing advisory tailored to state crop cycles and target language."""
+    norm_lang = language_config.normalize_language_code(language, default="en-IN")
+    short_lang = to_short_lang(norm_lang, default="en")
     peaks_str = ", ".join(sorted(peaks)) if peaks else "May – July"
     drops_str = ", ".join(sorted(drops)) if drops else "December – January"
     low_crop = name.lower()
@@ -722,42 +750,54 @@ def _generate_timing_advice(
         window = "April to June"
         storage = "High (dry seed <10% moisture)"
 
+    loc_name = translate_commodity_name(name, short_lang)
+    loc_peaks = translate_months_in_text(peaks_str, short_lang)
+    loc_drops = translate_months_in_text(drops_str, short_lang)
+    loc_window_range = translate_months_in_text(window, short_lang)
+    loc_storage = localize_storage_text(storage, short_lang)
+
     # Localized headline & translation dictionary
     lang_prefixes = {
         "te-IN": {
-            "headline": f"{name} మార్కెట్ సలహా: ఆఫ్-సీజన్‌లో గరిష్ట ధర అవకాశాలు",
-            "window": f"{window} (అమ్మకానికి అనుకూల సమయం)",
-            "advice": f"గత 6 సంవత్సరాల ధరల విశ్లేషణ ప్రకారం {state} మండీలలో {peaks_str} సమయంలో గరిష్ట ధరలు లభిస్తాయి. {drops_str} పంట కోత సమయాలలో తక్కువ ధరలు ఉన్నప్పుడు తొందరపడి అమ్మకుండా గిడ్డంగి నిల్వ లేదా లోన్ సదుపాయం ఉపయోగించుకోండి.",
+            "headline": f"{loc_name} మార్కెట్ సలహా: ఆఫ్-సీజన్‌లో గరిష్ట ధర అవకాశాలు",
+            "window": loc_window_range,
+            "advice": f"గత 6 సంవత్సరాల ధరల విశ్లేషణ ప్రకారం {state} మండీలలో {loc_peaks} సమయంలో గరిష్ట ధరలు లభిస్తాయి. {loc_drops} పంట కోత సమయాలలో తక్కువ ధరలు ఉన్నప్పుడు తొందరపడి అమ్మకుండా గిడ్డంగి నిల్వ లేదా లోన్ సదుపాయం ఉపయోగించుకోండి.",
         },
         "hi-IN": {
-            "headline": f"{name} विपणन सलाह: ऑफ-सीजन में उच्चतम मूल्य के अवसर",
-            "window": f"{window} (बिक्री का सर्वोत्तम समय)",
-            "advice": f"पिछले 6 वर्षों के मंडी आंकड़ों के अनुसार {state} में {peaks_str} के दौरान अधिकतम भाव मिलते हैं। {drops_str} की आवक के दौरान औने-पौने दामों में बेचने से बचें और वैज्ञानिक भंडारण का लाभ उठाएं।",
+            "headline": f"{loc_name} विपणन सलाह: ऑफ-सीजन में उच्चतम मूल्य के अवसर",
+            "window": loc_window_range,
+            "advice": f"पिछले 6 वर्षों के मंडी आंकड़ों के अनुसार {state} में {loc_peaks} के दौरान अधिकतम भाव मिलते हैं। {loc_drops} की आवक के दौरान औने-पौने दामों में बेचने से बचें और वैज्ञानिक भंडारण का लाभ उठाएं।",
         },
         "ta-IN": {
-            "headline": f"{name} சந்தை வழிகாட்டல்: உச்ச விலை பெறும் காலம்",
-            "window": f"{window} (விற்பனை செய்ய உகந்த காலம்)",
-            "advice": f"கடந்த 6 ஆண்டுகளின் சந்தை நிலவரப்படி {state} ஒழுங்குமுறை விற்பனைக் கூடங்களில் {peaks_str} மாதங்களில் அதிக விலை கிடைக்கிறது. அவசர விற்பனையைத் தவிர்த்து சேமிப்புக் கிடங்குகளைப் பயன்படுத்துங்கள்.",
+            "headline": f"{loc_name} சந்தை வழிகாட்டல்: உச்ச விலை பெறும் காலம்",
+            "window": loc_window_range,
+            "advice": f"கடந்த 6 ஆண்டுகளின் சந்தை நிலவரப்படி {state} ஒழுங்குமுறை விற்பனைக் கூடங்களில் {loc_peaks} மாதங்களில் அதிக விலை கிடைக்கிறது. {loc_drops} அறுவடை காலத்தில் அவசர விற்பனையைத் தவிர்த்து சேமிப்புக் கிடங்குகளைப் பயன்படுத்துங்கள்.",
         },
         "mr-IN": {
-            "headline": f"{name} कृषी बाजार सल्ला: हंगामोत्तर काळात उच्च दर",
-            "window": f"{window} (विक्रीचा सर्वोत्तम काळ)",
-            "advice": f"मागील ६ वर्षांच्या बाजार आकडेवारीनुसार {state} मधील बाजार समित्यांमध्ये {peaks_str} दरम्यान उच्च दर मिळतात. {drops_str} आवक काळात घाईघाईने विक्री न करता साठवणूक करावी.",
+            "headline": f"{loc_name} कृषी बाजार सल्ला: हंगामोत्तर काळात उच्च दर",
+            "window": loc_window_range,
+            "advice": f"मागील ६ वर्षांच्या बाजार आकडेवारीनुसार {state} मधील बाजार समित्यांमध्ये {loc_peaks} दरम्यान उच्च दर मिळतात. {loc_drops} आवक काळात घाईघाईने विक्री न करता साठवणूक करावी.",
         },
         "kn-IN": {
-            "headline": f"{name} ಮಾರುಕಟ್ಟೆ ಸಲಹೆ: ಹಂಗಾಮಿಲ್ಲದ ಸಮಯದಲ್ಲಿ ಉತ್ತಮ ದರ",
-            "window": f"{window} (ಮಾರಾಟಕ್ಕೆ ಉತ್ತಮ ಸಮಯ)",
-            "advice": f"ಕಳೆದ 6 ವರ್ಷಗಳ ಎಪಿಎಂಸಿ ದರಗಳ ಪ್ರಕಾರ {state} ನಲ್ಲಿ {peaks_str} ಅವಧಿಯಲ್ಲಿ ಗರಿಷ್ಠ ಬೆಲೆ ಕಂಡುಬರುತ್ತದೆ. {drops_str} ಕೊಯ್ಲು ಸಮಯದಲ್ಲಿ ತೀವ್ರ ದರ ಇಳಿಕೆಯಾಗುವುದರಿಂದ ಗೋದಾಮು ಶೇಖರಣೆ ಲಾಭದಾಯಕ.",
+            "headline": f"{loc_name} ಮಾರುಕಟ್ಟೆ ಸಲಹೆ: ಹಂಗಾಮಿಲ್ಲದ ಸಮಯದಲ್ಲಿ ಉತ್ತಮ ದರ",
+            "window": loc_window_range,
+            "advice": f"ಕಳೆದ 6 ವರ್ಷಗಳ ಎಪಿಎಂಸಿ ದರಗಳ ಪ್ರಕಾರ {state} ನಲ್ಲಿ {loc_peaks} ಅವಧಿಯಲ್ಲಿ ಗರಿಷ್ಠ ಬೆಲೆ ಕಂಡುಬರುತ್ತದೆ. {loc_drops} ಕೊಯ್ಲು ಸಮಯದಲ್ಲಿ ತೀವ್ರ ದರ ಇಳಿಕೆಯಾಗುವುದರಿಂದ ಗೋದಾಮು ಶೇಖರಣೆ ಲಾಭದಾಯಕ.",
+        },
+        "ml-IN": {
+            "headline": f"{loc_name} വിപണി ഉപദേശം: ഓഫ്-സീസണിൽ ഉയർന്ന വിലയ്ക്ക് അവസരം",
+            "window": loc_window_range,
+            "advice": f"കഴിഞ്ഞ 6 വർഷത്തെ മണ്ഡി വിവരങ്ങൾ പ്രകാരം {state}-ൽ {loc_peaks} മാസങ്ങളിൽ ഏറ്റവും ഉയർന്ന വില ലഭിക്കുന്നു. {loc_drops} വിളവെടുപ്പ് കാലത്ത് തിടുക്കപ്പെട്ട് വിൽക്കാതെ വെയർഹൗസ് സംഭരണമോ പ്ലെഡ്ജ് ലോണോ പ്രയോജനപ്പെടുത്തുക.",
         },
     }
 
-    loc = lang_prefixes.get(language, lang_prefixes.get("en-IN"))
+    loc = lang_prefixes.get(norm_lang)
     headline_loc = loc["headline"] if loc else headline
     advice_loc = loc["advice"] if loc else advice
+    window_loc = loc["window"] if loc else loc_window_range
 
     return {
         "headline": headline_loc,
         "advice": advice_loc,
-        "best_selling_window": window,
-        "storage_feasibility": storage,
+        "best_selling_window": window_loc,
+        "storage_feasibility": loc_storage,
     }

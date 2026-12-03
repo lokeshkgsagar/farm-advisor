@@ -7,27 +7,28 @@ import { useLocationContext } from '../context/LocationContext'
 const CURRENCY = '₹'
 
 const CATEGORY_PILLS = [
-  { id: 'all', label: 'All' },
-  { id: 'fruits', label: 'Fruits' },
-  { id: 'vegetables', label: 'Vegetables' },
-  { id: 'sugarcane_cash', label: 'Sugarcane & Cash' },
-  { id: 'grains_pulses', label: 'Grains & Pulses' },
-  { id: 'oilseeds_plantation', label: 'Oilseeds & Plantation' },
+  { id: 'all', key: 'markets_cat_all', fallback: 'All' },
+  { id: 'fruits', key: 'markets_cat_fruits', fallback: 'Fruits' },
+  { id: 'vegetables', key: 'markets_cat_vegetables', fallback: 'Vegetables' },
+  { id: 'sugarcane_cash', key: 'markets_cat_sugarcane_cash', fallback: 'Sugarcane & Cash' },
+  { id: 'grains_pulses', key: 'markets_cat_grains_pulses', fallback: 'Grains & Pulses' },
+  { id: 'oilseeds_plantation', key: 'markets_cat_oilseeds_plantation', fallback: 'Oilseeds & Plantation' },
 ]
 
 function PriceTag({ item, onClick }) {
-  const { getCommodityName } = useI18n()
+  const { t, getCommodityName, getUnitLabel } = useI18n()
   const color = item.trend === 'up' ? 'text-emerald-400' : item.trend === 'down' ? 'text-red-400' : 'text-gray-300'
   const arrow = item.trend === 'up' ? '▲' : item.trend === 'down' ? '▼' : '—'
   const pct = Math.abs(item.change_pct)
-  const displayName = getCommodityName(item.name) || item.name.split(' (')[0]
-  const unitLabel = item.unit === 'tonne' ? 'tonne' : (item.unit || 'quintal')
+  const displayName = getCommodityName(item.name) || item.localized_name || item.name.split(' (')[0]
+  const rawUnit = item.unit === 'tonne' ? 'tonne' : (item.unit || 'quintal')
+  const unitLabel = item.unit_localized || getUnitLabel(rawUnit)
 
   return (
     <button
       onClick={() => onClick && onClick(item.name)}
       className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 whitespace-nowrap select-none hover:bg-gray-800 rounded transition-all cursor-pointer group shrink-0 min-w-0"
-      title={`Click to view 6-year analytics for ${item.name}`}
+      title={t('markets_ticker_tooltip', 'Click to view 6-year analytics for {commodity}').replace('{commodity}', displayName)}
     >
       <span className="text-gray-100 font-medium text-xs sm:text-sm group-hover:text-emerald-300 underline-offset-2 group-hover:underline truncate">
         {displayName}
@@ -48,35 +49,50 @@ function PriceTag({ item, onClick }) {
 
 // Full commodity rates modal
 function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
-  const { getCommodityName } = useI18n()
+  const { lang, t, getCommodityName, getStateName, getUnitLabel } = useI18n()
   const [commodities, setCommodities] = useState([])
   const [loading, setLoading] = useState(true)
   const [filterCat, setFilterCat] = useState('all')
   const [searchTerm, setSearchTerm] = useState('')
 
   useEffect(() => {
+    let active = true
+    setLoading(true)
     commodityApi.getAll(
       undefined,
       location?.state,
       location?.district,
       location?.location_name,
       location?.lat,
-      location?.lon
+      location?.lon,
+      lang
     ).then(r => {
+      if (!active) return
       setCommodities(r.data)
       setLoading(false)
-    }).catch(() => setLoading(false))
-  }, [location?.state, location?.district, location?.location_name])
+    }).catch(() => {
+      if (!active) return
+      setLoading(false)
+    })
+    return () => { active = false }
+  }, [location?.state, location?.district, location?.location_name, location?.lat, location?.lon, lang])
+
+  const localizedState = activeState ? getStateName(activeState) : t('markets_pan_india', 'Pan-India')
 
   const filtered = commodities.filter(c => {
     const matchesCat = filterCat === 'all' || c.category === filterCat
     const q = searchTerm.trim().toLowerCase()
+    const locName = (getCommodityName(c.name) || c.localized_name || '').toLowerCase()
     const matchesSearch = !q ||
       c.name.toLowerCase().includes(q) ||
-      (c.name_kannada && c.name_kannada.includes(searchTerm)) ||
-      (c.name_hindi && c.name_hindi.includes(searchTerm)) ||
+      locName.includes(q) ||
+      (c.name_kannada && c.name_kannada.toLowerCase().includes(q)) ||
+      (c.name_hindi && c.name_hindi.toLowerCase().includes(q)) ||
       (c.market && c.market.toLowerCase().includes(q)) ||
-      (Array.isArray(c.by_products) && c.by_products.some(bp => bp.name?.toLowerCase().includes(q)))
+      (Array.isArray(c.by_products) && c.by_products.some(bp =>
+        bp.name?.toLowerCase().includes(q) ||
+        bp.name_en?.toLowerCase().includes(q)
+      ))
     return matchesCat && matchesSearch
   })
 
@@ -88,9 +104,11 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
           <div>
             <h2 className="text-white font-bold text-lg flex items-center gap-2">
               <BarChart2 className="w-5 h-5 text-emerald-300" />
-              {activeState || 'Pan-India'} APMC & FRP Market Rates
+              {t('markets_all_rates_title', '{state} APMC & FRP Market Rates').replace('{state}', localizedState)}
             </h2>
-            <p className="text-emerald-200 text-xs">Click any crop to open 6-Year Analytics, By-Products & Cross-Mandi Comparison</p>
+            <p className="text-emerald-200 text-xs">
+              {t('markets_all_rates_subtitle', 'Click any crop to open 6-Year Analytics, By-Products & Cross-Mandi Comparison')}
+            </p>
           </div>
           <button onClick={onClose} className="text-white/80 hover:text-white p-1 rounded-full hover:bg-white/10">
             <X className="w-5 h-5" />
@@ -105,7 +123,7 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
                 onClick={() => setFilterCat(cat.id)}
                 className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors
                   ${filterCat === cat.id ? 'bg-emerald-600 text-white shadow-xs' : 'bg-white text-gray-600 border hover:bg-emerald-50'}`}>
-                {cat.label}
+                {t(cat.key, cat.fallback)}
               </button>
             ))}
           </div>
@@ -113,7 +131,7 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search crop, mandi, or by-product (e.g. Sugarcane, Jaggery, Mango, Tur)…"
+            placeholder={t('markets_all_rates_search_placeholder', 'Search crop, mandi, or by-product (e.g. Sugarcane, Jaggery, Mango, Tur)…')}
             className="w-full px-3 py-1.5 text-xs bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
         </div>
@@ -121,24 +139,30 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
         {/* Table */}
         <div className="overflow-y-auto flex-1">
           {loading ? (
-            <div className="flex items-center justify-center h-32 text-gray-400">Loading rates…</div>
+            <div className="flex items-center justify-center h-32 text-gray-400">
+              {t('markets_loading_rates', 'Loading rates…')}
+            </div>
           ) : filtered.length === 0 ? (
-            <div className="flex items-center justify-center h-32 text-gray-400 text-xs">No commodities match your filter.</div>
+            <div className="flex items-center justify-center h-32 text-gray-400 text-xs">
+              {t('markets_no_commodities_filter', 'No commodities match your filter.')}
+            </div>
           ) : (
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-gray-100 z-10">
                 <tr className="text-left text-xs text-gray-500 uppercase tracking-wide">
-                  <th className="px-4 py-2">Commodity (Click for Analytics)</th>
-                  <th className="px-4 py-2">Market</th>
-                  <th className="px-4 py-2 text-right">Price</th>
-                  <th className="px-4 py-2 text-right">Change</th>
+                  <th className="px-4 py-2">{t('markets_col_commodity_click', 'Commodity (Click for Analytics)')}</th>
+                  <th className="px-4 py-2">{t('markets_col_market', 'Market')}</th>
+                  <th className="px-4 py-2 text-right">{t('markets_col_price', 'Price')}</th>
+                  <th className="px-4 py-2 text-right">{t('markets_col_change', 'Change')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {filtered.map(c => {
                   const color = c.trend === 'up' ? 'text-emerald-600' : c.trend === 'down' ? 'text-red-500' : 'text-gray-500'
                   const arrow = c.trend === 'up' ? '▲' : c.trend === 'down' ? '▼' : '—'
-                  const unitLabel = c.unit === 'tonne' ? 'tonne' : (c.unit || 'quintal')
+                  const rawUnit = c.unit === 'tonne' ? 'tonne' : (c.unit || 'quintal')
+                  const unitLabel = c.unit_localized || getUnitLabel(rawUnit)
+                  const displayName = getCommodityName(c.name) || c.localized_name || c.name
                   return (
                     <tr
                       key={c.id || c.name}
@@ -150,10 +174,14 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
                     >
                       <td className="px-4 py-3">
                         <div className="font-semibold text-gray-800 flex flex-wrap items-center gap-1.5 hover:text-emerald-700">
-                          <span>{getCommodityName(c.name) || c.name}</span>
-                          <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-medium">Analytics →</span>
+                          <span>{displayName}</span>
+                          <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-medium">
+                            {t('markets_analytics_arrow', 'Analytics →')}
+                          </span>
                         </div>
-                        {c.name_kannada && <div className="text-xs text-gray-400">{c.name_kannada}</div>}
+                        {lang !== 'en' && displayName !== c.name && (
+                          <div className="text-xs text-gray-400">{c.name}</div>
+                        )}
                         {Array.isArray(c.by_products) && c.by_products.length > 0 && (
                           <div className="flex flex-wrap gap-1 mt-1">
                             {c.by_products.slice(0, 2).map((bp, i) => (
@@ -181,7 +209,8 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
         </div>
 
         <div className="px-4 py-2 text-xs text-gray-400 border-t text-center bg-gray-50">
-          Source: APMC {activeState || 'Market'} (e-NAM / Agmarknet) • Click any commodity for 6-year seasonal charts
+          {t('markets_all_rates_footer', 'Source: APMC {state} (e-NAM / Agmarknet) • Click any commodity for 6-year seasonal charts')
+            .replace('{state}', localizedState)}
         </div>
       </div>
     </div>
@@ -189,12 +218,14 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
 }
 
 export default function CommodityTicker({ onSelectCommodity }) {
+  const { lang, t, getStateName } = useI18n()
   const { location } = useLocationContext()
   const [items, setItems] = useState([])
   const [showModal, setShowModal] = useState(false)
   const [loading, setLoading] = useState(true)
 
   const activeState = location?.state || 'Karnataka'
+  const localizedState = getStateName(activeState) || activeState
 
   const fetchTicker = () => {
     commodityApi.getTicker(
@@ -202,7 +233,8 @@ export default function CommodityTicker({ onSelectCommodity }) {
       location?.district,
       location?.location_name,
       location?.lat,
-      location?.lon
+      location?.lon,
+      lang
     )
       .then(r => { setItems(r.data); setLoading(false) })
       .catch(() => setLoading(false))
@@ -213,12 +245,12 @@ export default function CommodityTicker({ onSelectCommodity }) {
     fetchTicker()
     const interval = setInterval(fetchTicker, 60000)
     return () => clearInterval(interval)
-  }, [location?.state, location?.district, location?.location_name])
+  }, [location?.state, location?.district, location?.location_name, location?.lat, location?.lon, lang])
 
   if (loading) {
     return (
       <div className="sticky top-0 z-40 h-9 bg-gray-900 flex items-center px-4 text-gray-400 text-xs animate-pulse">
-        Loading {activeState} APMC market rates…
+        {t('markets_loading_ticker', 'Loading {state} APMC market rates…').replace('{state}', localizedState)}
       </div>
     )
   }
@@ -246,7 +278,7 @@ export default function CommodityTicker({ onSelectCommodity }) {
           onClick={() => setShowModal(true)}
           className="shrink-0 flex items-center gap-1 px-2.5 sm:px-3 h-9 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold transition-colors whitespace-nowrap border-l border-gray-700 shadow-sm"
         >
-          View All <ExternalLink className="w-3 h-3 shrink-0" />
+          {t('view_all', 'View All')} <ExternalLink className="w-3 h-3 shrink-0" />
         </button>
       </div>
 

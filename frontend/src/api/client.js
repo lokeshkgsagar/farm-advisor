@@ -54,16 +54,17 @@ export const authApi = {
 }
 
 export const commodityApi = {
-  getTicker: (state, district, locationName, lat, lon) => api.get('/commodities/ticker', {
+  getTicker: (state, district, locationName, lat, lon, language) => api.get('/commodities/ticker', {
     params: {
       ...(state ? { state } : {}),
       ...(district ? { district } : {}),
       ...(locationName ? { location_name: locationName } : {}),
       ...(lat != null ? { lat } : {}),
       ...(lon != null ? { lon } : {}),
+      ...(language ? { language } : {}),
     },
   }),
-  getAll: (category, state, district, locationName, lat, lon) => api.get('/commodities/', {
+  getAll: (category, state, district, locationName, lat, lon, language) => api.get('/commodities/', {
     params: {
       ...(category ? { category } : {}),
       ...(state ? { state } : {}),
@@ -71,6 +72,7 @@ export const commodityApi = {
       ...(locationName ? { location_name: locationName } : {}),
       ...(lat != null ? { lat } : {}),
       ...(lon != null ? { lon } : {}),
+      ...(language ? { language } : {}),
     },
   }),
   simulateTick: (id) => api.post(`/commodities/${id}/simulate-tick`),
@@ -95,13 +97,14 @@ export const weatherApi = {
 }
 
 export const marketApi = {
-  getList: (state, district, locationName, lat, lon) => api.get('/markets/commodities/list', {
+  getList: (state, district, locationName, lat, lon, language) => api.get('/markets/commodities/list', {
     params: {
       ...(state ? { state } : {}),
       ...(district ? { district } : {}),
       ...(locationName ? { location_name: locationName } : {}),
       ...(lat != null ? { lat } : {}),
       ...(lon != null ? { lon } : {}),
+      ...(language ? { language } : {}),
     },
   }),
   getCommodityAnalytics: (commodityName, state, district, locationName, lat, lon, language) =>

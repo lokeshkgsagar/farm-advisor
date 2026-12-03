@@ -17,6 +17,12 @@ from commodity_catalog import (
     normalize_category,
     find_catalog_entry,
 )
+from market_i18n import (
+    localize_by_products,
+    to_short_lang,
+    translate_commodity_name,
+    translate_unit,
+)
 
 logger = logging.getLogger("commodities")
 router = APIRouter(prefix="/api/commodities", tags=["commodities"])
@@ -151,10 +157,12 @@ class ByProductOut(BaseModel):
 class CommodityOut(BaseModel):
     id: int
     name: str
+    localized_name: Optional[str] = None
     name_kannada: Optional[str]
     name_hindi: Optional[str]
     category: str
     unit: str
+    unit_localized: Optional[str] = None
     current_price: float
     previous_price: float
     min_price: Optional[float]
@@ -170,19 +178,22 @@ class CommodityOut(BaseModel):
         from_attributes = True
 
 
-def _enrich(c: models.Commodity) -> dict:
+def _enrich(c: models.Commodity, lang: Optional[str] = None) -> dict:
+    short_lang = to_short_lang(lang, default="en")
     diff = c.current_price - c.previous_price
     pct = round((diff / c.previous_price) * 100, 2) if c.previous_price else 0
     trend = "up" if diff > 0 else ("down" if diff < 0 else "stable")
     cat_entry = find_catalog_entry(c.name)
     norm_cat = normalize_category(c.category, c.name)
     unit_val = c.unit or (cat_entry["unit"] if cat_entry else "quintal")
-    by_prods = c.by_products if c.by_products else (cat_entry.get("by_products", []) if cat_entry else [])
+    raw_bps = c.by_products if c.by_products else (cat_entry.get("by_products", []) if cat_entry else [])
     return {
         **{col.name: getattr(c, col.name) for col in c.__table__.columns},
+        "localized_name": translate_commodity_name(c.name, short_lang),
         "category": norm_cat,
         "unit": unit_val,
-        "by_products": by_prods,
+        "unit_localized": translate_unit(unit_val, short_lang),
+        "by_products": localize_by_products(raw_bps, short_lang),
         "trend": trend,
         "change_pct": pct,
     }
@@ -238,8 +249,9 @@ def _build_state_catalog_records(state: str, district: Optional[str]) -> List[Di
     return records
 
 
-def _fetch_state_mandi_or_cache(state: str, district: Optional[str], db: Session) -> List[dict]:
+def _fetch_state_mandi_or_cache(state: str, district: Optional[str], db: Session, lang: Optional[str] = None) -> List[dict]:
     """Fetch state mandi prices from SQLite TTL cache, data.gov.in (if configured), or structured fallback."""
+    short_lang = to_short_lang(lang, default="en")
     cutoff = datetime.utcnow() - timedelta(hours=CACHE_TTL_HOURS)
     cached = (
         db.query(models.MandiPriceCache)
@@ -264,13 +276,17 @@ def _fetch_state_mandi_or_cache(state: str, district: Optional[str], db: Session
             diff = r.modal_price - (r.previous_price or r.modal_price)
             pct = round((diff / r.previous_price) * 100, 2) if r.previous_price else 0.0
             trend = "up" if diff > 0 else ("down" if diff < 0 else "stable")
+            unit_val = r.unit or (cat_entry.get("unit") if cat_entry else "quintal")
+            raw_bps = r.by_products if r.by_products else (cat_entry.get("by_products", []) if cat_entry else [])
             out.append({
                 "id": r.commodity_id or (10000 + r.id),
                 "name": r.commodity,
+                "localized_name": translate_commodity_name(r.commodity, short_lang),
                 "name_kannada": cat_entry.get("name_kannada") if cat_entry else None,
                 "name_hindi": cat_entry.get("name_hindi") if cat_entry else None,
                 "category": normalize_category(r.category, r.commodity),
-                "unit": r.unit or (cat_entry.get("unit") if cat_entry else "quintal"),
+                "unit": unit_val,
+                "unit_localized": translate_unit(unit_val, short_lang),
                 "current_price": r.modal_price,
                 "previous_price": r.previous_price or r.modal_price,
                 "min_price": r.min_price,
@@ -279,7 +295,7 @@ def _fetch_state_mandi_or_cache(state: str, district: Optional[str], db: Session
                 "state": r.state,
                 "trend": trend,
                 "change_pct": pct,
-                "by_products": r.by_products if r.by_products else (cat_entry.get("by_products", []) if cat_entry else []),
+                "by_products": localize_by_products(raw_bps, short_lang),
                 "updated_at": r.cached_at,
             })
         return out
@@ -381,10 +397,12 @@ def _fetch_state_mandi_or_cache(state: str, district: Optional[str], db: Session
         out.append({
             "id": cid,
             "name": item["name"],
+            "localized_name": translate_commodity_name(item["name"], short_lang),
             "name_kannada": item.get("name_kannada"),
             "name_hindi": item.get("name_hindi"),
             "category": norm_cat,
             "unit": unit_val,
+            "unit_localized": translate_unit(unit_val, short_lang),
             "current_price": item["modal"],
             "previous_price": prev_p,
             "min_price": item["min"],
@@ -393,7 +411,7 @@ def _fetch_state_mandi_or_cache(state: str, district: Optional[str], db: Session
             "state": state,
             "trend": trend,
             "change_pct": pct,
-            "by_products": by_prods,
+            "by_products": localize_by_products(by_prods, short_lang),
             "updated_at": now,
         })
     if live_records:
@@ -413,20 +431,23 @@ def list_commodities(
     location_name: Optional[str] = Query(None, description="Location name"),
     lat: Optional[float] = Query(None),
     lon: Optional[float] = Query(None),
+    language: Optional[str] = Query(None, description="Language code"),
+    lang: Optional[str] = Query(None, description="Language code alias"),
     db: Session = Depends(get_db)
 ):
     """Return commodities, dynamically filtered by resolved Indian state, district, or category."""
+    req_lang = lang or language or "en-IN"
     canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
     norm_filter = normalize_category(category) if category and category != "all" else None
 
     if canonical_state != "Karnataka":
-        state_rows = _fetch_state_mandi_or_cache(canonical_state, district, db)
+        state_rows = _fetch_state_mandi_or_cache(canonical_state, district, db, lang=req_lang)
         if state_rows:
             if norm_filter:
                 state_rows = [r for r in state_rows if r["category"] == norm_filter]
             return state_rows
 
-    commodities = [_enrich(c) for c in db.query(models.Commodity).all()]
+    commodities = [_enrich(c, lang=req_lang) for c in db.query(models.Commodity).all()]
     if norm_filter:
         commodities = [c for c in commodities if c["category"] == norm_filter]
     return commodities
@@ -439,16 +460,19 @@ def ticker_commodities(
     location_name: Optional[str] = Query(None, description="Location name"),
     lat: Optional[float] = Query(None),
     lon: Optional[float] = Query(None),
+    language: Optional[str] = Query(None, description="Language code"),
+    lang: Optional[str] = Query(None, description="Language code alias"),
     db: Session = Depends(get_db)
 ):
     """
     Return headline commodities shown in the sticky ticker bar for the resolved state.
     Covers Fruits, Vegetables, Sugarcane (Rs/tonne), Grains & Pulses, and Oilseeds & Plantation.
     """
+    req_lang = lang or language or "en-IN"
     canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
 
     if canonical_state != "Karnataka":
-        state_rows = _fetch_state_mandi_or_cache(canonical_state, district, db)
+        state_rows = _fetch_state_mandi_or_cache(canonical_state, district, db, lang=req_lang)
         if state_rows:
             # Ensure Sugarcane + diverse categories appear in ticker
             headline_rows = state_rows[:10]
@@ -478,16 +502,23 @@ def ticker_commodities(
         .all()
     )
     order_map = {n: idx for idx, n in enumerate(names_filter)}
-    enriched = [_enrich(c) for c in commodities]
+    enriched = [_enrich(c, lang=req_lang) for c in commodities]
     enriched.sort(key=lambda x: order_map.get(x["name"], 999))
     return enriched
 
 
 @router.get("/{commodity_id}", response_model=CommodityOut)
-def get_commodity(commodity_id: int, db: Session = Depends(get_db)):
+def get_commodity(
+    commodity_id: int,
+    language: Optional[str] = Query(None, description="Language code"),
+    lang: Optional[str] = Query(None, description="Language code alias"),
+    db: Session = Depends(get_db),
+):
+    req_lang = lang or language or "en-IN"
+    short_lang = to_short_lang(req_lang, default="en")
     c = db.query(models.Commodity).filter(models.Commodity.id == commodity_id).first()
     if c:
-        return _enrich(c)
+        return _enrich(c, lang=req_lang)
 
     # Check in cached items
     cached = db.query(models.MandiPriceCache).filter(
@@ -499,13 +530,17 @@ def get_commodity(commodity_id: int, db: Session = Depends(get_db)):
         diff = cached.modal_price - (cached.previous_price or cached.modal_price)
         pct = round((diff / cached.previous_price) * 100, 2) if cached.previous_price else 0.0
         trend = "up" if diff > 0 else ("down" if diff < 0 else "stable")
+        unit_val = cached.unit or (cat_entry.get("unit") if cat_entry else "quintal")
+        raw_bps = cached.by_products if cached.by_products else (cat_entry.get("by_products", []) if cat_entry else [])
         return {
             "id": commodity_id,
             "name": cached.commodity,
+            "localized_name": translate_commodity_name(cached.commodity, short_lang),
             "name_kannada": cat_entry.get("name_kannada") if cat_entry else None,
             "name_hindi": cat_entry.get("name_hindi") if cat_entry else None,
             "category": normalize_category(cached.category, cached.commodity),
-            "unit": cached.unit or (cat_entry.get("unit") if cat_entry else "quintal"),
+            "unit": unit_val,
+            "unit_localized": translate_unit(unit_val, short_lang),
             "current_price": cached.modal_price,
             "previous_price": cached.previous_price or cached.modal_price,
             "min_price": cached.min_price,
@@ -514,7 +549,7 @@ def get_commodity(commodity_id: int, db: Session = Depends(get_db)):
             "state": cached.state,
             "trend": trend,
             "change_pct": pct,
-            "by_products": cached.by_products if cached.by_products else (cat_entry.get("by_products", []) if cat_entry else []),
+            "by_products": localize_by_products(raw_bps, short_lang),
             "updated_at": cached.cached_at,
         }
 
