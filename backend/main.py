@@ -57,19 +57,22 @@ if _raw_origins:
         for origin in _raw_origins.split(",")
         if origin.strip()
     ]
-    if "*" not in _allowed_origins and "http://localhost:5173" not in _allowed_origins:
-        _allowed_origins.append("http://localhost:5173")
+    for default_origin in ("http://localhost:5173", "https://farm-advisor-2ni.pages.dev"):
+        if "*" not in _allowed_origins and default_origin not in _allowed_origins:
+            _allowed_origins.append(default_origin)
 else:
     _allowed_origins = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:3000",
+        "https://farm-advisor-2ni.pages.dev",
     ]
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins,
-    allow_credentials=("*" not in _allowed_origins),
+    allow_origin_regex=r"https://.*\.pages\.dev",
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
