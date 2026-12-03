@@ -306,6 +306,150 @@ function buildSectionSpeechTexts(data) {
   return { diagnosis, solution, dosage: dosageText, safety, full }
 }
 
+function renderInlineFormatting(text) {
+  if (!text) return null
+  const parts = String(text).split(/(\*\*[^*]+\*\*)/g)
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-gray-900">
+          {part.slice(2, -2)}
+        </strong>
+      )
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>
+  })
+}
+
+function FormattedMessageText({ text }) {
+  if (!text) return null
+  const lines = String(text).replace(/\r\n/g, '\n').split('\n')
+  const blocks = []
+  let paragraphLines = []
+  let listItems = []
+  let listType = null // 'ul' | 'ol'
+
+  const flushParagraph = () => {
+    if (paragraphLines.length > 0) {
+      blocks.push({ type: 'p', content: paragraphLines.join('\n') })
+      paragraphLines = []
+    }
+  }
+
+  const flushList = () => {
+    if (listItems.length > 0) {
+      blocks.push({ type: listType, items: listItems })
+      listItems = []
+      listType = null
+    }
+  }
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim()
+    if (!trimmed) {
+      flushParagraph()
+      flushList()
+      continue
+    }
+
+    const headingMatch = trimmed.match(/^#{1,4}\s+(.+)$/)
+    if (headingMatch) {
+      flushParagraph()
+      flushList()
+      blocks.push({ type: 'h', content: headingMatch[1] })
+      continue
+    }
+
+    const bulletMatch = trimmed.match(/^[-*•]\s+(.+)$/)
+    if (bulletMatch) {
+      flushParagraph()
+      if (listType && listType !== 'ul') flushList()
+      listType = 'ul'
+      listItems.push(bulletMatch[1])
+      continue
+    }
+
+    const orderedMatch = trimmed.match(/^(\d+)[.)]\s+(.+)$/)
+    if (orderedMatch) {
+      flushParagraph()
+      if (listType && listType !== 'ol') flushList()
+      listType = 'ol'
+      listItems.push({ num: orderedMatch[1], text: orderedMatch[2] })
+      continue
+    }
+
+    flushList()
+    paragraphLines.push(trimmed)
+  }
+
+  flushParagraph()
+  flushList()
+
+  return (
+    <div className="w-full space-y-3 text-left">
+      {blocks.map((block, idx) => {
+        if (block.type === 'h') {
+          return (
+            <h5
+              key={idx}
+              className="text-[15px] sm:text-base font-bold text-gray-900 leading-snug pt-1"
+            >
+              {renderInlineFormatting(block.content)}
+            </h5>
+          )
+        }
+        if (block.type === 'ul') {
+          return (
+            <ul key={idx} className="w-full space-y-2.5 pl-1">
+              {block.items.map((item, i) => (
+                <li
+                  key={i}
+                  className="flex items-start gap-2.5 text-[15px] sm:text-base text-gray-800 leading-relaxed"
+                >
+                  <span
+                    className="mt-2.5 w-1.5 h-1.5 rounded-full bg-emerald-600 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="flex-1 min-w-0 break-words">
+                    {renderInlineFormatting(item)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )
+        }
+        if (block.type === 'ol') {
+          return (
+            <ol key={idx} className="w-full space-y-2.5 pl-1">
+              {block.items.map((item, i) => (
+                <li
+                  key={i}
+                  className="flex items-start gap-2.5 text-[15px] sm:text-base text-gray-800 leading-relaxed"
+                >
+                  <span className="font-semibold text-emerald-700 shrink-0">
+                    {item.num}.
+                  </span>
+                  <span className="flex-1 min-w-0 break-words">
+                    {renderInlineFormatting(item.text)}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )
+        }
+        return (
+          <p
+            key={idx}
+            className="w-full text-[15px] sm:text-base text-gray-800 leading-relaxed whitespace-pre-line break-words"
+          >
+            {renderInlineFormatting(block.content)}
+          </p>
+        )
+      })}
+    </div>
+  )
+}
+
 function SectionBlock({
   icon: Icon,
   title,
@@ -320,11 +464,13 @@ function SectionBlock({
   children,
 }) {
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-3 space-y-2 shadow-2xs">
-      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-gray-100">
-        <div className="flex items-center gap-1.5 min-w-0">
+    <div className="w-full bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 space-y-3.5 shadow-sm text-left">
+      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
+        <div className="flex items-center gap-2 min-w-0">
           <Icon className={`w-4 h-4 shrink-0 ${accentClass}`} />
-          <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700 truncate">{title}</h4>
+          <h4 className="text-xs sm:text-[13px] font-bold uppercase tracking-wider text-gray-700 leading-snug">
+            {title}
+          </h4>
         </div>
         {onSpeak && speakTextValue && (
           <ListenButton
@@ -339,7 +485,7 @@ function SectionBlock({
           />
         )}
       </div>
-      <div className="space-y-1.5">{children}</div>
+      <div className="w-full space-y-3.5 text-left">{children}</div>
     </div>
   )
 }
@@ -347,9 +493,11 @@ function SectionBlock({
 function Row({ label, value }) {
   if (!value) return null
   return (
-    <div className="flex gap-2">
-      <p className="text-xs font-semibold text-gray-500 w-28 flex-shrink-0">{label}</p>
-      <p className="text-xs text-gray-800 flex-1 leading-relaxed">{value}</p>
+    <div className="w-full flex flex-col gap-1 text-left">
+      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</p>
+      <p className="w-full text-[15px] sm:text-base text-gray-800 leading-relaxed whitespace-pre-line break-words">
+        {value}
+      </p>
     </div>
   )
 }
@@ -357,12 +505,21 @@ function Row({ label, value }) {
 function BulletList({ label, items, badgeClass = 'bg-gray-50 text-gray-800' }) {
   if (!Array.isArray(items) || items.length === 0) return null
   return (
-    <div>
-      {label && <p className="text-[11px] font-semibold text-gray-500 mb-1">{label}</p>}
-      <ul className="space-y-1">
+    <div className="w-full space-y-2 text-left">
+      {label && (
+        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</p>
+      )}
+      <ul className="w-full space-y-2.5">
         {items.map((item, idx) => (
-          <li key={idx} className={`text-xs rounded-lg px-2.5 py-1.5 ${badgeClass}`}>
-            • {item}
+          <li
+            key={idx}
+            className={`w-full flex items-start gap-3 rounded-xl px-4 py-2.5 text-[15px] sm:text-base leading-relaxed text-left ${badgeClass}`}
+          >
+            <span
+              className="mt-2.5 w-1.5 h-1.5 rounded-full bg-current opacity-70 shrink-0"
+              aria-hidden="true"
+            />
+            <span className="flex-1 min-w-0 break-words">{item}</span>
           </li>
         ))}
       </ul>
@@ -383,19 +540,19 @@ function StructuredScanReport({
 }) {
   if (data.is_blurry_or_unreadable || effectiveMode === 'blurry') {
     return (
-      <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 space-y-3">
-        <div className="flex items-start gap-2.5">
+      <div className="w-full bg-amber-50 border border-amber-300 rounded-2xl p-4 sm:p-5 space-y-3 text-left">
+        <div className="flex items-start gap-3">
           <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <h4 className="text-sm font-bold text-amber-900">Photo Too Blurry or Unclear</h4>
-            <p className="text-xs text-amber-800 leading-relaxed">
+          <div className="space-y-1.5 min-w-0 flex-1">
+            <h4 className="text-base font-bold text-amber-900">Photo Too Blurry or Unclear</h4>
+            <p className="text-[15px] sm:text-base text-amber-800 leading-relaxed">
               {data.retake_photo_message || data.formatted_whatsapp_reply || 'Please retake a closer, sharper, well-lit photo so the label or crop symptoms can be read accurately.'}
             </p>
           </div>
         </div>
         <button
           onClick={onReset}
-          className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold"
+          className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold"
         >
           Retake / Upload Clear Photo
         </button>
@@ -411,15 +568,17 @@ function StructuredScanReport({
   const yieldText = formatRangeOrValue(data.expected_yield_tons_per_ha, 't/ha')
 
   return (
-    <div className="space-y-3">
+    <div className="w-full space-y-4 text-left">
       {/* Direct Answer to Farmer's Question */}
       {data.direct_answer_to_question && (
-        <div className="bg-emerald-600 text-white rounded-xl p-3 space-y-1 shadow-xs">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-emerald-100">
-            <MessageSquare className="w-3.5 h-3.5" />
+        <div className="w-full bg-emerald-600 text-white rounded-2xl p-4 sm:p-5 space-y-2 shadow-sm text-left">
+          <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-emerald-100">
+            <MessageSquare className="w-4 h-4 shrink-0" />
             Answer to Your Question
           </div>
-          <p className="text-xs leading-relaxed">{data.direct_answer_to_question}</p>
+          <p className="w-full text-[15px] sm:text-base leading-relaxed whitespace-pre-line break-words">
+            {data.direct_answer_to_question}
+          </p>
         </div>
       )}
 
@@ -464,11 +623,11 @@ function StructuredScanReport({
 
         {data.soil_type && <Row label="Soil Type" value={data.soil_type} />}
         {data.characteristics && typeof data.characteristics === 'object' && Object.values(data.characteristics).some(Boolean) && (
-          <div className="grid grid-cols-2 gap-1.5 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
             {Object.entries(data.characteristics).map(([k, v]) => v ? (
-              <div key={k} className="bg-amber-50 rounded-lg p-2">
-                <p className="text-[10px] text-amber-600 capitalize">{k.replace(/_/g, ' ')}</p>
-                <p className="text-xs font-semibold text-amber-900">{v}</p>
+              <div key={k} className="w-full bg-amber-50 rounded-xl px-4 py-2.5 text-left">
+                <p className="text-xs font-medium text-amber-700 capitalize">{k.replace(/_/g, ' ')}</p>
+                <p className="text-[15px] sm:text-base font-semibold text-amber-900 leading-relaxed">{v}</p>
               </div>
             ) : null)}
           </div>
@@ -500,16 +659,16 @@ function StructuredScanReport({
         <BulletList label="Cultivation Steps" items={data.cultivation_steps} badgeClass="bg-green-50 text-green-800" />
         <BulletList label="Soil Amendments" items={data.amendments_recommended} badgeClass="bg-amber-50 text-amber-900" />
         {Array.isArray(data.ranked_suitable_crops) && data.ranked_suitable_crops.length > 0 && (
-          <div className="space-y-1.5 pt-1">
-            <p className="text-[11px] font-semibold text-gray-500">Recommended Crops</p>
+          <div className="w-full space-y-2.5 pt-1 text-left">
+            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Recommended Crops</p>
             {data.ranked_suitable_crops.map((c, idx) => (
-              <div key={idx} className="flex gap-2 items-start bg-green-50 rounded-lg p-2">
-                <span className="w-5 h-5 rounded-full bg-green-600 text-white text-[10px] flex items-center justify-center font-bold shrink-0">
+              <div key={idx} className="w-full flex gap-3 items-start bg-green-50 rounded-xl px-4 py-3 text-left">
+                <span className="w-6 h-6 rounded-full bg-green-600 text-white text-xs flex items-center justify-center font-bold shrink-0 mt-0.5">
                   {c.rank || idx + 1}
                 </span>
-                <div>
-                  <p className="text-xs font-semibold text-gray-800">{c.crop}</p>
-                  <p className="text-[11px] text-gray-600">{c.reason}</p>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="text-[15px] sm:text-base font-semibold text-gray-900 leading-snug">{c.crop}</p>
+                  <p className="text-[15px] sm:text-base text-gray-700 leading-relaxed">{c.reason}</p>
                 </div>
               </div>
             ))}
@@ -532,7 +691,7 @@ function StructuredScanReport({
         shortLang={shortLang}
       >
         {hasDosage && (
-          <div className="bg-blue-50 rounded-lg p-2.5 space-y-1">
+          <div className="w-full bg-blue-50/80 rounded-xl px-4 py-3 space-y-3 text-left">
             {dosage.per_litre && <Row label="Per Litre" value={dosage.per_litre} />}
             {dosage.per_knapsack_15L && <Row label="Per 15L Knapsack" value={dosage.per_knapsack_15L} />}
             {dosage.per_barrel_200L && <Row label="Per 200L Barrel" value={dosage.per_barrel_200L} />}
@@ -1309,10 +1468,10 @@ export default function CameraScanner() {
 
         {/* Result card */}
         {result && (
-          <div className={`${colors.bg} ${colors.border} border rounded-xl p-3.5 space-y-3`}>
+          <div className={`${colors.bg} ${colors.border} border rounded-2xl p-3 sm:p-4 space-y-4`}>
             <div className="flex items-center gap-2 flex-wrap">
               <CheckCircle className={`w-4 h-4 ${colors.text} shrink-0`} />
-              <span className={`text-xs font-bold uppercase tracking-wide ${colors.text} truncate min-w-0 flex-1`}>
+              <span className={`text-xs font-bold uppercase tracking-wide ${colors.text} min-w-0 flex-1 leading-snug`}>
                 {result.analysis?.mode_name || activeMode.name} – Live Gemini Analysis
               </span>
               <span className="text-[11px] text-gray-500 shrink-0">{result.file_size_kb} KB</span>
@@ -1328,7 +1487,7 @@ export default function CameraScanner() {
             </div>
 
             {ttsError && (
-              <div className="bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 text-[11px] text-amber-800">
+              <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 text-sm text-amber-800 text-left">
                 {ttsError}
               </div>
             )}
@@ -1347,30 +1506,30 @@ export default function CameraScanner() {
 
             {/* Continue Conversation / Follow-Up Thread */}
             {!scanData?.is_blurry_or_unreadable && result.mode !== 'blurry' && (
-              <div className="bg-white rounded-xl border border-gray-200 p-3 space-y-3 shadow-2xs">
-                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-gray-100">
-                  <div className="flex items-center gap-1.5 min-w-0">
+              <div className="w-full bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 space-y-4 shadow-sm text-left">
+                <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
+                  <div className="flex items-center gap-2 min-w-0">
                     <MessageSquare className="w-4 h-4 text-emerald-600 shrink-0" />
                     <div className="min-w-0">
-                      <h4 className="text-xs font-bold text-gray-800 truncate">
+                      <h4 className="text-sm font-bold text-gray-800 leading-snug">
                         Ask Follow-Up Questions About This Scan
                       </h4>
                       {shortLang !== 'en' && (
-                        <p className="text-[11px] text-emerald-700 truncate">{uiLabels.followupTitle}</p>
+                        <p className="text-xs text-emerald-700 leading-snug">{uiLabels.followupTitle}</p>
                       )}
                     </div>
                   </div>
                 </div>
 
                 {/* Quick suggested follow-up chips */}
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-2">
                   {quickChips.map((chip, idx) => (
                     <button
                       key={idx}
                       type="button"
                       disabled={followUpLoading}
                       onClick={() => sendFollowUpQuestion(chip)}
-                      className="px-2.5 py-1 text-[11px] font-medium rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 transition-colors disabled:opacity-50"
+                      className="px-3 py-1.5 text-xs sm:text-[13px] font-medium rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 transition-colors disabled:opacity-50 text-left"
                     >
                       {chip}
                     </button>
@@ -1379,15 +1538,15 @@ export default function CameraScanner() {
 
                 {/* Thread messages */}
                 {followUpMessages.length > 0 && (
-                  <div className="max-h-72 overflow-y-auto space-y-2.5 pr-1">
+                  <div className="w-full space-y-4">
                     {followUpMessages.map((msg) => {
                       if (msg.role === 'error') {
                         return (
                           <div
                             key={msg.id}
-                            className="bg-red-50 border border-red-200 rounded-xl p-2.5 text-xs text-red-700 flex items-center justify-between gap-2"
+                            className="w-full bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-[15px] sm:text-base text-red-700 flex flex-wrap items-center justify-between gap-2 text-left leading-relaxed"
                           >
-                            <span>{msg.text}</span>
+                            <span className="flex-1 min-w-0">{msg.text}</span>
                             {msg.retryQuestion && (
                               <button
                                 type="button"
@@ -1395,9 +1554,9 @@ export default function CameraScanner() {
                                   setFollowUpMessages((prev) => prev.filter((m) => m.id !== msg.id))
                                   sendFollowUpQuestion(msg.retryQuestion, true)
                                 }}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold shrink-0"
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shrink-0"
                               >
-                                <RotateCcw className="w-3 h-3" />
+                                <RotateCcw className="w-3.5 h-3.5" />
                                 Retry
                               </button>
                             )}
@@ -1406,41 +1565,43 @@ export default function CameraScanner() {
                       }
 
                       const isUser = msg.role === 'user'
+                      if (isUser) {
+                        return (
+                          <div key={msg.id} className="w-full flex justify-end">
+                            <div className="max-w-[90%] sm:max-w-[82%] rounded-2xl rounded-br-sm bg-green-600 text-white px-4 py-2.5 text-[15px] sm:text-base leading-relaxed text-left">
+                              <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+                            </div>
+                          </div>
+                        )
+                      }
+
                       return (
-                        <div key={msg.id} className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
-                          <div
-                            className={`max-w-[88%] rounded-2xl px-3 py-2 text-xs leading-relaxed ${
-                              isUser
-                                ? 'bg-green-600 text-white rounded-br-sm'
-                                : 'bg-gray-50 border border-gray-200 text-gray-800 rounded-bl-sm'
-                            }`}
-                          >
-                            {!isUser && (
-                              <div className="flex items-center justify-between gap-2 mb-1 pb-1 border-b border-gray-200">
-                                <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wide">
-                                  Farm Advisor
-                                </span>
-                                <ListenButton
-                                  speakKey={`followup-${msg.id}`}
-                                  text={msg.text}
-                                  ttsLoadingKey={ttsLoadingKey}
-                                  ttsPlayingKey={ttsPlayingKey}
-                                  onSpeak={handleSpeak}
-                                  uiLabels={uiLabels}
-                                  shortLang={shortLang}
-                                  compact
-                                />
-                              </div>
-                            )}
-                            <div className="whitespace-pre-wrap">{msg.text}</div>
+                        <div key={msg.id} className="w-full">
+                          <div className="w-full rounded-2xl bg-gray-50 border border-gray-200 text-gray-800 px-4 py-3.5 text-left space-y-3">
+                            <div className="flex items-center justify-between gap-2 pb-2 border-b border-gray-200">
+                              <span className="text-xs font-bold text-emerald-700 uppercase tracking-wide">
+                                Farm Advisor
+                              </span>
+                              <ListenButton
+                                speakKey={`followup-${msg.id}`}
+                                text={msg.text}
+                                ttsLoadingKey={ttsLoadingKey}
+                                ttsPlayingKey={ttsPlayingKey}
+                                onSpeak={handleSpeak}
+                                uiLabels={uiLabels}
+                                shortLang={shortLang}
+                                compact
+                              />
+                            </div>
+                            <FormattedMessageText text={msg.text} />
                           </div>
                         </div>
                       )
                     })}
                     {followUpLoading && (
-                      <div className="flex justify-start">
-                        <div className="bg-gray-50 border border-gray-200 rounded-2xl rounded-bl-sm px-3 py-2 text-xs text-gray-600 flex items-center gap-1.5">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                      <div className="w-full">
+                        <div className="w-full bg-gray-50 border border-gray-200 rounded-2xl px-4 py-3 text-[15px] sm:text-base text-gray-600 flex items-center gap-2 text-left">
+                          <Loader2 className="w-4 h-4 animate-spin text-emerald-600 shrink-0" />
                           <span>Thinking…</span>
                         </div>
                       </div>
@@ -1450,8 +1611,8 @@ export default function CameraScanner() {
                 )}
 
                 {followUpMessages.length === 0 && followUpLoading && (
-                  <div className="flex items-center gap-1.5 text-xs text-gray-600 py-1">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                  <div className="w-full bg-gray-50 border border-gray-200 rounded-2xl px-4 py-3 text-[15px] sm:text-base text-gray-600 flex items-center gap-2 text-left">
+                    <Loader2 className="w-4 h-4 animate-spin text-emerald-600 shrink-0" />
                     <span>Thinking…</span>
                   </div>
                 )}
@@ -1476,7 +1637,7 @@ export default function CameraScanner() {
                     }}
                     placeholder={uiLabels.followupPlaceholder}
                     disabled={followUpLoading || transcribingTarget === 'followup'}
-                    className="flex-1 text-xs rounded-xl border border-gray-300 px-3 py-2 bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="flex-1 min-w-0 text-[15px] sm:text-base rounded-xl border border-gray-300 px-3.5 py-2.5 bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                   <button
                     type="button"
@@ -1491,7 +1652,7 @@ export default function CameraScanner() {
                       WebkitUserSelect: 'none',
                       userSelect: 'none',
                     }}
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-colors shrink-0 select-none ${
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center border transition-colors shrink-0 select-none ${
                       isListeningFollowUp
                         ? 'bg-red-500 text-white border-red-600 animate-pulse'
                         : 'bg-gray-100 text-gray-700 border-gray-300 hover:bg-green-50 hover:text-green-700'
@@ -1511,7 +1672,7 @@ export default function CameraScanner() {
                     type="button"
                     onClick={() => sendFollowUpQuestion()}
                     disabled={followUpLoading || !followUpInput.trim()}
-                    className="w-9 h-9 rounded-xl flex items-center justify-center bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shrink-0 disabled:opacity-50"
+                    className="w-10 h-10 rounded-xl flex items-center justify-center bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shrink-0 disabled:opacity-50"
                     title="Send follow-up question"
                   >
                     {followUpLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
