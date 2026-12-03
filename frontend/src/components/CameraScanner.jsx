@@ -8,6 +8,13 @@ import {
 import { scanApi, voiceApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
 import { useLocationContext } from '../context/LocationContext'
+import {
+  isMobileOrTouchDevice,
+  getAudioFileExtension,
+  createAudioMediaRecorder,
+  requestMicrophoneStream,
+  formatMicError,
+} from '../utils/audioCapture'
 
 const LANG_BCP47 = {
   kn: 'kn-IN',
@@ -575,6 +582,42 @@ function StructuredScanReport({
   )
 }
 
+function VoiceStatusBanner({ isListening, isTranscribing, errorMessage, onDismissError }) {
+  if (!isListening && !isTranscribing && !errorMessage) return null
+  return (
+    <div className="space-y-1">
+      {isListening && (
+        <div className="flex items-center gap-1.5 text-xs font-medium text-red-600 px-1">
+          <span className="inline-block w-2 h-2 rounded-full bg-red-500 animate-ping" />
+          <span>Listening... Tap to stop</span>
+        </div>
+      )}
+      {isTranscribing && (
+        <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 px-1">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          <span>Transcribing audio…</span>
+        </div>
+      )}
+      {errorMessage && (
+        <div className="bg-red-50 border border-red-200 rounded-xl px-2.5 py-1.5 text-xs text-red-700 flex items-start justify-between gap-2">
+          <div className="flex items-start gap-1.5 min-w-0">
+            <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0 mt-0.5" />
+            <span className="break-words">{errorMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onDismissError}
+            className="text-red-500 hover:text-red-700 font-bold shrink-0 px-1"
+            aria-label="Dismiss microphone error"
+          >
+            ×
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function CameraScanner() {
   const { lang } = useI18n()
   const { location } = useLocationContext()
@@ -584,6 +627,8 @@ export default function CameraScanner() {
   const [imagePreview, setImagePreview] = useState(null)
   const [question, setQuestion] = useState('')
   const [listeningTarget, setListeningTarget] = useState(null) // null | 'question' | 'followup'
+  const [transcribingTarget, setTranscribingTarget] = useState(null) // null | 'question' | 'followup'
+  const [micError, setMicError] = useState(null) // { target, message } | null
   const [scanning, setScanning] = useState(false)
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
@@ -606,6 +651,10 @@ export default function CameraScanner() {
   const liveTranscriptRef = useRef('')
   const prefixTextRef = useRef('')
   const activeMicTargetRef = useRef(null)
+  const recordingActiveStartTimeRef = useRef(0)
+  const stopDelayTimerRef = useRef(null)
+  const handledByPointerRef = useRef(false)
+  const wasRecordingOnDownRef = useRef(false)
   const audioRef = useRef(null)
   const audioUrlRef = useRef(null)
   const followUpBottomRef = useRef(null)
@@ -639,6 +688,23 @@ export default function CameraScanner() {
   useEffect(() => {
     return () => {
       stopAudio()
+      if (stopDelayTimerRef.current) {
+        clearTimeout(stopDelayTimerRef.current)
+        stopDelayTimerRef.current = null
+      }
+      activeMicTargetRef.current = null
+      try {
+        speechRecRef.current?.stop()
+      } catch {
+        // ignore
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.stop()
+        } catch {
+          // ignore
+        }
+      }
     }
   }, [])
 
@@ -736,9 +802,11 @@ export default function CameraScanner() {
     reader.readAsDataURL(file)
   }
 
-  const stopVoiceCapture = () => {
-    activeMicTargetRef.current = null
-    setListeningTarget(null)
+  const flushActiveRecorderStop = () => {
+    if (stopDelayTimerRef.current) {
+      clearTimeout(stopDelayTimerRef.current)
+      stopDelayTimerRef.current = null
+    }
     try {
       speechRecRef.current?.stop()
     } catch {
@@ -754,117 +822,225 @@ export default function CameraScanner() {
     }
   }
 
-  const toggleVoiceCapture = async (target) => {
-    if (listeningTarget === target) {
-      stopVoiceCapture()
+  const stopVoiceCapture = (immediate = false) => {
+    activeMicTargetRef.current = null
+    recordingActiveStartTimeRef.current = 0
+    setListeningTarget(null)
+    if (immediate) {
+      flushActiveRecorderStop()
       return
     }
-    if (listeningTarget) {
-      stopVoiceCapture()
+    if (stopDelayTimerRef.current) {
+      clearTimeout(stopDelayTimerRef.current)
     }
+    stopDelayTimerRef.current = setTimeout(() => {
+      stopDelayTimerRef.current = null
+      flushActiveRecorderStop()
+    }, 250)
+  }
 
+  const startVoiceCapture = async (target) => {
+    flushActiveRecorderStop()
     const currentText = target === 'question' ? question : followUpInput
     const applyText = target === 'question' ? setQuestion : setFollowUpInput
 
+    setMicError(null)
     setError(null)
     activeMicTargetRef.current = target
     setListeningTarget(target)
     liveTranscriptRef.current = ''
     prefixTextRef.current = currentText.trim()
     chunksRef.current = []
+    recordingActiveStartTimeRef.current = 0
 
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
-    if (SpeechRecognition) {
-      try {
-        const rec = new SpeechRecognition()
-        rec.lang = bcpLang
-        rec.continuous = true
-        rec.interimResults = true
-        rec.maxAlternatives = 1
-        rec.onresult = (ev) => {
-          let combined = ''
-          for (let i = 0; i < ev.results.length; i++) {
-            combined += ev.results[i][0].transcript
+    const isMobile = isMobileOrTouchDevice()
+
+    // On mobile/touch devices, never run SpeechRecognition alongside MediaRecorder
+    // because Android/iOS locks the microphone to a single stream and aborts silently.
+    if (!isMobile) {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
+      if (SpeechRecognition) {
+        try {
+          const rec = new SpeechRecognition()
+          rec.lang = bcpLang
+          rec.continuous = true
+          rec.interimResults = true
+          rec.maxAlternatives = 1
+          rec.onresult = (ev) => {
+            let combined = ''
+            for (let i = 0; i < ev.results.length; i++) {
+              combined += ev.results[i][0].transcript
+            }
+            const cleaned = combined.trim()
+            liveTranscriptRef.current = cleaned
+            const prefix = prefixTextRef.current
+            applyText(prefix ? `${prefix} ${cleaned}` : cleaned)
           }
-          const cleaned = combined.trim()
-          liveTranscriptRef.current = cleaned
-          const prefix = prefixTextRef.current
-          applyText(prefix ? `${prefix} ${cleaned}` : cleaned)
+          rec.onerror = () => {
+            // Do not abort MediaRecorder if SpeechRecognition errors on desktop
+          }
+          speechRecRef.current = rec
+          rec.start()
+        } catch {
+          speechRecRef.current = null
         }
-        rec.onerror = () => {
-          // Do not abort MediaRecorder if SpeechRecognition errors
-        }
-        speechRecRef.current = rec
-        rec.start()
-      } catch {
-        speechRecRef.current = null
       }
     }
 
-    if (navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-            channelCount: 1,
-          },
+    try {
+      const stream = await requestMicrophoneStream(isMobile)
+      if (activeMicTargetRef.current !== target) {
+        stream.getTracks().forEach((tr) => tr.stop())
+        return
+      }
+      const { recorder, preferredMimeType } = createAudioMediaRecorder(stream)
+      mediaRecorderRef.current = recorder
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunksRef.current.push(e.data)
+      }
+      recorder.onerror = (ev) => {
+        stream.getTracks().forEach((tr) => tr.stop())
+        if (mediaRecorderRef.current === recorder) {
+          mediaRecorderRef.current = null
+        }
+        if (activeMicTargetRef.current === target) {
+          activeMicTargetRef.current = null
+          recordingActiveStartTimeRef.current = 0
+          setListeningTarget(null)
+        }
+        setMicError({
+          target,
+          message: formatMicError(ev?.error, 'Audio recording error.'),
         })
-        if (activeMicTargetRef.current !== target) {
-          stream.getTracks().forEach(tr => tr.stop())
+      }
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((tr) => tr.stop())
+        if (mediaRecorderRef.current === recorder) {
+          mediaRecorderRef.current = null
+        }
+        const actualMime =
+          recorder.mimeType ||
+          preferredMimeType ||
+          chunksRef.current[0]?.type ||
+          'audio/webm'
+        const browserTranscript = liveTranscriptRef.current.trim()
+        const blob = new Blob(chunksRef.current, { type: actualMime })
+
+        if (blob.size === 0) {
+          if (browserTranscript) {
+            const prefix = prefixTextRef.current
+            applyText(prefix ? `${prefix} ${browserTranscript}` : browserTranscript)
+          } else {
+            setMicError({
+              target,
+              message: 'No audio captured. Tap the mic, speak clearly, and tap again to stop.',
+            })
+          }
           return
         }
-        const recorder = new MediaRecorder(stream)
-        mediaRecorderRef.current = recorder
-        recorder.ondataavailable = (e) => {
-          if (e.data && e.data.size > 0) chunksRef.current.push(e.data)
-        }
-        recorder.onstop = async () => {
-          stream.getTracks().forEach(tr => tr.stop())
-          const browserTranscript = liveTranscriptRef.current.trim()
-          const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' })
-          if (blob.size === 0) return
 
-          const fd = new FormData()
-          fd.append('audio', blob, 'recording.webm')
-          fd.append('language', bcpLang)
-          if (browserTranscript) fd.append('browser_transcript', browserTranscript)
+        const ext = getAudioFileExtension(blob.type || actualMime)
+        const fd = new FormData()
+        fd.append('audio', blob, `recording.${ext}`)
+        fd.append('language', bcpLang)
+        if (browserTranscript) fd.append('browser_transcript', browserTranscript)
 
-          try {
-            const res = await voiceApi.stt(fd)
-            const transcript = (res?.data?.transcript || res?.data?.transcription || browserTranscript || '').trim()
-            if (transcript) {
-              const prefix = prefixTextRef.current
-              applyText(prefix ? `${prefix} ${transcript}` : transcript)
-            } else {
-              setError('Could not transcribe audio. Please try speaking again.')
-            }
-          } catch (err) {
-            if (!browserTranscript) {
-              setError(err.response?.data?.detail || 'Voice transcription failed. Please try again.')
-            }
+        setTranscribingTarget(target)
+        try {
+          const res = await voiceApi.stt(fd)
+          const transcript = (
+            res?.data?.transcript ||
+            res?.data?.transcription ||
+            browserTranscript ||
+            ''
+          ).trim()
+          if (transcript) {
+            const prefix = prefixTextRef.current
+            applyText(prefix ? `${prefix} ${transcript}` : transcript)
+          } else {
+            setMicError({
+              target,
+              message: 'Could not transcribe audio. Please speak closer to the mic and try again.',
+            })
           }
+        } catch (err) {
+          if (browserTranscript) {
+            const prefix = prefixTextRef.current
+            applyText(prefix ? `${prefix} ${browserTranscript}` : browserTranscript)
+          } else {
+            setMicError({
+              target,
+              message: formatMicError(err, 'Voice transcription failed (/api/voice/stt).'),
+            })
+          }
+        } finally {
+          setTranscribingTarget((curr) => (curr === target ? null : curr))
         }
-        recorder.start()
-        return
-      } catch {
-        // Fall through to SpeechRecognition-only if getUserMedia fails
       }
+      recorder.start()
+      recordingActiveStartTimeRef.current = Date.now()
+      return
+    } catch (err) {
+      if (!isMobile && speechRecRef.current) {
+        return
+      }
+      activeMicTargetRef.current = null
+      recordingActiveStartTimeRef.current = 0
+      setListeningTarget(null)
+      setMicError({
+        target,
+        message: formatMicError(err, 'Microphone access denied or unavailable in this browser.'),
+      })
     }
+  }
 
-    if (speechRecRef.current) {
+  const handleMicPointerDown = (target, isDisabled, e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    e.preventDefault()
+    if (isDisabled || transcribingTarget === target) return
+    handledByPointerRef.current = true
+    if (activeMicTargetRef.current === target) {
+      wasRecordingOnDownRef.current = true
+      stopVoiceCapture()
+    } else {
+      wasRecordingOnDownRef.current = false
+      startVoiceCapture(target)
+    }
+  }
+
+  const handleMicPointerUp = (target, e) => {
+    e.preventDefault()
+    if (wasRecordingOnDownRef.current) {
+      wasRecordingOnDownRef.current = false
       return
     }
+    if (activeMicTargetRef.current !== target) return
+    // If held for > 350ms after recording started, treat as Hold-to-Talk; otherwise stay in Tap-to-Toggle mode
+    if (
+      mediaRecorderRef.current &&
+      recordingActiveStartTimeRef.current > 0 &&
+      Date.now() - recordingActiveStartTimeRef.current > 350
+    ) {
+      stopVoiceCapture()
+    }
+  }
 
-    activeMicTargetRef.current = null
-    setListeningTarget(null)
-    setError('Microphone access denied or unavailable in this browser.')
+  const handleMicClick = (target, isDisabled) => {
+    if (handledByPointerRef.current) {
+      handledByPointerRef.current = false
+      return
+    }
+    if (isDisabled || transcribingTarget === target) return
+    if (activeMicTargetRef.current === target) {
+      stopVoiceCapture()
+    } else {
+      startVoiceCapture(target)
+    }
   }
 
   const handleScan = async () => {
     if (!imageFile) return
-    stopVoiceCapture()
+    stopVoiceCapture(true)
     setScanning(true)
     setError(null)
     clearScanResult()
@@ -893,7 +1069,7 @@ export default function CameraScanner() {
     if (!q || followUpLoading || !result) return
 
     if (listeningTarget === 'followup') {
-      stopVoiceCapture()
+      stopVoiceCapture(true)
     }
     if (overrideText === null) {
       setFollowUpInput('')
@@ -948,11 +1124,12 @@ export default function CameraScanner() {
   }
 
   const reset = () => {
-    stopVoiceCapture()
+    stopVoiceCapture(true)
     setImageFile(null)
     setImagePreview(null)
     setQuestion('')
     clearScanResult()
+    setMicError(null)
     setError(null)
   }
 
@@ -1056,23 +1233,45 @@ export default function CameraScanner() {
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               placeholder='e.g., "Check for Tomato Late Blight / Sugarcane Red Rot / Mango Anthracnose"'
-              disabled={scanning}
+              disabled={scanning || transcribingTarget === 'question'}
               className="flex-1 text-xs rounded-xl border border-gray-300 px-3 py-2 bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
             />
             <button
               type="button"
-              onClick={() => toggleVoiceCapture('question')}
-              disabled={scanning}
-              className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-colors shrink-0 ${
+              onPointerDown={(e) => handleMicPointerDown('question', scanning, e)}
+              onPointerUp={(e) => handleMicPointerUp('question', e)}
+              onClick={() => handleMicClick('question', scanning)}
+              onContextMenu={(e) => e.preventDefault()}
+              disabled={scanning || transcribingTarget === 'question'}
+              style={{
+                touchAction: 'manipulation',
+                WebkitTouchCallout: 'none',
+                WebkitUserSelect: 'none',
+                userSelect: 'none',
+              }}
+              className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-colors shrink-0 select-none ${
                 isListeningQuestion
                   ? 'bg-red-500 text-white border-red-600 animate-pulse'
                   : 'bg-gray-100 text-gray-700 border-gray-300 hover:bg-green-50 hover:text-green-700'
-              }`}
-              title={isListeningQuestion ? 'Stop listening' : 'Speak your question'}
+              } disabled:opacity-50`}
+              title={isListeningQuestion ? 'Listening... Tap to stop' : 'Tap or hold to speak your question'}
+              aria-label={isListeningQuestion ? 'Listening... Tap to stop' : 'Speak your question'}
             >
-              {isListeningQuestion ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              {transcribingTarget === 'question' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : isListeningQuestion ? (
+                <MicOff className="w-4 h-4" />
+              ) : (
+                <Mic className="w-4 h-4" />
+              )}
             </button>
           </div>
+          <VoiceStatusBanner
+            isListening={isListeningQuestion}
+            isTranscribing={transcribingTarget === 'question'}
+            errorMessage={micError?.target === 'question' ? micError.message : null}
+            onDismissError={() => setMicError(null)}
+          />
         </div>
 
         {/* Scan button */}
@@ -1258,6 +1457,12 @@ export default function CameraScanner() {
                 )}
 
                 {/* Follow-up input + mic + send */}
+                <VoiceStatusBanner
+                  isListening={isListeningFollowUp}
+                  isTranscribing={transcribingTarget === 'followup'}
+                  errorMessage={micError?.target === 'followup' ? micError.message : null}
+                  onDismissError={() => setMicError(null)}
+                />
                 <div className="flex items-center gap-2 pt-1">
                   <input
                     type="text"
@@ -1270,21 +1475,37 @@ export default function CameraScanner() {
                       }
                     }}
                     placeholder={uiLabels.followupPlaceholder}
-                    disabled={followUpLoading}
+                    disabled={followUpLoading || transcribingTarget === 'followup'}
                     className="flex-1 text-xs rounded-xl border border-gray-300 px-3 py-2 bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                   <button
                     type="button"
-                    onClick={() => toggleVoiceCapture('followup')}
-                    disabled={followUpLoading}
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-colors shrink-0 ${
+                    onPointerDown={(e) => handleMicPointerDown('followup', followUpLoading, e)}
+                    onPointerUp={(e) => handleMicPointerUp('followup', e)}
+                    onClick={() => handleMicClick('followup', followUpLoading)}
+                    onContextMenu={(e) => e.preventDefault()}
+                    disabled={followUpLoading || transcribingTarget === 'followup'}
+                    style={{
+                      touchAction: 'manipulation',
+                      WebkitTouchCallout: 'none',
+                      WebkitUserSelect: 'none',
+                      userSelect: 'none',
+                    }}
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-colors shrink-0 select-none ${
                       isListeningFollowUp
                         ? 'bg-red-500 text-white border-red-600 animate-pulse'
                         : 'bg-gray-100 text-gray-700 border-gray-300 hover:bg-green-50 hover:text-green-700'
-                    }`}
-                    title={isListeningFollowUp ? 'Stop listening' : 'Speak follow-up question'}
+                    } disabled:opacity-50`}
+                    title={isListeningFollowUp ? 'Listening... Tap to stop' : 'Tap or hold to speak follow-up question'}
+                    aria-label={isListeningFollowUp ? 'Listening... Tap to stop' : 'Speak follow-up question'}
                   >
-                    {isListeningFollowUp ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                    {transcribingTarget === 'followup' ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : isListeningFollowUp ? (
+                      <MicOff className="w-4 h-4" />
+                    ) : (
+                      <Mic className="w-4 h-4" />
+                    )}
                   </button>
                   <button
                     type="button"
