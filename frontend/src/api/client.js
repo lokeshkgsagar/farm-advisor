@@ -289,6 +289,10 @@ export const voiceApi = {
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 60000,
   }),
+  stt: (formData) => api.post('/voice/stt', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60000,
+  }),
 }
 
 export const scanApi = {

@@ -4,7 +4,7 @@ import {
   Loader2, X, CheckCircle, AlertTriangle,
   Mic, MicOff, MapPin, ShieldAlert, Droplets, Stethoscope, MessageSquare
 } from 'lucide-react'
-import { scanApi } from '../api/client'
+import { scanApi, voiceApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
 import { useLocationContext } from '../context/LocationContext'
 
@@ -400,6 +400,11 @@ export default function CameraScanner() {
   const fileInputRef = useRef(null)
   const cameraInputRef = useRef(null)
   const speechRecRef = useRef(null)
+  const mediaRecorderRef = useRef(null)
+  const chunksRef = useRef([])
+  const liveTranscriptRef = useRef('')
+  const questionPrefixRef = useRef('')
+  const isListeningRef = useRef(false)
 
   const applyQuickCropPreset = (preset) => {
     setError(null)
@@ -435,31 +440,125 @@ export default function CameraScanner() {
     reader.readAsDataURL(file)
   }
 
-  const toggleQuestionVoice = () => {
-    if (isListeningQuestion) {
+  const stopQuestionVoice = () => {
+    isListeningRef.current = false
+    setIsListeningQuestion(false)
+    try {
       speechRecRef.current?.stop()
-      setIsListeningQuestion(false)
+    } catch {
+      // ignore
+    }
+    speechRecRef.current = null
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop()
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  const toggleQuestionVoice = async () => {
+    if (isListeningQuestion) {
+      stopQuestionVoice()
       return
     }
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
-    if (!SpeechRecognition) {
-      setError('Voice input for photo questions is not supported in this browser; please type your question.')
-      return
-    }
-    const rec = new SpeechRecognition()
-    rec.lang = LANG_BCP47[lang] || 'en-IN'
-    rec.interimResults = false
-    rec.maxAlternatives = 1
-    rec.onresult = (ev) => {
-      const spoken = ev.results?.[0]?.[0]?.transcript || ''
-      setQuestion(prev => (prev ? `${prev} ${spoken}` : spoken))
-      setIsListeningQuestion(false)
-    }
-    rec.onerror = () => setIsListeningQuestion(false)
-    rec.onend = () => setIsListeningQuestion(false)
-    speechRecRef.current = rec
+
+    setError(null)
+    isListeningRef.current = true
     setIsListeningQuestion(true)
-    rec.start()
+    liveTranscriptRef.current = ''
+    questionPrefixRef.current = question.trim()
+    chunksRef.current = []
+
+    // Start browser SpeechRecognition in parallel for live interim text
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (SpeechRecognition) {
+      try {
+        const rec = new SpeechRecognition()
+        rec.lang = LANG_BCP47[lang] || 'en-IN'
+        rec.continuous = true
+        rec.interimResults = true
+        rec.maxAlternatives = 1
+        rec.onresult = (ev) => {
+          let combined = ''
+          for (let i = 0; i < ev.results.length; i++) {
+            combined += ev.results[i][0].transcript
+          }
+          const cleaned = combined.trim()
+          liveTranscriptRef.current = cleaned
+          const prefix = questionPrefixRef.current
+          setQuestion(prefix ? `${prefix} ${cleaned}` : cleaned)
+        }
+        rec.onerror = () => {
+          // Do not abort MediaRecorder if SpeechRecognition errors
+        }
+        speechRecRef.current = rec
+        rec.start()
+      } catch {
+        speechRecRef.current = null
+      }
+    }
+
+    if (navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            channelCount: 1,
+          },
+        })
+        if (!isListeningRef.current) {
+          stream.getTracks().forEach(tr => tr.stop())
+          return
+        }
+        const recorder = new MediaRecorder(stream)
+        mediaRecorderRef.current = recorder
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) chunksRef.current.push(e.data)
+        }
+        recorder.onstop = async () => {
+          stream.getTracks().forEach(tr => tr.stop())
+          const browserTranscript = liveTranscriptRef.current.trim()
+          const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' })
+          if (blob.size === 0) return
+
+          const fd = new FormData()
+          fd.append('audio', blob, 'recording.webm')
+          fd.append('language', LANG_BCP47[lang] || 'en-IN')
+          if (browserTranscript) fd.append('browser_transcript', browserTranscript)
+
+          try {
+            const res = await voiceApi.stt(fd)
+            const transcript = (res?.data?.transcript || res?.data?.transcription || browserTranscript || '').trim()
+            if (transcript) {
+              const prefix = questionPrefixRef.current
+              setQuestion(prefix ? `${prefix} ${transcript}` : transcript)
+            } else {
+              setError('Could not transcribe audio. Please try speaking again.')
+            }
+          } catch (err) {
+            if (!browserTranscript) {
+              setError(err.response?.data?.detail || 'Voice transcription failed. Please try again.')
+            }
+          }
+        }
+        recorder.start()
+        return
+      } catch {
+        // Fall through to SpeechRecognition-only if getUserMedia fails
+      }
+    }
+
+    if (speechRecRef.current) {
+      return
+    }
+
+    isListeningRef.current = false
+    setIsListeningQuestion(false)
+    setError('Microphone access denied or unavailable in this browser.')
   }
 
   const handleScan = async () => {

@@ -103,6 +103,14 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
   const liveTranscriptRef = useRef('')
   const audioContextRef = useRef(null)
   const analyserRafRef = useRef(null)
+  const [errorToast, setErrorToast] = useState(null)
+  const errorToastTimerRef = useRef(null)
+
+  const showErrorToast = (msg) => {
+    setErrorToast(msg)
+    if (errorToastTimerRef.current) clearTimeout(errorToastTimerRef.current)
+    errorToastTimerRef.current = setTimeout(() => setErrorToast(null), 5000)
+  }
 
   useEffect(() => {
     if (initialQuery) {
@@ -347,17 +355,18 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
           if (durationMs < 600) {
             setLiveTranscript('')
             setText('')
+            const shortMsg = 'Recording too short (< 0.6s). Hold or tap mic and speak your question.'
+            showErrorToast(shortMsg)
             setConversation(prev => [
               ...prev,
-              { role: 'error', text: 'Recording too short (< 0.6s). Hold or tap mic and speak your question.' }
+              { role: 'error', text: shortMsg }
             ])
             return
           }
 
           if (blob.size > 0) {
-            setText('')
             setLiveTranscript('')
-            await sendAudioBlob(blob, false, capturedBrowserTranscript)
+            await transcribeAudioBlob(blob, capturedBrowserTranscript)
           }
         }
         recorder.start()
@@ -377,9 +386,11 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
       clearInterval(recordingTimerRef.current)
       recordingTimerRef.current = null
     }
+    const micErr = 'Microphone access denied or unavailable in this browser.'
+    showErrorToast(micErr)
     setConversation(prev => [
       ...prev,
-      { role: 'error', text: 'Microphone access denied or unavailable in this browser.' }
+      { role: 'error', text: micErr }
     ])
   }
 
@@ -422,6 +433,34 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
     // If held for > 300ms, treat as Hold-to-Talk and stop on release; otherwise stay in Tap-to-Talk mode
     if (Date.now() - recordingStartTimeRef.current > 300) {
       stopRecording()
+    }
+  }
+
+  const transcribeAudioBlob = async (blob, browserTranscript = '') => {
+    setLoading(true)
+    const fd = new FormData()
+    fd.append('audio', blob, 'recording.webm')
+    fd.append('language', LANG_BCP47[lang] || 'auto')
+    if (browserTranscript) {
+      fd.append('browser_transcript', browserTranscript)
+    }
+
+    try {
+      const r = await voiceApi.stt(fd)
+      const transcript = (r?.data?.transcript || r?.data?.transcription || browserTranscript || '').trim()
+      if (transcript) {
+        setText(transcript)
+      } else {
+        showErrorToast('Could not transcribe audio. Please try speaking again.')
+      }
+    } catch (err) {
+      const msg = err.response?.data?.detail || err.message || 'Voice transcription failed. Please try again.'
+      showErrorToast(msg)
+      if (browserTranscript) {
+        setText(browserTranscript)
+      }
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -813,6 +852,21 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
               )}
               <div ref={bottomRef} />
             </div>
+
+            {/* Error toast */}
+            {errorToast && (
+              <div className="mx-3 mb-2 px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center justify-between gap-2">
+                <span className="truncate">{errorToast}</span>
+                <button
+                  type="button"
+                  onClick={() => setErrorToast(null)}
+                  className="text-red-500 hover:text-red-700 font-bold shrink-0"
+                  aria-label="Dismiss error"
+                >
+                  ×
+                </button>
+              </div>
+            )}
 
             {/* Input bar */}
             <div className="px-3 py-3 border-t bg-gray-50 rounded-b-2xl">
