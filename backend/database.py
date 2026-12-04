@@ -15,18 +15,35 @@ except ImportError:
 
 logger = logging.getLogger("database")
 
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./farm_advisor.db").strip() or "sqlite:///./farm_advisor.db"
-if DATABASE_URL.startswith("postgres://"):
-    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+DEFAULT_DATABASE_URL = "sqlite:///./farm_advisor.db"
 
+
+def normalize_database_url(raw_url: str | None) -> str:
+    """Normalize DATABASE_URL, defaulting to SQLite and upgrading postgres:// to postgresql://."""
+    url = (raw_url or "").strip() or DEFAULT_DATABASE_URL
+    if url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql://", 1)
+    return url
+
+
+def build_engine_kwargs(database_url: str) -> dict:
+    """Return SQLAlchemy create_engine kwargs tailored to SQLite or PostgreSQL."""
+    if database_url.startswith("sqlite"):
+        return {"connect_args": {"check_same_thread": False}}
+    if database_url.startswith("postgresql"):
+        return {
+            "pool_pre_ping": True,
+            "pool_recycle": 280,
+            "pool_size": 5,
+            "max_overflow": 10,
+        }
+    return {}
+
+
+DATABASE_URL = normalize_database_url(os.getenv("DATABASE_URL"))
 SQLALCHEMY_DATABASE_URL = DATABASE_URL
 
-is_sqlite = DATABASE_URL.startswith("sqlite")
-engine_kwargs = {"pool_pre_ping": True}
-if is_sqlite:
-    engine_kwargs["connect_args"] = {"check_same_thread": False}
-
-engine = create_engine(DATABASE_URL, **engine_kwargs)
+engine = create_engine(DATABASE_URL, **build_engine_kwargs(DATABASE_URL))
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()

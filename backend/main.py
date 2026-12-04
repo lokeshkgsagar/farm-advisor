@@ -199,12 +199,8 @@ async def api_voice_query(request: Request):
 
 @app.get("/health")
 def root_health_check():
-    """Cloud load-balancer health check endpoint."""
-    db_type = "postgresql" if engine.dialect.name == "postgresql" else "sqlite"
-    return {
-        "status": "ok",
-        "database": db_type,
-    }
+    """Lightweight health check endpoint that avoids database queries."""
+    return {"status": "ok"}
 
 
 @app.get("/api/health")
