@@ -3,6 +3,7 @@ import CommodityTicker from './components/CommodityTicker'
 import CommodityAnalyticsModal from './components/CommodityAnalyticsModal'
 import VoiceAssistant from './components/VoiceAssistant'
 import NotificationDrawer from './components/NotificationDrawer'
+import OfflineBanner from './components/OfflineBanner'
 import LandOnboardingModal from './components/LandOnboardingModal'
 import Navigation, { ComingSoonPage, NAV_ITEMS } from './components/Navigation'
 import WhatsAppSimulatorModal from './components/WhatsAppSimulatorModal'
@@ -225,10 +226,13 @@ function AppContent() {
 
   if (verifyRoute !== null) {
     return (
-      <VerifyCertificatePage
-        initialCertNumber={verifyRoute.certNumber}
-        onBackToApp={closeCertificateVerifier}
-      />
+      <>
+        <OfflineBanner />
+        <VerifyCertificatePage
+          initialCertNumber={verifyRoute.certNumber}
+          onBackToApp={closeCertificateVerifier}
+        />
+      </>
     )
   }
 
@@ -241,10 +245,13 @@ function AppContent() {
       )
     }
     return (
-      <LoginPage
-        initialRole={initialQueryRole}
-        onOpenCertificateVerifier={openCertificateVerifier}
-      />
+      <>
+        <OfflineBanner />
+        <LoginPage
+          initialRole={initialQueryRole}
+          onOpenCertificateVerifier={openCertificateVerifier}
+        />
+      </>
     )
   }
 
@@ -260,6 +267,8 @@ function AppContent() {
       unreadNotificationsCount={unreadNotificationsCount}
       onOpenNotifications={() => setIsNotificationOpen(true)}
     >
+      <OfflineBanner />
+
       {/* Sticky ticker at very top (inside shell, below app header) */}
       <ErrorBoundary sectionName="Commodity Ticker">
         <CommodityTicker onSelectCommodity={handleSelectCommodity} />

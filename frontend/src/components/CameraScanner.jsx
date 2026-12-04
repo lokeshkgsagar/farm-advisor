@@ -3,11 +3,12 @@ import {
   Camera, Upload, Sprout, Bug, FlaskConical, Layers,
   Loader2, X, CheckCircle, AlertTriangle,
   Mic, MicOff, MapPin, ShieldAlert, Droplets, Stethoscope, MessageSquare,
-  Volume2, Square, Send, RotateCcw
+  Volume2, Square, Send, RotateCcw, WifiOff, History
 } from 'lucide-react'
 import { scanApi, voiceApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
 import { useLocationContext } from '../context/LocationContext'
+import { useOnlineStatus } from './OfflineBanner'
 import {
   isMobileOrTouchDevice,
   getAudioFileExtension,
@@ -799,9 +800,56 @@ function VoiceStatusBanner({ isListening, isTranscribing, errorMessage, onDismis
   )
 }
 
+const RECENT_SCANS_STORAGE_KEY = 'farmAdvisor_recent_scans_v1'
+const MAX_RECENT_SCANS = 5
+
+function readRecentScans() {
+  try {
+    if (typeof window === 'undefined') return []
+    const raw = localStorage.getItem(RECENT_SCANS_STORAGE_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function saveRecentScanToStorage(scanResponse) {
+  try {
+    if (typeof window === 'undefined' || !scanResponse || typeof scanResponse !== 'object') return []
+    const scanObj = scanResponse.analysis || scanResponse.result || {}
+    if (isLowConfidenceOrUnclearScan(scanObj, scanResponse.mode)) {
+      return readRecentScans()
+    }
+    const entry = {
+      id: `scan-${Date.now()}`,
+      scannedAt: new Date().toISOString(),
+      mode: scanResponse.mode || 'crop',
+      modeName: scanObj.mode_name || scanResponse.mode || 'Scan',
+      subject:
+        scanObj.identified_subject ||
+        scanObj.product_name ||
+        scanObj.disease_name ||
+        scanObj.detected_crop ||
+        scanObj.soil_type ||
+        scanObj.title ||
+        'Saved Scan',
+      summary: scanObj.summary || '',
+      payload: scanResponse,
+    }
+    const prev = readRecentScans().filter((item) => item && item.payload)
+    const next = [entry, ...prev].slice(0, MAX_RECENT_SCANS)
+    localStorage.setItem(RECENT_SCANS_STORAGE_KEY, JSON.stringify(next))
+    return next
+  } catch {
+    return readRecentScans()
+  }
+}
+
 export default function CameraScanner() {
   const { lang } = useI18n()
   const { location } = useLocationContext()
+  const isOnline = useOnlineStatus()
 
   const [mode, setMode] = useState(1)
   const [imageFile, setImageFile] = useState(null)
@@ -813,6 +861,7 @@ export default function CameraScanner() {
   const [scanning, setScanning] = useState(false)
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
+  const [recentScans, setRecentScans] = useState(() => readRecentScans())
 
   // TTS read-aloud state
   const [ttsLoadingKey, setTtsLoadingKey] = useState(null)
@@ -1221,6 +1270,10 @@ export default function CameraScanner() {
 
   const handleScan = async () => {
     if (!imageFile) return
+    if (!isOnline) {
+      setError('You are offline. Live Gemini Vision scanning requires internet — view your saved recent scans below.')
+      return
+    }
     stopVoiceCapture(true)
     setScanning(true)
     setError(null)
@@ -1245,6 +1298,7 @@ export default function CameraScanner() {
     try {
       const r = await scanApi.scan(fd)
       setResult(r.data)
+      setRecentScans(saveRecentScanToStorage(r.data))
     } catch (err) {
       setError(err.response?.data?.detail || 'Live Gemini scan failed. Please try again.')
     } finally {
@@ -1462,19 +1516,66 @@ export default function CameraScanner() {
           />
         </div>
 
+        {/* Offline scan note */}
+        {!isOnline && !result && (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex items-center gap-2 text-xs text-amber-800">
+            <WifiOff className="w-4 h-4 shrink-0 text-amber-700" />
+            <span>Live Vision scanning requires internet. Saved recent scans remain viewable offline below.</span>
+          </div>
+        )}
+
         {/* Scan button */}
         {imageFile && !result && (
           <button
             onClick={handleScan}
-            disabled={scanning}
+            disabled={scanning || !isOnline}
             className={`w-full py-3 rounded-xl text-white font-semibold flex items-center justify-center gap-2 transition-all ${colors.btn} disabled:opacity-60`}
           >
             {scanning ? (
               <><Loader2 className="w-4 h-4 animate-spin" /> Analyzing with Live Gemini…</>
+            ) : !isOnline ? (
+              <><WifiOff className="w-4 h-4" /> Internet Required for Live Scan</>
             ) : (
               <><Camera className="w-4 h-4" /> Analyze with {activeMode.name}</>
             )}
           </button>
+        )}
+
+        {/* Recent Scan History (cached locally for offline field access) */}
+        {!result && recentScans.length > 0 && (
+          <div className="rounded-xl border border-gray-200 bg-gray-50/80 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+                <History className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>Recent Scans (Offline Ready)</span>
+              </div>
+              <span className="text-[11px] text-gray-500">{recentScans.length} saved</span>
+            </div>
+            <div className="space-y-1.5">
+              {recentScans.map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  onClick={() => {
+                    clearScanResult()
+                    setError(null)
+                    setResult(entry.payload)
+                  }}
+                  className="w-full text-left bg-white hover:bg-emerald-50/60 border border-gray-200 rounded-lg px-3 py-2 transition-colors flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-gray-800 truncate">{entry.subject}</p>
+                    {entry.summary && (
+                      <p className="text-[11px] text-gray-500 truncate">{entry.summary}</p>
+                    )}
+                  </div>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 shrink-0 capitalize">
+                    {entry.modeName}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
         )}
 
         {/* Error */}
