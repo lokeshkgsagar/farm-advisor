@@ -110,7 +110,8 @@ app.include_router(success_rates.router)
 
 @app.on_event("startup")
 async def _startup_daily_alert_check():
-    await alerts.run_daily_alert_check_if_due()
+    # Daily WhatsApp alerts are dispatched solely via POST /api/alerts/dispatch-daily (9:00 AM IST cron).
+    # Never trigger WhatsApp alerts on startup or /health pings.
     dairy.run_month_end_dairy_settlement_if_due()
 
 # WhatsApp Cloud API Webhook & Local Simulation

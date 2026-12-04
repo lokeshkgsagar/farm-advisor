@@ -1,7 +1,7 @@
 """SQLAlchemy ORM models for Farm Advisor (Sprint 1 & Sprint 2)."""
 from datetime import datetime, timezone
 from typing import Optional
-from sqlalchemy import Column, Integer, String, Float, DateTime, Text, Boolean, ForeignKey, JSON, Index
+from sqlalchemy import Column, Integer, String, Float, Date, DateTime, Text, Boolean, ForeignKey, JSON, Index, UniqueConstraint
 from database import Base
 
 
@@ -722,8 +722,29 @@ class WhatsAppUserSession(Base):
     district = Column(String(100), nullable=True)
     last_scan_mode = Column(String(32), nullable=True)
     last_scan_summary = Column(Text, nullable=True)
+    last_scheme_alert_date = Column(Date, nullable=True)
     updated_at = Column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
     )
+
+
+class DailyAlertDispatchLog(Base):
+    __tablename__ = "daily_alert_dispatch_logs"
+    __table_args__ = (
+        UniqueConstraint(
+            "phone_number",
+            "alert_type",
+            "alert_date_ist",
+            name="uq_daily_alert_dispatch_phone_type_date",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    phone_number = Column(String(32), nullable=False, index=True)
+    alert_type = Column(String(32), nullable=False, index=True)  # "scheme" | "mandi"
+    alert_date_ist = Column(Date, nullable=False, index=True)
+    scheme_code = Column(String(150), nullable=True)
+    delivery_status = Column(String(50), nullable=False, default="dispatched")
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

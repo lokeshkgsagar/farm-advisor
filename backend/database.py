@@ -145,6 +145,9 @@ def ensure_sqlite_columns():
             "bank_name": "VARCHAR(150)",
             "bank_account_last3": "VARCHAR(10)",
         },
+        "whatsapp_user_sessions": {
+            "last_scheme_alert_date": "DATE",
+        },
     }
     try:
         with engine.begin() as conn:
@@ -355,6 +358,18 @@ def ensure_sqlite_columns():
                 "CREATE INDEX IF NOT EXISTS ix_auth_otps_phone_role "
                 "ON auth_otps (phone_number, role)"
             ))
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS daily_alert_dispatch_logs (
+                    id """ + pk_col + """,
+                    phone_number VARCHAR(32) NOT NULL,
+                    alert_type VARCHAR(32) NOT NULL,
+                    alert_date_ist DATE NOT NULL,
+                    scheme_code VARCHAR(150),
+                    delivery_status VARCHAR(50) NOT NULL DEFAULT 'dispatched',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE (phone_number, alert_type, alert_date_ist)
+                )
+            """))
 
             # Seed initial commercial accounts idempotently
             seeded_users = [

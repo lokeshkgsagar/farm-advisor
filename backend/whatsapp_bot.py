@@ -464,7 +464,11 @@ async def upload_whatsapp_media(audio_bytes: bytes, mime_type: str = "audio/mpeg
         return None
 
 
-async def send_whatsapp_audio(recipient_phone: str, media_id: str) -> Dict[str, Any]:
+async def send_whatsapp_audio(
+    recipient_phone: str,
+    media_id: str,
+    is_voice_ogg: bool = False,
+) -> Dict[str, Any]:
     """Send audio message to recipient via Meta WhatsApp Cloud API."""
     if not config.has_whatsapp():
         return {"status": "simulated", "recipient": recipient_phone, "audio_media_id": media_id}
@@ -474,11 +478,14 @@ async def send_whatsapp_audio(recipient_phone: str, media_id: str) -> Dict[str, 
         "Authorization": f"Bearer {config.WHATSAPP_ACCESS_TOKEN}",
         "Content-Type": "application/json",
     }
+    audio_obj: Dict[str, Any] = {"id": media_id}
+    if is_voice_ogg:
+        audio_obj["voice"] = True
     payload = {
         "messaging_product": "whatsapp",
         "to": recipient_phone,
         "type": "audio",
-        "audio": {"id": media_id},
+        "audio": audio_obj,
     }
     try:
         timeout = httpx.Timeout(connect=2.5, read=7.0, write=7.0, pool=8.0)

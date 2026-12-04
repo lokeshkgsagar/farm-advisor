@@ -1,0 +1,372 @@
+"""Tests for DB-backed daily WhatsApp alert deduplication, pure-script scheme localization, audio attachment, and cron security."""
+import asyncio
+import base64
+import json
+import re
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+import config  # noqa: E402
+import database  # noqa: E402
+import models  # noqa: E402
+import seed_data  # noqa: E402
+import whatsapp_bot  # noqa: E402
+from main import app  # noqa: E402
+from routers import alerts, voice  # noqa: E402
+
+
+@pytest.fixture()
+def alerts_test_env(monkeypatch):
+    """Isolated in-memory SQLite DB with seeded schemes/commodities for daily alert tests."""
+    test_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+    models.Base.metadata.create_all(bind=test_engine)
+
+    seed_db = TestingSessionLocal()
+    try:
+        seed_data.seed_notifications(seed_db)
+        seed_db.add(
+            models.Commodity(
+                name="Paddy (Fine)",
+                category="grains_pulses",
+                unit="quintal",
+                current_price=2450.0,
+                previous_price=2400.0,
+                market="APMC Shimoga",
+                state="Karnataka",
+            )
+        )
+        seed_db.commit()
+    finally:
+        seed_db.close()
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    monkeypatch.setattr(database, "engine", test_engine)
+    monkeypatch.setattr(database, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "")
+    monkeypatch.setattr(config, "WHATSAPP_ACCESS_TOKEN", "")
+    monkeypatch.setattr(config, "WHATSAPP_PHONE_NUMBER_ID", "")
+    monkeypatch.delenv("CRON_SECRET", raising=False)
+    monkeypatch.setattr(config, "CRON_SECRET", "")
+
+    app.dependency_overrides[database.get_db] = override_get_db
+    try:
+        with TestClient(app) as client:
+            yield client, TestingSessionLocal
+    finally:
+        app.dependency_overrides.clear()
+        test_engine.dispose()
+
+
+def _seed_kannada_farmer_with_session(SessionMaker, phone: str, within_24h: bool = True):
+    now_utc = datetime.now(timezone.utc)
+    ts = now_utc if within_24h else (now_utc - timedelta(hours=48))
+    db = SessionMaker()
+    try:
+        db.add(
+            models.UserLocation(
+                user_id=phone,
+                phone_number=phone,
+                state="Karnataka",
+                district="Shivamogga",
+                location_name="Shivamogga, Karnataka",
+                language_code="kn",
+                rtc_ownership_type="sole_owner",
+                land_acres=3.0,
+                land_guntas=0.0,
+                land_hectares=1.2141,
+                farmer_category="small",
+                has_fruits_id=True,
+                whatsapp_onboarding_step="completed",
+                updated_at=ts.replace(tzinfo=None),
+            )
+        )
+        db.add(
+            models.WhatsAppUserSession(
+                phone_number=phone,
+                language_code="kn",
+                district="Shivamogga",
+                updated_at=ts,
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_daily_alert_dispatcher_10_calls_sends_only_once_per_user(alerts_test_env, monkeypatch):
+    """Calling the daily alert dispatcher 10 times on the same IST day sends only 1 alert per user."""
+    client, SessionMaker = alerts_test_env
+    phone_a = "919845111001"
+    phone_b = "919845111002"
+    _seed_kannada_farmer_with_session(SessionMaker, phone_a, within_24h=True)
+    _seed_kannada_farmer_with_session(SessionMaker, phone_b, within_24h=True)
+
+    sent_text_messages = []
+    sent_audio_messages = []
+
+    monkeypatch.setattr(config, "WHATSAPP_ACCESS_TOKEN", "mock_wa_token")
+    monkeypatch.setattr(config, "WHATSAPP_PHONE_NUMBER_ID", "1234567890")
+
+    async def fake_synthesize(text, language_code="kn-IN"):
+        return base64.b64encode(b"ID3" + b"\x00" * 600).decode("ascii")
+
+    async def fake_upload(audio_bytes, mime_type="audio/mpeg"):
+        return "media_daily_123"
+
+    async def fake_send_audio(recipient_phone, media_id, is_voice_ogg=False):
+        sent_audio_messages.append({"to": recipient_phone, "media_id": media_id, "is_voice_ogg": is_voice_ogg})
+        return {"messages": [{"id": "wamid.audio.1"}]}
+
+    async def fake_graph_post(payload, dry_run=False):
+        sent_text_messages.append(payload)
+        return {"status": "sent", "sent": True}
+
+    monkeypatch.setattr(voice, "synthesize_speech", fake_synthesize)
+    monkeypatch.setattr(whatsapp_bot, "upload_whatsapp_media", fake_upload)
+    monkeypatch.setattr(whatsapp_bot, "send_whatsapp_audio", fake_send_audio)
+    monkeypatch.setattr(alerts, "_send_graph_payload", fake_graph_post)
+
+    # Call the daily dispatcher 10 times on the same IST date (2026-12-02)
+    for _ in range(10):
+        db = SessionMaker()
+        try:
+            res = asyncio.run(
+                alerts.dispatch_daily_alerts(db=db, target_date="2026-12-02", dry_run=False)
+            )
+            assert res["status"] == "dispatched"
+        finally:
+            db.close()
+
+    # Exactly 1 scheme text + 1 mandi text = 2 texts per user (4 total across 2 users)
+    scheme_texts = [m for m in sent_text_messages if "ಯೋಜನೆ" in m["text"]["body"]]
+    mandi_texts = [m for m in sent_text_messages if "ಮಾರುಕಟ್ಟೆ" in m["text"]["body"]]
+    assert len(scheme_texts) == 2
+    assert len(mandi_texts) == 2
+    assert len(sent_audio_messages) == 4
+
+    # Verify DB deduplication state persisted on WhatsAppUserSession and DailyAlertDispatchLog
+    db = SessionMaker()
+    try:
+        sess_a = db.query(models.WhatsAppUserSession).filter_by(phone_number=phone_a).first()
+        assert sess_a.last_scheme_alert_date == date(2026, 12, 2)
+        logs = db.query(models.DailyAlertDispatchLog).all()
+        assert len(logs) == 4  # 2 users x (scheme + mandi)
+    finally:
+        db.close()
+
+
+def test_kannada_session_receives_pure_kannada_scheme_text_without_english(alerts_test_env, monkeypatch):
+    """Kannada (kn) WhatsAppUserSession receives 100% pure Kannada scheme text with zero English words."""
+    _, SessionMaker = alerts_test_env
+    phone = "919845222001"
+    _seed_kannada_farmer_with_session(SessionMaker, phone, within_24h=True)
+
+    async def fake_synthesize(text, language_code="kn-IN"):
+        return base64.b64encode(b"ID3" + b"\x00" * 600).decode("ascii")
+
+    monkeypatch.setattr(voice, "synthesize_speech", fake_synthesize)
+
+    db = SessionMaker()
+    try:
+        res = asyncio.run(
+            alerts.dispatch_whatsapp_alerts(db=db, target_date="2026-12-02", dry_run=True)
+        )
+    finally:
+        db.close()
+
+    assert res["dispatched_count"] == 1
+    alert = res["alerts"][0]
+    assert alert["language_code"] == "kn-IN"
+    body_text = alert["payload"]["text"]["body"]
+
+    # Pure Kannada script: zero ASCII English words and no numeric hyphen ranges
+    assert "ಕರ್ನಾಟಕ ಪರಿಹಾರ" in body_text
+    assert "ಯೋಜನೆ" in body_text
+    assert "ಅರ್ಹತೆ" in body_text
+    assert "ಕೊನೆಯ ದಿನಾಂಕ" in body_text
+    assert not re.search(r"[A-Za-z]", body_text), f"Unexpected English text found: {body_text}"
+    assert not re.search(r"\d+\s*[-–]\s*\d+", body_text), f"Hyphen range found: {body_text}"
+
+
+def test_scheme_alert_audio_upload_and_whatsapp_audio_payload_triggered(alerts_test_env, monkeypatch):
+    """Within 24h CSW, scheme alert runs prepare_text_for_tts -> edge-tts -> /media upload -> type='audio'."""
+    _, SessionMaker = alerts_test_env
+    phone = "919845333001"
+    _seed_kannada_farmer_with_session(SessionMaker, phone, within_24h=True)
+
+    monkeypatch.setattr(config, "WHATSAPP_ACCESS_TOKEN", "mock_wa_token")
+    monkeypatch.setattr(config, "WHATSAPP_PHONE_NUMBER_ID", "9988776655")
+
+    tts_calls = []
+    http_posts = []
+
+    class FakeEdgeCommunicate:
+        def __init__(self, text, voice=None):
+            tts_calls.append({"text": text, "voice": voice})
+
+        async def stream(self):
+            yield {"type": "audio", "data": b"ID3" + b"\x00" * 600}
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, headers=None, json=None, files=None, data=None):
+            http_posts.append({"url": url, "json": json, "files": files, "data": data})
+            if url.endswith("/media"):
+                return type(
+                    "Resp",
+                    (),
+                    {
+                        "status_code": 200,
+                        "text": '{"id":"wa_media_999"}',
+                        "raise_for_status": lambda self: None,
+                        "json": lambda self: {"id": "wa_media_999"},
+                    },
+                )()
+            return type(
+                "Resp",
+                (),
+                {
+                    "status_code": 200,
+                    "text": '{"messages":[{"id":"wamid.1"}]}',
+                    "raise_for_status": lambda self: None,
+                    "json": lambda self: {"messages": [{"id": "wamid.1"}]},
+                },
+            )()
+
+    monkeypatch.setattr(voice.edge_tts, "Communicate", FakeEdgeCommunicate)
+    monkeypatch.setattr(whatsapp_bot, "convert_audio_to_ogg_opus", lambda b: b"OggS" + b"\x00" * 600)
+    monkeypatch.setattr(alerts.httpx, "AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr(whatsapp_bot.httpx, "AsyncClient", FakeAsyncClient)
+
+    db = SessionMaker()
+    try:
+        res = asyncio.run(
+            alerts.dispatch_whatsapp_alerts(db=db, target_date="2026-12-02", dry_run=False)
+        )
+    finally:
+        db.close()
+
+    assert res["dispatched_count"] == 1
+    assert len(tts_calls) == 1
+    assert tts_calls[0]["voice"] == "kn-IN-SapnaNeural"
+    assert not re.search(r"[A-Za-z]", tts_calls[0]["text"])
+
+    # Verify sequence: 1) text message, 2) /media upload, 3) audio message with voice=True
+    assert len(http_posts) == 3
+    text_call, media_call, audio_call = http_posts
+    assert text_call["url"].endswith("/9988776655/messages")
+    assert text_call["json"]["type"] == "text"
+
+    assert media_call["url"].endswith("/9988776655/media")
+    assert media_call["data"]["messaging_product"] == "whatsapp"
+
+    assert audio_call["url"].endswith("/9988776655/messages")
+    assert audio_call["json"]["type"] == "audio"
+    assert audio_call["json"]["audio"] == {"id": "wa_media_999", "voice": True}
+
+
+def test_outside_24h_window_skips_session_audio_cleanly(alerts_test_env, monkeypatch):
+    """Farmers outside the 24h window receive template message and skip session audio cleanly."""
+    _, SessionMaker = alerts_test_env
+    phone = "919845444001"
+    _seed_kannada_farmer_with_session(SessionMaker, phone, within_24h=False)
+
+    db = SessionMaker()
+    try:
+        res = asyncio.run(
+            alerts.dispatch_whatsapp_alerts(db=db, target_date="2026-12-02", dry_run=True)
+        )
+    finally:
+        db.close()
+
+    assert res["dispatched_count"] == 1
+    alert = res["alerts"][0]
+    assert alert["within_24h_window"] is False
+    assert alert["delivery_mode"] == "template"
+    assert alert["audio_result"]["status"] == "skipped_outside_24h_window"
+
+
+def test_dispatch_daily_endpoint_cron_secret_and_health_safety(alerts_test_env, monkeypatch):
+    """POST /api/alerts/dispatch-daily validates X-Cron-Secret, returns immediately, and /health never sends alerts."""
+    client, SessionMaker = alerts_test_env
+    phone = "919845555001"
+    _seed_kannada_farmer_with_session(SessionMaker, phone, within_24h=True)
+
+    async def fake_synthesize(text, language_code="kn-IN"):
+        return base64.b64encode(b"ID3" + b"\x00" * 600).decode("ascii")
+
+    monkeypatch.setattr(voice, "synthesize_speech", fake_synthesize)
+
+    # 1. /health pings must never create dispatch logs or trigger alerts
+    for _ in range(3):
+        h1 = client.get("/health")
+        h2 = client.get("/api/health")
+        assert h1.status_code == 200
+        assert h2.status_code == 200
+
+    db = SessionMaker()
+    try:
+        assert db.query(models.DailyAlertDispatchLog).count() == 0
+    finally:
+        db.close()
+
+    # 2. When CRON_SECRET is configured, missing/wrong X-Cron-Secret is rejected with 403
+    monkeypatch.setenv("CRON_SECRET", "super-secret-9am-ist")
+    r_missing = client.post("/api/alerts/dispatch-daily", json={"target_date": "2026-12-02", "dry_run": True})
+    assert r_missing.status_code == 403
+
+    r_wrong = client.post(
+        "/api/alerts/dispatch-daily",
+        headers={"X-Cron-Secret": "wrong-secret"},
+        json={"target_date": "2026-12-02", "dry_run": True},
+    )
+    assert r_wrong.status_code == 403
+
+    # 3. Valid X-Cron-Secret dispatches via BackgroundTasks and returns immediately
+    r_ok = client.post(
+        "/api/alerts/dispatch-daily",
+        headers={"X-Cron-Secret": "super-secret-9am-ist"},
+        json={"target_date": "2026-12-02", "dry_run": True},
+    )
+    assert r_ok.status_code == 200
+    assert r_ok.json() == {"status": "dispatched", "date_ist": "2026-12-02"}
+
+    db = SessionMaker()
+    try:
+        logs = db.query(models.DailyAlertDispatchLog).filter_by(phone_number=phone).all()
+        assert {l.alert_type for l in logs} == {"scheme", "mandi"}
+    finally:
+        db.close()
