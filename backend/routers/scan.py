@@ -186,7 +186,15 @@ def _build_vision_prompt(
     language_label: str,
     weather_summary: str,
     mandi_summary: str,
+    language_code: str = "en-IN",
 ) -> str:
+    pure_script_rule = language_config.build_pure_script_prompt_rule(language_code)
+    pure_script_line = f"\n{pure_script_rule}" if pure_script_rule else ""
+    dosage_example_hint = (
+        f"Write every dosage value and unit strictly in {language_label} words without English units (ml/L) or hyphenated ranges."
+        if pure_script_rule
+        else 'Specify exact dosage per acre AND per 200L barrel / 15L knapsack tank (e.g., "500 ml per 200L barrel (37.5 ml per 15L knapsack tank)").'
+    )
     question_block = (
         f'User Question / Image Caption: "{question.strip()}"\n'
         f"You MUST directly and specifically answer this question in `direct_answer_to_question` and reflect it in `summary`."
@@ -203,7 +211,7 @@ def _build_vision_prompt(
 
 {mode_guidance}
 {question_block}
-Response Language: {language_label} — ALL descriptive text values (`retake_reason`, `identified_subject`, `summary`, `dosage_per_acre`, `dosage_per_barrel`, `safety_and_weather_notes`, `action_steps`, `direct_answer_to_question`, treatment steps, dosage methods, and cautions) MUST be written STRICTLY in {language_label} (using its native script).
+Response Language: {language_label} — ALL descriptive text values (`retake_reason`, `identified_subject`, `summary`, `dosage_per_acre`, `dosage_per_barrel`, `safety_and_weather_notes`, `action_steps`, `direct_answer_to_question`, treatment steps, dosage methods, and cautions) MUST be written STRICTLY in {language_label} (using its native script).{pure_script_line}
 
 === REAL-TIME LOCAL WEATHER & LOCATION CONTEXT ===
 {weather_summary}
@@ -216,23 +224,23 @@ Before diagnosing or reading any label, inspect image sharpness, lighting, frami
 - Assign `confidence_score` honestly from `0.0` to `1.0` and `is_clear_image` (`true` or `false`).
 - If the photo is blurry, motion-blurred, out-of-focus, too dark/underexposed, washed out by glare, too distant to read label text or inspect lesions, or off-subject (not a crop, pest/disease, agrochemical bottle/bag, soil sample, or Bhoomi RTC land record):
   1. Set `"is_clear_image": false`, `"confidence_score"` < `0.55` (typically `0.10`–`0.45`), and `"category": "blurry"`.
-  2. Write a polite, specific `"retake_reason"` in {language_label} explaining why the photo could not be read (e.g., blurry label text, too dark, leaf too far away, or off-subject) and how to retake it (daylight, steady hand, 15–20 cm distance).
+  2. Write a polite, specific `"retake_reason"` in {language_label} explaining why the photo could not be read and how to retake it (daylight, steady hand, 15 to 20 cm distance in {language_label}).
   3. NEVER guess or fabricate a product name, active ingredient, dosage, or disease on an unclear photo. Set `"dosage_per_acre": null`, `"dosage_per_barrel": null`, `"action_steps": []`.
 
 === STEP 2: STRUCTURED AGRONOMIC REPORT (WHEN `is_clear_image` IS `true` AND `confidence_score >= 0.55`) ===
 Do NOT return thin 1-line summaries. Populate BOTH the core structured fields AND the relevant mode-specific fields in {language_label}:
-- `identified_subject`: Exact crop/variety, common + scientific disease/pest name, exact label product name, or soil type.
+- `identified_subject`: Exact crop/variety, common and scientific disease/pest name, exact label product name, or soil type in {language_label}.
 - `summary`: Thorough, concise diagnosis or overview in {language_label}.
-- `action_steps`: 4–6 clear, practical, step-by-step farmer-ready actions (land prep/sowing/spacing OR integrated organic + chemical treatment protocol OR label uses/mixing OR soil amendments).
-- `dosage_per_acre` & `dosage_per_barrel`: REQUIRED for `agrochemical` and `disease` modes (and foliar/fertilizer crop or soil recommendations when applicable). Specify exact dosage per acre AND per 200L barrel / 15L knapsack tank (e.g., `"500 ml per 200L barrel (37.5 ml per 15L knapsack tank)"`). Also populate `dosage` (`per_litre`, `per_knapsack_15L`, `per_barrel_200L`, `per_acre`) and `using_method` (mixing order, jar test, nozzle, spray timing).
-- `safety_and_weather_notes`: 3–5 specific bullet points covering Pre-Harvest Interval (PHI in days), PPE (gloves, mask, goggles, full sleeves), toxicity warnings (bees/fish/livestock), compatibility warnings, and local weather precautions referencing the weather context above (rainfastness, wind, humidity, temperature).
+- `action_steps`: 4 to 6 clear, practical, step-by-step farmer-ready actions (land prep/sowing/spacing OR integrated organic and chemical treatment protocol OR label uses/mixing OR soil amendments).
+- `dosage_per_acre` & `dosage_per_barrel`: REQUIRED for `agrochemical` and `disease` modes (and foliar/fertilizer crop or soil recommendations when applicable). {dosage_example_hint} Also populate `dosage` (`per_litre`, `per_knapsack_15L`, `per_barrel_200L`, `per_acre`) and `using_method` (mixing order, jar test, nozzle, spray timing).
+- `safety_and_weather_notes`: 3 to 5 specific bullet points covering Pre-Harvest Interval waiting period in days, protective gear (gloves, mask, goggles, full sleeves), toxicity warnings (bees/fish/livestock), compatibility warnings, and local weather precautions referencing the weather context above (rainfastness, wind, humidity, temperature).
 
 === MODE-SPECIFIC CLASSIFICATION RULES ===
 1. `category = "disease"`: Diseased leaf, fruit, stem, cane, rhizome, or pest-damaged plant. Populate `detected_crop`, `disease_name`, `severity`, `affected_parts`, `symptoms`, `cause` (linked to local weather), `organic_treatments`, `chemical_treatments`, `dosage_per_acre`, `dosage_per_barrel`, `spray_frequency`, `prevention`, `safety_and_weather_notes`, and `action_steps`.
-2. `category = "agrochemical"`: Pesticide bottle, fungicide pack, herbicide container, fertilizer bag, or micronutrient label. Read the EXACT `product_name`, `manufacturer`, `active_ingredient` / NPK ratio, `product_type`, `uses`, `crops_suitable`, `dosage_per_acre`, `dosage_per_barrel`, `using_method`, `application_method`, `suitable_weather`, `side_effects`, `mfr_date_check`, `safety_and_weather_notes`, and `action_steps`.
-3. `category = "crop"`: Healthy crop, fruit orchard, vegetable, sugarcane, pulse, millet, oilseed, or plantation plant. Populate `detected_crop`, `lifespan`, `suitable_soil`, `cultivation_steps`, `recommended_fertilizers`, `irrigation_method`, `harvest_timing`, `dosage_per_acre` (seed/NPK rate if relevant), `safety_and_weather_notes`, and `action_steps` (note FRP in Rs./tonne for Sugarcane; MSP/mandi context for other crops).
-4. `category = "soil"`: Soil sample / field soil photo. Populate `soil_type`, `characteristics` (`pH`, `texture`, `organic_matter`, `drainage`, `water_retention`, `colour`), `deficiencies`, `amendments_recommended`, `ranked_suitable_crops` (top 4–5 crops considering local weather), `not_recommended`, `dosage_per_acre` (FYM/gypsum/lime rate per acre), `safety_and_weather_notes`, and `action_steps`.
-5. `category = "rtc"`: Karnataka Bhoomi RTC / Pahani document photo. Set `"is_bhoomi_rtc": true`, extract numeric `rtc_acres` (float), `rtc_guntas` (float, 0–39.99), `rtc_survey_number`, `rtc_owner_name`, and `rtc_ownership_type` (`"joint_family"` if multiple joint pattadars, else `"sole_owner"`), and summarize in `summary` in {language_label}.
+2. `category = "agrochemical"`: Pesticide bottle, fungicide pack, herbicide container, fertilizer bag, or micronutrient label. Read the EXACT `product_name`, `manufacturer`, `active_ingredient`, `product_type`, `uses`, `crops_suitable`, `dosage_per_acre`, `dosage_per_barrel`, `using_method`, `application_method`, `suitable_weather`, `side_effects`, `mfr_date_check`, `safety_and_weather_notes`, and `action_steps`.
+3. `category = "crop"`: Healthy crop, fruit orchard, vegetable, sugarcane, pulse, millet, oilseed, or plantation plant. Populate `detected_crop`, `lifespan`, `suitable_soil`, `cultivation_steps`, `recommended_fertilizers`, `irrigation_method`, `harvest_timing`, `dosage_per_acre` (seed/fertilizer rate if relevant), `safety_and_weather_notes`, and `action_steps`.
+4. `category = "soil"`: Soil sample / field soil photo. Populate `soil_type`, `characteristics` (`pH`, `texture`, `organic_matter`, `drainage`, `water_retention`, `colour`), `deficiencies`, `amendments_recommended`, `ranked_suitable_crops` (top 4 to 5 crops considering local weather), `not_recommended`, `dosage_per_acre` (compost/gypsum/lime rate per acre), `safety_and_weather_notes`, and `action_steps`.
+5. `category = "rtc"`: Karnataka Bhoomi RTC / Pahani document photo. Set `"is_bhoomi_rtc": true`, extract numeric `rtc_acres` (float), `rtc_guntas` (float, 0 to 39.99), `rtc_survey_number`, `rtc_owner_name`, and `rtc_ownership_type` (`"joint_family"` if multiple joint pattadars, else `"sole_owner"`), and summarize in `summary` in {language_label}.
 
 Return ONLY valid JSON matching the configured Pydantic `response_schema`."""
 
@@ -723,6 +731,8 @@ def _call_gemini_vision(
 
     mandi_summary = location_service.get_cached_mandi_prices_context(limit_commodities=6, limit_mandis=6)
     language_label = _resolve_language_label(language)
+    pure_script_rule = language_config.build_pure_script_prompt_rule(language)
+    pure_script_suffix = f" {pure_script_rule}" if pure_script_rule else ""
 
     prompt = _build_vision_prompt(
         mode_hint=mode,
@@ -730,6 +740,7 @@ def _call_gemini_vision(
         language_label=language_label,
         weather_summary=weather_summary,
         mandi_summary=mandi_summary,
+        language_code=language,
     )
 
     compressed_bytes, mime = _compress_image_for_gemini(image_bytes, max_dim=768, quality=75)
@@ -763,7 +774,7 @@ def _call_gemini_vision(
                 config=gtypes.GenerateContentConfig(
                     system_instruction=(
                         f"You are Farm Advisor Multimodal Vision AI. Always reply strictly in {language_label} "
-                        f"(using its native script). If the photo is blurry, too dark, or off-subject, set "
+                        f"(using its native script).{pure_script_suffix} If the photo is blurry, too dark, or off-subject, set "
                         f"is_clear_image=false, confidence_score < {LOW_CONFIDENCE_THRESHOLD}, and explain why "
                         f"in retake_reason without guessing. Otherwise provide thorough, practical, farmer-ready "
                         f"agronomic guidance with exact dosages per acre, per 15L knapsack, and per 200L barrel, "
@@ -1162,9 +1173,11 @@ def _call_gemini_scan_followup(req: ScanFollowUpRequest) -> dict:
         ),
     )
 
+    pure_script_rule = language_config.build_pure_script_prompt_rule(req.language)
+    pure_script_suffix = f" {pure_script_rule}" if pure_script_rule else ""
     system_instruction = (
         f"You are an expert Indian agricultural scientist continuing a consultation about the farmer's scanned photo "
-        f"(mode: {req.mode}). Always reply strictly in {language_label} (using its native script). "
+        f"(mode: {req.mode}). Always reply strictly in {language_label} (using its native script).{pure_script_suffix} "
         f"Ground your answer in the initial scan diagnosis/label/soil context, the attached photo if present, "
         f"and local weather ({weather_summary}). Give practical, specific, actionable advice including exact "
         f"dosages per acre, per 15L knapsack sprayer, and per 200L barrel, organic alternatives, mixing order, "

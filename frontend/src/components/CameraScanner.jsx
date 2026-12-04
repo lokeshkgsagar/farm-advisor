@@ -207,14 +207,13 @@ function ListenButton({
   ttsPlayingKey,
   onSpeak,
   uiLabels,
-  shortLang,
   compact = false,
   className = '',
 }) {
   if (!text || !text.trim()) return null
   const isLoading = ttsLoadingKey === speakKey
   const isPlaying = ttsPlayingKey === speakKey
-  const idleLabel = shortLang === 'en' ? uiLabels.listen : `${uiLabels.listen} / Listen`
+  const idleLabel = uiLabels.listen
 
   return (
     <button
@@ -260,11 +259,15 @@ function isLowConfidenceOrUnclearScan(data, effectiveMode = null) {
   return false
 }
 
-function buildSectionSpeechTexts(data) {
+function buildSectionSpeechTexts(data, labels = {}) {
   if (!data || typeof data !== 'object') {
     return { diagnosis: '', solution: '', dosage: '', safety: '', full: '' }
   }
   const joinNonEmpty = (arr) => arr.filter(Boolean).join('. ')
+  const withLabel = (label, value) => {
+    if (!value) return ''
+    return label ? `${label}: ${value}` : String(value)
+  }
   const dosage = data.dosage && typeof data.dosage === 'object' ? data.dosage : {}
 
   const diagnosis = joinNonEmpty([
@@ -290,15 +293,15 @@ function buildSectionSpeechTexts(data) {
   ])
 
   const dosageText = joinNonEmpty([
-    dosage.per_litre,
-    dosage.per_knapsack_15L,
-    dosage.per_barrel_200L || data.dosage_per_barrel,
-    dosage.per_acre || data.dosage_per_acre,
-    data.using_method || data.dosage_and_method,
-    data.application_method,
-    data.spray_frequency,
-    data.irrigation_method,
-    data.harvest_timing,
+    withLabel(labels.perLitre, dosage.per_litre),
+    withLabel(labels.perKnapsack15L, dosage.per_knapsack_15L),
+    withLabel(labels.perBarrel200L, dosage.per_barrel_200L || data.dosage_per_barrel),
+    withLabel(labels.perAcre, dosage.per_acre || data.dosage_per_acre),
+    withLabel(labels.usingMethod, data.using_method || data.dosage_and_method),
+    withLabel(labels.application, data.application_method),
+    withLabel(labels.sprayFrequency, data.spray_frequency),
+    withLabel(labels.irrigation, data.irrigation_method),
+    withLabel(labels.harvestTiming, data.harvest_timing),
   ])
 
   const safetyNotes = Array.isArray(data.safety_cautions) && data.safety_cautions.length
@@ -550,6 +553,7 @@ function StructuredScanReport({
   onSpeak,
   uiLabels,
   shortLang,
+  t,
 }) {
   if (isLowConfidenceOrUnclearScan(data, effectiveMode)) {
     return (
@@ -557,9 +561,9 @@ function StructuredScanReport({
         <div className="flex items-start gap-3">
           <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
           <div className="space-y-1.5 min-w-0 flex-1">
-            <h4 className="text-base font-bold text-amber-900">Photo Too Blurry or Unclear</h4>
+            <h4 className="text-base font-bold text-amber-900">{t('scan_blurry_title', 'Photo Too Blurry or Unclear')}</h4>
             <p className="text-[15px] sm:text-base text-amber-800 leading-relaxed">
-              {data.retake_reason || data.retake_photo_message || data.formatted_whatsapp_reply || 'Please retake a closer, sharper, well-lit photo so the label or crop symptoms can be read accurately.'}
+              {data.retake_reason || data.retake_photo_message || data.formatted_whatsapp_reply || t('scan_blurry_fallback', 'Please retake a closer, sharper, well-lit photo so the label or crop symptoms can be read accurately.')}
             </p>
           </div>
         </div>
@@ -567,7 +571,7 @@ function StructuredScanReport({
           onClick={onReset}
           className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold"
         >
-          Retake / Upload Clear Photo
+          {t('scan_retake_btn', 'Retake / Upload Clear Photo')}
         </button>
       </div>
     )
@@ -579,10 +583,19 @@ function StructuredScanReport({
         ? { per_acre: data.dosage_per_acre, per_barrel_200L: data.dosage_per_barrel }
         : null)
   const hasDosage = dosage && (dosage.per_litre || dosage.per_knapsack_15L || dosage.per_barrel_200L || dosage.per_acre)
-  const heightText = formatRangeOrValue(data.crop_height_cm, 'cm')
-  const spacingText = formatRangeOrValue(data.spacing_cm, 'cm')
-  const waterText = formatRangeOrValue(data.water_requirement_mm, 'mm')
-  const yieldText = formatRangeOrValue(data.expected_yield_tons_per_ha, 't/ha')
+  const heightText = formatRangeOrValue(data.crop_height_cm, t('scan_unit_cm', 'cm'))
+  const spacingText = formatRangeOrValue(data.spacing_cm, t('scan_unit_cm', 'cm'))
+  const waterText = formatRangeOrValue(data.water_requirement_mm, t('scan_unit_mm', 'mm'))
+  const yieldText = formatRangeOrValue(data.expected_yield_tons_per_ha, t('scan_unit_tha', 't/ha'))
+
+  const charLabels = {
+    pH: t('scan_char_ph', 'pH'),
+    texture: t('scan_char_texture', 'Texture'),
+    organic_matter: t('scan_char_organic_matter', 'Organic Matter'),
+    drainage: t('scan_char_drainage', 'Drainage'),
+    water_retention: t('scan_char_water_retention', 'Water Retention'),
+    colour: t('scan_char_colour', 'Colour'),
+  }
 
   return (
     <div className="w-full space-y-4 text-left">
@@ -591,7 +604,7 @@ function StructuredScanReport({
         <div className="w-full bg-emerald-600 text-white rounded-2xl p-4 sm:p-5 space-y-2 shadow-sm text-left">
           <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-emerald-100">
             <MessageSquare className="w-4 h-4 shrink-0" />
-            Answer to Your Question
+            {t('scan_direct_answer', 'Answer to Your Question')}
           </div>
           <p className="w-full text-[15px] sm:text-base leading-relaxed whitespace-pre-line break-words">
             {data.direct_answer_to_question}
@@ -602,7 +615,7 @@ function StructuredScanReport({
       {/* 1. Diagnosis / Product Identified */}
       <SectionBlock
         icon={Stethoscope}
-        title="Diagnosis / Product Identified"
+        title={t('scan_section_diagnosis', 'Diagnosis / Product Identified')}
         accentClass="text-emerald-600"
         speakKey="section-diagnosis"
         speakTextValue={sectionSpeech.diagnosis}
@@ -612,53 +625,53 @@ function StructuredScanReport({
         uiLabels={uiLabels}
         shortLang={shortLang}
       >
-        {data.product_name && <Row label="Product Name" value={data.product_name} />}
-        {data.type && <Row label="Product Type" value={data.type} />}
-        {data.manufacturer && <Row label="Manufacturer" value={data.manufacturer} />}
-        {data.active_ingredient && <Row label="Active / NPK" value={data.active_ingredient} />}
+        {data.product_name && <Row label={t('scan_product_name', 'Product Name')} value={data.product_name} />}
+        {data.type && <Row label={t('scan_product_type', 'Product Type')} value={data.type} />}
+        {data.manufacturer && <Row label={t('scan_manufacturer', 'Manufacturer')} value={data.manufacturer} />}
+        {data.active_ingredient && <Row label={t('scan_active_npk', 'Active / NPK')} value={data.active_ingredient} />}
 
-        {data.detected_crop && <Row label="Crop" value={data.detected_crop} />}
-        {data.disease_name && <Row label="Disease / Pest" value={data.disease_name} />}
-        {data.severity && <Row label="Severity" value={data.severity} />}
+        {data.detected_crop && <Row label={t('scan_crop', 'Crop')} value={data.detected_crop} />}
+        {data.disease_name && <Row label={t('scan_disease_pest', 'Disease / Pest')} value={data.disease_name} />}
+        {data.severity && <Row label={t('scan_severity', 'Severity')} value={data.severity} />}
         {Array.isArray(data.affected_parts) && data.affected_parts.length > 0 && (
-          <Row label="Affected Parts" value={data.affected_parts.join(', ')} />
+          <Row label={t('scan_affected_parts', 'Affected Parts')} value={data.affected_parts.join(', ')} />
         )}
-        {data.symptoms && <Row label="Symptoms" value={data.symptoms} />}
+        {data.symptoms && <Row label={t('scan_symptoms', 'Symptoms')} value={data.symptoms} />}
         {data.summary && data.summary !== data.symptoms && data.summary !== data.purpose && (
-          <Row label="Overview" value={data.summary} />
+          <Row label={t('scan_overview', 'Overview')} value={data.summary} />
         )}
-        {data.cause && <Row label="Cause (Weather)" value={data.cause} />}
+        {data.cause && <Row label={t('scan_cause_weather', 'Cause (Weather)')} value={data.cause} />}
 
-        {data.lifespan && <Row label="Lifespan" value={data.lifespan} />}
+        {data.lifespan && <Row label={t('scan_lifespan', 'Lifespan')} value={data.lifespan} />}
         {Array.isArray(data.suitable_soil) && data.suitable_soil.length > 0 && (
-          <Row label="Suitable Soil" value={data.suitable_soil.join(', ')} />
+          <Row label={t('scan_suitable_soil', 'Suitable Soil')} value={data.suitable_soil.join(', ')} />
         )}
-        {yieldText && <Row label="Expected Yield" value={yieldText} />}
+        {yieldText && <Row label={t('scan_expected_yield', 'Expected Yield')} value={yieldText} />}
         {data.msp_rs_per_quintal > 0 && (
-          <Row label="MSP" value={`₹${Number(data.msp_rs_per_quintal).toLocaleString('en-IN')}/quintal`} />
+          <Row label={t('scan_msp', 'MSP')} value={`₹${Number(data.msp_rs_per_quintal).toLocaleString('en-IN')}/${t('scan_unit_quintal', 'quintal')}`} />
         )}
 
-        {data.soil_type && <Row label="Soil Type" value={data.soil_type} />}
+        {data.soil_type && <Row label={t('scan_soil_type', 'Soil Type')} value={data.soil_type} />}
         {data.characteristics && typeof data.characteristics === 'object' && Object.values(data.characteristics).some(Boolean) && (
           <div className="w-full space-y-1.5 text-left">
-            <p className="w-full text-xs font-semibold uppercase tracking-wide text-gray-500">Characteristics</p>
+            <p className="w-full text-xs font-semibold uppercase tracking-wide text-gray-500">{t('scan_characteristics', 'Characteristics')}</p>
             <div className="w-full rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 space-y-3 text-left">
               {Object.entries(data.characteristics).map(([k, v]) => v ? (
                 <div key={k} className="w-full flex flex-col gap-0.5 text-left">
-                  <p className="w-full text-xs font-semibold uppercase tracking-wide text-amber-700 capitalize">{k.replace(/_/g, ' ')}</p>
+                  <p className="w-full text-xs font-semibold uppercase tracking-wide text-amber-700 capitalize">{charLabels[k] || k.replace(/_/g, ' ')}</p>
                   <p className="w-full text-[15px] sm:text-base font-medium text-amber-900 leading-relaxed break-words">{v}</p>
                 </div>
               ) : null)}
             </div>
           </div>
         )}
-        <BulletList label="Deficiencies" items={data.deficiencies} badgeClass="bg-amber-50 border-amber-200 text-amber-900" />
+        <BulletList label={t('scan_deficiencies', 'Deficiencies')} items={data.deficiencies} badgeClass="bg-amber-50 border-amber-200 text-amber-900" />
       </SectionBlock>
 
       {/* 2. Uses & Solution */}
       <SectionBlock
         icon={Sprout}
-        title="Uses & Solution"
+        title={t('scan_section_solution', 'Uses & Solution')}
         accentClass="text-blue-600"
         speakKey="section-solution"
         speakTextValue={sectionSpeech.solution}
@@ -668,19 +681,19 @@ function StructuredScanReport({
         uiLabels={uiLabels}
         shortLang={shortLang}
       >
-        {data.purpose && <Row label="Uses / Purpose" value={data.purpose} />}
-        <BulletList label="Target Uses" items={data.uses} badgeClass="bg-blue-50 border-blue-200 text-blue-900" />
+        {data.purpose && <Row label={t('scan_uses_purpose', 'Uses / Purpose')} value={data.purpose} />}
+        <BulletList label={t('scan_target_uses', 'Target Uses')} items={data.uses} badgeClass="bg-blue-50 border-blue-200 text-blue-900" />
         {Array.isArray(data.crops_suitable) && data.crops_suitable.length > 0 && (
-          <Row label="Suitable Crops" value={data.crops_suitable.join(', ')} />
+          <Row label={t('scan_suitable_crops', 'Suitable Crops')} value={data.crops_suitable.join(', ')} />
         )}
-        <BulletList label="Organic Treatments" items={data.organic_treatments} badgeClass="bg-green-50 border-green-200 text-green-800" />
-        <BulletList label="Chemical Treatments" items={data.chemical_treatments} badgeClass="bg-blue-50 border-blue-200 text-blue-800" />
-        {data.recommended_fertilizers && <Row label="Nutrition Support" value={data.recommended_fertilizers} />}
-        <BulletList label="Cultivation Steps" items={data.cultivation_steps} badgeClass="bg-green-50 border-green-200 text-green-800" />
-        <BulletList label="Soil Amendments" items={data.amendments_recommended} badgeClass="bg-amber-50 border-amber-200 text-amber-900" />
+        <BulletList label={t('scan_organic_treatments', 'Organic Treatments')} items={data.organic_treatments} badgeClass="bg-green-50 border-green-200 text-green-800" />
+        <BulletList label={t('scan_chemical_treatments', 'Chemical Treatments')} items={data.chemical_treatments} badgeClass="bg-blue-50 border-blue-200 text-blue-800" />
+        {data.recommended_fertilizers && <Row label={t('scan_nutrition_support', 'Nutrition Support')} value={data.recommended_fertilizers} />}
+        <BulletList label={t('scan_cultivation_steps', 'Cultivation Steps')} items={data.cultivation_steps} badgeClass="bg-green-50 border-green-200 text-green-800" />
+        <BulletList label={t('scan_soil_amendments', 'Soil Amendments')} items={data.amendments_recommended} badgeClass="bg-amber-50 border-amber-200 text-amber-900" />
         {Array.isArray(data.ranked_suitable_crops) && data.ranked_suitable_crops.length > 0 && (
           <div className="w-full space-y-1.5 text-left">
-            <p className="w-full text-xs font-semibold uppercase tracking-wide text-gray-500">Recommended Crops</p>
+            <p className="w-full text-xs font-semibold uppercase tracking-wide text-gray-500">{t('scan_recommended_crops', 'Recommended Crops')}</p>
             <div className="w-full rounded-lg border border-green-200 bg-green-50/70 p-3.5 space-y-3 text-left">
               {data.ranked_suitable_crops.map((c, idx) => (
                 <div key={idx} className="w-full flex flex-col gap-0.5 text-left">
@@ -697,13 +710,13 @@ function StructuredScanReport({
             </div>
           </div>
         )}
-        {data.current_weather_context && <Row label="Weather Context" value={data.current_weather_context} />}
+        {data.current_weather_context && <Row label={t('scan_weather_context', 'Weather Context')} value={data.current_weather_context} />}
       </SectionBlock>
 
       {/* 3. Dosage & Method */}
       <SectionBlock
         icon={Droplets}
-        title="Dosage & Method"
+        title={t('scan_section_dosage', 'Dosage & Method')}
         accentClass="text-sky-600"
         speakKey="section-dosage"
         speakTextValue={sectionSpeech.dosage}
@@ -715,33 +728,33 @@ function StructuredScanReport({
       >
         {hasDosage && (
           <div className="w-full rounded-lg border border-blue-200 bg-blue-50/70 p-3.5 space-y-3 text-left">
-            {dosage.per_litre && <Row label="Per Litre" value={dosage.per_litre} />}
-            {dosage.per_knapsack_15L && <Row label="Per 15L Knapsack" value={dosage.per_knapsack_15L} />}
-            {dosage.per_barrel_200L && <Row label="Per 200L Barrel" value={dosage.per_barrel_200L} />}
-            {dosage.per_acre && <Row label="Per Acre" value={dosage.per_acre} />}
+            {dosage.per_litre && <Row label={t('scan_per_litre', 'Per Litre')} value={dosage.per_litre} />}
+            {dosage.per_knapsack_15L && <Row label={t('scan_per_knapsack_15L', 'Per 15L Knapsack')} value={dosage.per_knapsack_15L} />}
+            {dosage.per_barrel_200L && <Row label={t('scan_per_barrel_200L', 'Per 200L Barrel')} value={dosage.per_barrel_200L} />}
+            {dosage.per_acre && <Row label={t('scan_per_acre', 'Per Acre')} value={dosage.per_acre} />}
           </div>
         )}
-        {data.using_method && <Row label="Using Method" value={data.using_method} />}
+        {data.using_method && <Row label={t('scan_using_method', 'Using Method')} value={data.using_method} />}
         {data.dosage_and_method && data.dosage_and_method !== data.using_method && data.dosage_and_method !== data.spray_frequency && (
-          <Row label="Schedule / Rate" value={data.dosage_and_method} />
+          <Row label={t('scan_schedule_rate', 'Schedule / Rate')} value={data.dosage_and_method} />
         )}
-        {data.application_method && <Row label="Application" value={data.application_method} />}
-        {data.spray_frequency && <Row label="Spray Frequency" value={data.spray_frequency} />}
+        {data.application_method && <Row label={t('scan_application', 'Application')} value={data.application_method} />}
+        {data.spray_frequency && <Row label={t('scan_spray_frequency', 'Spray Frequency')} value={data.spray_frequency} />}
         {Array.isArray(data.recommended_pesticides) && data.recommended_pesticides.length > 0 && (
-          <Row label="Recommended" value={data.recommended_pesticides.join(', ')} />
+          <Row label={t('scan_recommended', 'Recommended')} value={data.recommended_pesticides.join(', ')} />
         )}
-        {data.suitable_weather && <Row label="Spray Weather" value={data.suitable_weather} />}
-        {heightText && <Row label="Crop Height" value={heightText} />}
-        {spacingText && <Row label="Spacing" value={spacingText} />}
-        {waterText && <Row label="Water Need" value={waterText} />}
-        {data.irrigation_method && <Row label="Irrigation" value={data.irrigation_method} />}
-        {data.harvest_timing && <Row label="Harvest Timing" value={data.harvest_timing} />}
+        {data.suitable_weather && <Row label={t('scan_spray_weather', 'Spray Weather')} value={data.suitable_weather} />}
+        {heightText && <Row label={t('scan_crop_height', 'Crop Height')} value={heightText} />}
+        {spacingText && <Row label={t('scan_spacing', 'Spacing')} value={spacingText} />}
+        {waterText && <Row label={t('scan_water_need', 'Water Need')} value={waterText} />}
+        {data.irrigation_method && <Row label={t('scan_irrigation', 'Irrigation')} value={data.irrigation_method} />}
+        {data.harvest_timing && <Row label={t('scan_harvest_timing', 'Harvest Timing')} value={data.harvest_timing} />}
       </SectionBlock>
 
       {/* 4. Safety Cautions & Weather Advice */}
       <SectionBlock
         icon={ShieldAlert}
-        title="Safety Cautions & Weather Advice"
+        title={t('scan_section_safety', 'Safety Cautions & Weather Advice')}
         accentClass="text-red-600"
         speakKey="section-safety"
         speakTextValue={sectionSpeech.safety}
@@ -751,14 +764,14 @@ function StructuredScanReport({
         uiLabels={uiLabels}
         shortLang={shortLang}
       >
-        <BulletList label="Precautions & PHI" items={data.safety_cautions} badgeClass="bg-red-50 border-red-200 text-red-800" />
-        <BulletList label="Side Effects / Risks" items={data.side_effects} badgeClass="bg-amber-50 border-amber-200 text-amber-900" />
+        <BulletList label={t('scan_precautions_phi', 'Precautions & PHI')} items={data.safety_cautions} badgeClass="bg-red-50 border-red-200 text-red-800" />
+        <BulletList label={t('scan_side_effects', 'Side Effects / Risks')} items={data.side_effects} badgeClass="bg-amber-50 border-amber-200 text-amber-900" />
         {data.weather_note && data.weather_note !== data.cause && (
-          <Row label="Weather Advice" value={data.weather_note} />
+          <Row label={t('scan_weather_advice', 'Weather Advice')} value={data.weather_note} />
         )}
-        {data.mfr_date_check && <Row label="Expiry Check" value={data.mfr_date_check} />}
-        {data.prevention && <Row label="Prevention" value={data.prevention} />}
-        <BulletList label="Not Recommended" items={data.not_recommended} badgeClass="bg-red-50 border-red-200 text-red-800" />
+        {data.mfr_date_check && <Row label={t('scan_expiry_check', 'Expiry Check')} value={data.mfr_date_check} />}
+        {data.prevention && <Row label={t('scan_prevention', 'Prevention')} value={data.prevention} />}
+        <BulletList label={t('scan_not_recommended', 'Not Recommended')} items={data.not_recommended} badgeClass="bg-red-50 border-red-200 text-red-800" />
       </SectionBlock>
     </div>
   )
@@ -847,7 +860,7 @@ function saveRecentScanToStorage(scanResponse) {
 }
 
 export default function CameraScanner() {
-  const { lang } = useI18n()
+  const { lang, t } = useI18n()
   const { location } = useLocationContext()
   const isOnline = useOnlineStatus()
 
@@ -1376,9 +1389,21 @@ export default function CameraScanner() {
   }
 
   const activeMode = MODES.find(m => m.id === mode)
+  const activeModeLabel = activeMode.subtitles?.[shortLang] || activeMode.name
   const colors = COLOR_MAP[activeMode.color]
   const scanData = result ? (result.analysis || result.result || {}) : null
-  const sectionSpeech = scanData ? buildSectionSpeechTexts(scanData) : { diagnosis: '', solution: '', dosage: '', safety: '', full: '' }
+  const speechLabels = {
+    perLitre: t('scan_per_litre', 'Per Litre'),
+    perKnapsack15L: t('scan_per_knapsack_15L', 'Per 15L Knapsack'),
+    perBarrel200L: t('scan_per_barrel_200L', 'Per 200L Barrel'),
+    perAcre: t('scan_per_acre', 'Per Acre'),
+    usingMethod: t('scan_using_method', 'Using Method'),
+    application: t('scan_application', 'Application'),
+    sprayFrequency: t('scan_spray_frequency', 'Spray Frequency'),
+    irrigation: t('scan_irrigation', 'Irrigation'),
+    harvestTiming: t('scan_harvest_timing', 'Harvest Timing'),
+  }
+  const sectionSpeech = scanData ? buildSectionSpeechTexts(scanData, speechLabels) : { diagnosis: '', solution: '', dosage: '', safety: '', full: '' }
   const isListeningQuestion = listeningTarget === 'question'
   const isListeningFollowUp = listeningTarget === 'followup'
 
@@ -1602,7 +1627,7 @@ export default function CameraScanner() {
             <div className="flex items-center gap-2 flex-wrap">
               <CheckCircle className={`w-4 h-4 ${colors.text} shrink-0`} />
               <span className={`text-xs font-bold uppercase tracking-wide ${colors.text} min-w-0 flex-1 leading-snug`}>
-                {result.analysis?.mode_name || activeMode.name} – Live Gemini Analysis
+                {(shortLang === 'en' ? (result.analysis?.mode_name || activeMode.name) : activeModeLabel)} – {t('scan_live_analysis', 'Live Gemini Analysis')}
               </span>
               <span className="text-[11px] text-gray-500 shrink-0">{result.file_size_kb} KB</span>
               <ListenButton
@@ -1632,6 +1657,7 @@ export default function CameraScanner() {
               onSpeak={handleSpeak}
               uiLabels={uiLabels}
               shortLang={shortLang}
+              t={t}
             />
 
             {/* Continue Conversation / Follow-Up Thread */}
@@ -1642,11 +1668,8 @@ export default function CameraScanner() {
                     <MessageSquare className="w-4 h-4 text-emerald-600 shrink-0" />
                     <div className="min-w-0">
                       <h4 className="text-sm font-bold text-gray-800 leading-snug">
-                        Ask Follow-Up Questions About This Scan
+                        {uiLabels.followupTitle}
                       </h4>
-                      {shortLang !== 'en' && (
-                        <p className="text-xs text-emerald-700 leading-snug">{uiLabels.followupTitle}</p>
-                      )}
                     </div>
                   </div>
                 </div>
@@ -1710,7 +1733,7 @@ export default function CameraScanner() {
                           <div className="w-full rounded-2xl bg-gray-50 border border-gray-200 text-gray-800 px-4 py-3.5 text-left space-y-3">
                             <div className="flex items-center justify-between gap-2 pb-2 border-b border-gray-200">
                               <span className="text-xs font-bold text-emerald-700 uppercase tracking-wide">
-                                Farm Advisor
+                                {t('scan_farm_advisor', 'Farm Advisor')}
                               </span>
                               <ListenButton
                                 speakKey={`followup-${msg.id}`}
@@ -1812,7 +1835,7 @@ export default function CameraScanner() {
             )}
 
             <button onClick={reset} className="mt-2 w-full text-xs text-gray-500 underline hover:text-gray-700">
-              Scan another image
+              {t('scan_another_image', 'Scan another image')}
             </button>
           </div>
         )}

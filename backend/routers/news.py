@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 import config
 from database import get_db
+import language_config
 import models
 from news_templates import (
     CATEGORY_META,
@@ -129,6 +130,8 @@ def _write_news_cache(
 def _build_gemini_prompt(state: str, location: str, lang: str) -> str:
     profile = get_state_profile(state, location)
     target_lang_name = LANG_DISPLAY_NAMES.get(lang, "English")
+    pure_script_rule = language_config.build_pure_script_prompt_rule(lang)
+    pure_script_bullet = f"\n- {pure_script_rule}" if pure_script_rule else ""
     topics_lines = "\n".join(
         f"  {c['id']}. {c['names']['en']} (local topic name: {c['names'].get(lang, c['names']['en'])})"
         for c in CATEGORY_META
@@ -141,7 +144,7 @@ Curate exactly 9 strictly agricultural news & advisory articles for farmers in *
 TARGET LANGUAGE: **{target_lang_name}** (code: `{lang}`)
 CRITICAL LANGUAGE RULES:
 - Write EVERY field (`title`, `summary`, `content`, `source`, `key_takeaways`, `voice_query_prompt`) natively and naturally in **{target_lang_name}**.
-- Do NOT write Kannada text when `lang` is not `kn`. Do NOT include untranslated English paragraphs when `lang` is an Indic language (common official acronyms like PMFBY, PM-KUSUM, DBT, SNF, APMC, BEE may remain as standard acronyms).
+- Do NOT write Kannada text when `lang` is not `kn`. Do NOT include untranslated English words, acronyms, or paragraphs when `lang` is an Indic language.{pure_script_bullet}
 
 GROUNDING CONTEXT FOR {state} ({place_label}):
 - State Agriculture Dept & Portal: {profile['agri_dept']}
@@ -183,6 +186,8 @@ async def _generate_news_via_gemini(state: str, location: str, lang: str) -> Opt
     )
     prompt = _build_gemini_prompt(state, location, lang)
     target_lang_name = LANG_DISPLAY_NAMES.get(lang, "English")
+    pure_script_rule = language_config.build_pure_script_prompt_rule(lang)
+    pure_script_suffix = f" {pure_script_rule}" if pure_script_rule else ""
 
     for model_name in CANDIDATE_MODELS:
         try:
@@ -192,7 +197,7 @@ async def _generate_news_via_gemini(state: str, location: str, lang: str) -> Opt
                 contents=[prompt],
                 config=gtypes.GenerateContentConfig(
                     system_instruction=(
-                        f"You curate verified Indian agricultural news strictly in {target_lang_name}. "
+                        f"You curate verified Indian agricultural news strictly in {target_lang_name}.{pure_script_suffix} "
                         f"Output valid JSON matching the schema with all 9 categories (1..9) tailored to {state}."
                     ),
                     response_mime_type="application/json",

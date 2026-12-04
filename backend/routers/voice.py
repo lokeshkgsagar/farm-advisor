@@ -573,6 +573,8 @@ def _call_gemini_with_tools(
     )
 
     selected_language = lang_info["gemini_name"]
+    pure_script_rule = language_config.build_pure_script_prompt_rule(norm_lang)
+    pure_script_block = f"\n{pure_script_rule}" if pure_script_rule else ""
     session_context_block = ""
     if scan_context or session_district:
         ctx_parts = []
@@ -598,8 +600,8 @@ def _call_gemini_with_tools(
 User Location: {loc_label} (Brief weather context, use only if relevant: {weather_summary}){session_context_block}{success_context_block}
 
 Strict Rule: Answer ONLY the farmer's exact question directly, factually, and practically (with exact crop varieties, chemical/organic dosages per liter/acre, or scheme eligibility where applicable). Never go off-topic.
-Language Rule: Respond strictly in {selected_language} (using natural Kannada/Hindi/Telugu/Tamil/Marathi script, not transliterated English).
-Tools: Use `get_commodity_mandi_prices`, `get_weather_and_irrigation_advice`, `get_dairy_milk_rates`, `get_farm_balance_sheet_summary`, `get_upcoming_scheme_deadlines`, or `get_product_service_success_rates` ONLY when the farmer asks about market prices, weather, milk rates, farm finances, government schemes, or product/service ratings & providers.
+Language Rule: Respond strictly in {selected_language} (using natural {selected_language} native script, not transliterated English).{pure_script_block}
+Tools: Use `get_commodity_mandi_prices`, `get_weather_and_irrigation_advice`, `get_dairy_milk_rates`, `get_farm_balance_sheet_summary`, `get_upcoming_scheme_deadlines`, or `get_product_service_success_rates` ONLY when the farmer asks about market prices, weather, milk rates, farm finances, government schemes, or product/service ratings & providers. Even when tool outputs contain English names, numbers with hyphens, or English units, translate and transliterate EVERY word into pure {selected_language} script and write number ranges in words.
 Keep answers concise (under 180 words), clear, and actionable."""
 
     tool_declarations = [
@@ -612,13 +614,14 @@ Keep answers concise (under 180 words), clear, and actionable."""
     ]
     tools = gtypes.Tool(function_declarations=tool_declarations)
     if audio_bytes is not None:
+        audio_lang_note = f" {pure_script_rule}" if pure_script_rule else ""
         user_parts = [
             gtypes.Part.from_bytes(data=audio_bytes, mime_type=audio_mime),
             gtypes.Part(
                 text=(
                     "Listen carefully to the farmer's audio. "
                     "If there is no intelligible speech, reply ONLY with: __NO_SPEECH__. "
-                    f"Otherwise, transcribe and answer the farmer's exact question directly in {selected_language}."
+                    f"Otherwise, transcribe and answer the farmer's exact question directly in {selected_language}.{audio_lang_note}"
                 )
             ),
         ]
@@ -828,44 +831,285 @@ async def _sarvam_stt(
         return {"transcript": transcript, "language_code": detected_lang}
 
 
-def clean_text_for_speech(text: str) -> str:
-    """Strip Markdown symbols, emojis, and extra whitespace; truncate at sentence boundary <= 2200 chars."""
+_TTS_RANGE_CONNECTORS = {
+    "kn": r"\1 ರಿಂದ \2",
+    "hi": r"\1 से \2",
+    "mr": r"\1 से \2",
+    "ta": r"\1 முதல் \2 வரை",
+    "te": r"\1 నుండి \2",
+    "ml": r"\1 മുതൽ \2 വരെ",
+    "bn": r"\1 থেকে \2",
+    "gu": r"\1 થી \2",
+    "pa": r"\1 ਤੋਂ \2",
+    "en": r"\1 to \2",
+}
+
+_TTS_PER_CONNECTORS = {
+    "kn": "ಪ್ರತಿ",
+    "hi": "प्रति",
+    "mr": "प्रति",
+    "ta": "ஒரு",
+    "te": "ప్రతి",
+    "ml": "ഓരോ",
+    "bn": "প্রতি",
+    "gu": "પ્રતિ",
+    "pa": "ਪ੍ਰਤੀ",
+    "en": "per",
+}
+
+_TTS_UNIT_MAPS = {
+    "kn": {
+        "ml": "ಮಿಲಿ", "mg": "ಮಿಲಿಗ್ರಾಂ", "g": "ಗ್ರಾಂ", "gm": "ಗ್ರಾಂ", "gms": "ಗ್ರಾಂ",
+        "gram": "ಗ್ರಾಂ", "grams": "ಗ್ರಾಂ", "kg": "ಕೆಜಿ", "kgs": "ಕೆಜಿ",
+        "kilogram": "ಕಿಲೋಗ್ರಾಂ", "kilograms": "ಕಿಲೋಗ್ರಾಂ",
+        "l": "ಲೀಟರ್", "ltr": "ಲೀಟರ್", "litre": "ಲೀಟರ್", "litres": "ಲೀಟರ್",
+        "liter": "ಲೀಟರ್", "liters": "ಲೀಟರ್",
+        "acre": "ಎಕರೆ", "acres": "ಎಕರೆ", "ac": "ಎಕರೆ",
+        "hectare": "ಹೆಕ್ಟೇರ್", "hectares": "ಹೆಕ್ಟೇರ್", "ha": "ಹೆಕ್ಟೇರ್",
+        "barrel": "ಬ್ಯಾರೆಲ್", "barrels": "ಬ್ಯಾರೆಲ್",
+        "knapsack": "ನ್ಯಾಪ್‌ಸ್ಯಾಕ್", "knapsacks": "ನ್ಯಾಪ್‌ಸ್ಯಾಕ್",
+        "tank": "ಟ್ಯಾಂಕ್", "tanks": "ಟ್ಯಾಂಕ್",
+        "quintal": "ಕ್ವಿಂಟಲ್", "quintals": "ಕ್ವಿಂಟಲ್",
+        "tonne": "ಟನ್", "tonnes": "ಟನ್", "ton": "ಟನ್", "tons": "ಟನ್",
+        "cm": "ಸೆಂಟಿಮೀಟರ್", "mm": "ಮಿಲಿಮೀಟರ್", "ppm": "ಪಿಪಿಎಂ", "ph": "ಪಿಎಚ್",
+        "npk": "ಎನ್‌ಪಿಕೆ", "dap": "ಡಿಎಪಿ", "mop": "ಎಂಒಪಿ", "phi": "ಪಿಎಚ್‌ಐ",
+        "ppe": "ಪಿಪಿಇ", "apmc": "ಎಪಿಎಂಸಿ", "msp": "ಎಂಎಸ್‌ಪಿ", "kcc": "ಕೆಸಿಸಿ", "rtc": "ಆರ್‌ಟಿಸಿ",
+        "per": "ಪ್ರತಿ", "to": "ರಿಂದ", "or": "ಅಥವಾ",
+        "days": "ದಿನಗಳು", "day": "ದಿನ", "hours": "ಗಂಟೆಗಳು", "hour": "ಗಂಟೆ", "hrs": "ಗಂಟೆ", "hr": "ಗಂಟೆ",
+        "rs": "ರೂಪಾಯಿ", "inr": "ರೂಪಾಯಿ",
+    },
+    "hi": {
+        "ml": "मिली", "mg": "मिलीग्राम", "g": "ग्राम", "gm": "ग्राम", "gms": "ग्राम",
+        "gram": "ग्राम", "grams": "ग्राम", "kg": "किलो", "kgs": "किलो",
+        "kilogram": "किलोग्राम", "kilograms": "किलोग्राम",
+        "l": "लीटर", "ltr": "लीटर", "litre": "लीटर", "litres": "लीटर",
+        "liter": "लीटर", "liters": "लीटर",
+        "acre": "एकड़", "acres": "एकड़", "ac": "एकड़",
+        "hectare": "हेक्टेयर", "hectares": "हेक्टेयर", "ha": "हेक्टेयर",
+        "barrel": "बैरल", "barrels": "बैरल",
+        "knapsack": "नैपसैक", "knapsacks": "नैपसैक",
+        "tank": "टैंक", "tanks": "टैंक",
+        "quintal": "क्विंटल", "quintals": "क्विंटल",
+        "tonne": "टन", "tonnes": "टन", "ton": "टन", "tons": "टन",
+        "cm": "सेंटीमीटर", "mm": "मिलीमीटर", "ppm": "पीपीएम", "ph": "पीएच",
+        "npk": "एनपीके", "dap": "डीएपी", "mop": "एमओपी", "phi": "पीएचआई",
+        "ppe": "पीपीई", "apmc": "एपीएमसी", "msp": "एमएसपी", "kcc": "केसीसी", "rtc": "आरटीसी",
+        "per": "प्रति", "to": "से", "or": "या",
+        "days": "दिन", "day": "दिन", "hours": "घंटे", "hour": "घंटा", "hrs": "घंटे", "hr": "घंटा",
+        "rs": "रुपये", "inr": "रुपये",
+    },
+    "mr": {
+        "ml": "मिली", "mg": "मिलीग्रॅम", "g": "ग्रॅम", "gm": "ग्रॅम", "gms": "ग्रॅम",
+        "gram": "ग्रॅम", "grams": "ग्रॅम", "kg": "किलो", "kgs": "किलो",
+        "kilogram": "किलोग्रॅम", "kilograms": "किलोग्रॅम",
+        "l": "लिटर", "ltr": "लिटर", "litre": "लिटर", "litres": "लिटर",
+        "liter": "लिटर", "liters": "लिटर",
+        "acre": "एकर", "acres": "एकर", "ac": "एकर",
+        "hectare": "हेक्टर", "hectares": "हेक्टर", "ha": "हेक्टर",
+        "barrel": "बॅरेल", "barrels": "बॅरेल",
+        "knapsack": "नॅपसॅक", "knapsacks": "नॅपसॅक",
+        "tank": "टाकी", "tanks": "टाकी",
+        "quintal": "क्विंटल", "quintals": "क्विंटल",
+        "tonne": "टन", "tonnes": "टन", "ton": "टन", "tons": "टन",
+        "cm": "सेंटीमीटर", "mm": "मिलीमीटर", "ppm": "पीपीएम", "ph": "पीएच",
+        "npk": "एनपीके", "dap": "डीएपी", "mop": "एमओपी", "phi": "पीएचआय",
+        "ppe": "पीपीई", "apmc": "एपीएमसी", "msp": "एमएसपी", "kcc": "केसीसी", "rtc": "आरटीसी",
+        "per": "प्रति", "to": "से", "or": "किंवा",
+        "days": "दिवस", "day": "दिवस", "hours": "तास", "hour": "तास", "hrs": "तास", "hr": "तास",
+        "rs": "रुपये", "inr": "रुपये",
+    },
+    "ta": {
+        "ml": "மில்லி", "mg": "மில்லிகிராம்", "g": "கிராம்", "gm": "கிராம்", "gms": "கிராம்",
+        "gram": "கிராம்", "grams": "கிராம்", "kg": "கிலோ", "kgs": "கிலோ",
+        "kilogram": "கிலோகிராம்", "kilograms": "கிலோகிராம்",
+        "l": "லிட்டர்", "ltr": "லிட்டர்", "litre": "லிட்டர்", "litres": "லிட்டர்",
+        "liter": "லிட்டர்", "liters": "லிட்டர்",
+        "acre": "ஏக்கர்", "acres": "ஏக்கர்", "ac": "ஏக்கர்",
+        "hectare": "ஹெக்டேர்", "hectares": "ஹெக்டேர்", "ha": "ஹெக்டேர்",
+        "barrel": "பேரல்", "barrels": "பேரல்",
+        "knapsack": "நேப்சாக்", "knapsacks": "நேப்சாக்",
+        "tank": "டேங்க்", "tanks": "டேங்க்",
+        "quintal": "குவிண்டால்", "quintals": "குவிண்டால்",
+        "tonne": "டன்", "tonnes": "டன்", "ton": "டன்", "tons": "டன்",
+        "cm": "சென்டிமீட்டர்", "mm": "மில்லிமீட்டர்", "ppm": "பிபிஎம்", "ph": "பிஎச்",
+        "npk": "என்பிகே", "dap": "டிஏபி", "mop": "எம்ஓபி", "phi": "பிஎச்ஐ",
+        "ppe": "பிபிஇ", "apmc": "ஏபிஎம்சி", "msp": "எம்எஸ்பி", "kcc": "கேசிசி", "rtc": "ஆர்டிசி",
+        "per": "ஒரு", "to": "முதல்", "or": "அல்லது",
+        "days": "நாட்கள்", "day": "நாள்", "hours": "மணி", "hour": "மணி", "hrs": "மணி", "hr": "மணி",
+        "rs": "ரூபாய்", "inr": "ரூபாய்",
+    },
+    "te": {
+        "ml": "మిల్లీ", "mg": "మిల్లీగ్రామ్", "g": "గ్రాము", "gm": "గ్రాము", "gms": "గ్రాము",
+        "gram": "గ్రాము", "grams": "గ్రాములు", "kg": "కిలో", "kgs": "కిలోలు",
+        "kilogram": "కిలోగ్రాము", "kilograms": "కిలోగ్రాములు",
+        "l": "లీటర్", "ltr": "లీటర్", "litre": "లీటర్", "litres": "లీటర్లు",
+        "liter": "లీటర్", "liters": "లీటర్లు",
+        "acre": "ఎకరం", "acres": "ఎకరాలు", "ac": "ఎకరం",
+        "hectare": "హెక్టారు", "hectares": "హెక్టార్లు", "ha": "హెక్టారు",
+        "barrel": "బ్యారెల్", "barrels": "బ్యారెల్",
+        "knapsack": "న్యాప్‌శాక్", "knapsacks": "న్యాప్‌శాక్",
+        "tank": "ట్యాంక్", "tanks": "ట్యాంక్",
+        "quintal": "క్వింటాల్", "quintals": "క్వింటాళ్లు",
+        "tonne": "టన్ను", "tonnes": "టన్నులు", "ton": "టన్ను", "tons": "టన్నులు",
+        "cm": "సెంటీమీటర్", "mm": "మిల్లీమీటర్", "ppm": "పీపీఎం", "ph": "పీహెచ్",
+        "npk": "ఎన్‌పికె", "dap": "డీఏపీ", "mop": "ఎంఓపీ", "phi": "పీహెచ్‌ఐ",
+        "ppe": "పీపీఈ", "apmc": "ఏపీఎంసీ", "msp": "ఎంఎస్‌పీ", "kcc": "కేసీసీ", "rtc": "ఆర్‌టీసీ",
+        "per": "ప్రతి", "to": "నుండి", "or": "లేదా",
+        "days": "రోజులు", "day": "రోజు", "hours": "గంటలు", "hour": "గంట", "hrs": "గంటలు", "hr": "గంట",
+        "rs": "రూపాయలు", "inr": "రూపాయలు",
+    },
+    "ml": {
+        "ml": "മില്ലി", "g": "ഗ്രാം", "kg": "കിലോ", "l": "ലിറ്റർ", "litre": "ലിറ്റർ",
+        "acre": "ഏക്കർ", "barrel": "ബാരൽ", "knapsack": "നാപ്‌സാക്ക്", "per": "ഓരോ",
+    },
+    "bn": {
+        "ml": "মিলি", "g": "গ্রাম", "kg": "কেজি", "l": "লিটার", "litre": "লিটার",
+        "acre": "একর", "barrel": "ব্যারেল", "knapsack": "ন্যাপস্যাক", "per": "প্রতি",
+    },
+    "gu": {
+        "ml": "મિલી", "g": "ગ્રામ", "kg": "કિલો", "l": "લિટર", "litre": "લિટર",
+        "acre": "એકર", "barrel": "બેરલ", "knapsack": "નેપસેક", "per": "પ્રતિ",
+    },
+    "pa": {
+        "ml": "ਮਿਲੀ", "g": "ਗ੍ਰਾਮ", "kg": "ਕਿਲੋ", "l": "ਲੀਟਰ", "litre": "ਲੀਟਰ",
+        "acre": "ਏਕੜ", "barrel": "ਬੈਰਲ", "knapsack": "ਨੈਪਸੈਕ", "per": "ਪ੍ਰਤੀ",
+    },
+}
+
+_TTS_CELSIUS_LABELS = {
+    "kn": " ಡಿಗ್ರಿ ಸೆಲ್ಸಿಯಸ್",
+    "hi": " डिग्री सेल्सियस",
+    "mr": " अंश सेल्सिअस",
+    "ta": " டிகிரி செல்சியஸ்",
+    "te": " డిగ్రీల సెల్సియస్",
+    "ml": " ഡിഗ്രി സെൽഷ്യസ്",
+    "bn": " ডিগ্রি সেলসিয়াস",
+    "gu": " ડિગ્રી સેલ્સિયસ",
+    "pa": " ਡਿਗਰੀ ਸੈਲਸੀਅਸ",
+    "en": " degrees Celsius",
+}
+
+_ATTACHED_UNIT_PATTERN = re.compile(
+    r"(?<![A-Za-z])(\d+(?:\.\d+)?)\s*(ml|mg|kg|kgs|kilogram|kilograms|gm|gms|gram|grams|g|l|ltr|litre|litres|liter|liters|cm|mm|ppm|ha|ac|acre|acres)\b",
+    flags=re.IGNORECASE,
+)
+
+
+def _strip_markdown_and_emojis(text: str) -> str:
+    """Strip Markdown symbols, emojis, and collapse newlines/whitespace."""
     if not text:
         return ""
     cleaned = text
-    # Strip backticks and Markdown heading/emphasis/bullet markers
     cleaned = re.sub(r"`+", "", cleaned)
     cleaned = re.sub(r"^#{1,6}\s*", "", cleaned, flags=re.MULTILINE)
     cleaned = re.sub(r"#+", "", cleaned)
     cleaned = re.sub(r"^\s*[-*•+]\s+", "", cleaned, flags=re.MULTILINE)
     cleaned = re.sub(r"\*{1,3}|_{1,3}|~~", "", cleaned)
-    # Strip decorative emojis and variation selectors
     cleaned = re.sub(
         r"[\U0001F300-\U0001FAFF\U00002700-\U000027BF\U00002600-\U000026FF\U0000FE00-\U0000FE0F\u200d]+",
         "",
         cleaned,
     )
-    # Replace newlines with a natural pause and collapse extra spaces
     cleaned = re.sub(r"\r?\n+", ". ", cleaned)
     cleaned = re.sub(r"\.\s*\.", ".", cleaned)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return re.sub(r"\s+", " ", cleaned).strip()
 
-    # Truncate safely to 2,200 characters at a sentence boundary
-    if len(cleaned) > 2200:
-        candidate = cleaned[:2200]
-        last_boundary = max(
-            candidate.rfind("."),
-            candidate.rfind("!"),
-            candidate.rfind("?"),
-            candidate.rfind("।"),
+
+def _truncate_speech_text(cleaned: str, max_len: int = 2200) -> str:
+    """Truncate sanitized speech text safely at a sentence or word boundary."""
+    if len(cleaned) <= max_len:
+        return cleaned
+    candidate = cleaned[:max_len]
+    last_boundary = max(
+        candidate.rfind("."),
+        candidate.rfind("!"),
+        candidate.rfind("?"),
+        candidate.rfind("।"),
+    )
+    if last_boundary > 0:
+        return candidate[: last_boundary + 1].strip()
+    if " " in candidate:
+        return candidate.rsplit(" ", 1)[0].strip()
+    return candidate
+
+
+def clean_text_for_speech(text: str) -> str:
+    """Strip Markdown symbols, emojis, and extra whitespace; truncate at sentence boundary <= 2200 chars."""
+    return _truncate_speech_text(_strip_markdown_and_emojis(text))
+
+
+def prepare_text_for_tts(text: str, language_code: str = "kn-IN") -> str:
+    """
+    Sanitize text immediately before edge-tts synthesis so regional voices never skip
+    inline English words or misread hyphenated numeric ranges as 'minus'.
+    """
+    cleaned = _strip_markdown_and_emojis(text)
+    if not cleaned:
+        return ""
+
+    norm = normalize_language_code(language_code, default="kn-IN")
+    if norm == "auto":
+        norm = detect_language_from_text(cleaned, default="kn-IN")
+    short_lang = (norm or "en-IN").split("-")[0].lower()
+
+    # 1. Replace numeric hyphen/en-dash ranges (e.g. 2-3, 80-85, 2.5–3.5) with localized connector
+    range_repl = _TTS_RANGE_CONNECTORS.get(short_lang, _TTS_RANGE_CONNECTORS["en"])
+    cleaned = re.sub(
+        r"(?<![\d.\-–])(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)(?!\s*[-–]\s*\d)",
+        range_repl,
+        cleaned,
+    )
+    # Multi-part numeric codes like 19-19-19 -> 19, 19, 19 (avoids "minus")
+    cleaned = re.sub(r"(\d+)\s*[-–]\s*(\d+)\s*[-–]\s*(\d+)", r"\1, \2, \3", cleaned)
+
+    # 2. Localize temperature degree markers like °C
+    celsius_label = _TTS_CELSIUS_LABELS.get(short_lang, _TTS_CELSIUS_LABELS["en"])
+    cleaned = re.sub(r"°\s*[Cc]\b", celsius_label, cleaned)
+
+    # 3. Map common agricultural units and acronyms into the target script for non-English voices
+    unit_map = _TTS_UNIT_MAPS.get(short_lang, {})
+    if short_lang != "en" and unit_map:
+        cleaned = _ATTACHED_UNIT_PATTERN.sub(
+            lambda m: f"{m.group(1)} {unit_map.get(m.group(2).lower(), m.group(2))}",
+            cleaned,
         )
-        if last_boundary > 0:
-            cleaned = candidate[: last_boundary + 1].strip()
-        elif " " in candidate:
-            cleaned = candidate.rsplit(" ", 1)[0].strip()
-        else:
-            cleaned = candidate
-    return cleaned
+        cleaned = re.sub(
+            r"\b([A-Za-z]+)\b",
+            lambda m: unit_map.get(m.group(1).lower(), m.group(1)),
+            cleaned,
+        )
+
+    # 4. Replace standalone '/' separators between words or units with localized 'per' or pause
+    per_word = _TTS_PER_CONNECTORS.get(short_lang, "per")
+    unit_denoms = {
+        "l", "ltr", "litre", "litres", "liter", "liters",
+        "acre", "acres", "ac", "hectare", "hectares", "ha",
+        "barrel", "barrels", "knapsack", "knapsacks", "tank", "tanks",
+        "quintal", "quintals", "tonne", "tonnes", "ton", "tons",
+        "kg", "kgs", "g", "ml", "day", "days", "week", "month",
+    }
+    if unit_map:
+        unit_denoms.update(unit_map.values())
+    denom_alts = "|".join(sorted((re.escape(u) for u in unit_denoms), key=len, reverse=True))
+    cleaned = re.sub(
+        rf"(?<!\d)\s*/\s*(?=(?:\d+\s*)?(?:{denom_alts})(?=\s|$|[.,;:!?)]))",
+        f" {per_word} ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(r"(?<!\d)\s*/\s*(?!\d)", ", ", cleaned)
+
+    # 5. Strip any stray leftover ASCII/English words when non-English is active
+    if short_lang != "en":
+        cleaned = re.sub(r"[A-Za-z]+", "", cleaned)
+        cleaned = re.sub(r"\(\s*\)|\[\s*\]", "", cleaned)
+        cleaned = re.sub(r"\s+[—–-]+\s+", ", ", cleaned)
+        cleaned = re.sub(r",\s*,+", ",", cleaned)
+        cleaned = re.sub(r"\s+([,.;:!?।])", r"\1", cleaned)
+        cleaned = re.sub(r"^[,;:\s]+", "", cleaned)
+
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return _truncate_speech_text(cleaned)
 
 
 async def _sarvam_tts(text: str, language_code: str) -> Optional[str]:
@@ -918,7 +1162,7 @@ async def _edge_tts(text: str, language_code: str) -> Optional[str]:
     norm = normalize_language_code(language_code, default="kn-IN")
     lang = "kn-IN" if norm == "auto" else norm
     voice_name = EDGE_TTS_VOICES.get(lang, language_config.get_edge_tts_voice(lang))
-    clean_speech_text = clean_text_for_speech(text)
+    clean_speech_text = prepare_text_for_tts(text, lang)
     if not clean_speech_text:
         return None
     t0 = time.perf_counter()
@@ -948,7 +1192,9 @@ async def synthesize_speech(text: str, language_code: str = "kn-IN") -> Optional
 
 async def synthesize_tts_audio(text: str, language_code: str = "kn-IN") -> tuple[Optional[str], str, str, str]:
     """Synthesize speech via Sarvam bulbul:v3 (WAV) with Edge-TTS (MP3) fallback."""
-    speech_text = clean_text_for_speech(text)
+    norm = normalize_language_code(language_code, default="kn-IN")
+    lang = "kn-IN" if norm == "auto" else norm
+    speech_text = prepare_text_for_tts(text, lang)
     if not speech_text:
         return None, "audio/mpeg", "skipped", ""
 
@@ -1222,7 +1468,7 @@ async def process_voice_or_text(
         llm_status = "no_speech"
 
     # Step 4: Sarvam bulbul:v3 TTS (WAV) with free edge-tts (MP3) fallback
-    speech_text = clean_text_for_speech(response_text)
+    speech_text = prepare_text_for_tts(response_text, current_lang)
     audio_b64 = None
     out_audio_mime = "audio/mpeg"
     tts_status = "skipped"

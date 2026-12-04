@@ -307,3 +307,47 @@ def get_edge_tts_fallback(lang_code: Optional[str]) -> str:
     """Return the fallback edge-tts neural voice for a language code."""
     cfg = get_language_config(lang_code, default="en-IN")
     return str(cfg["edge_tts_fallback"])
+
+
+def build_pure_script_prompt_rule(lang_code: Optional[str]) -> str:
+    """
+    Build a strict Gemini system-prompt directive requiring 100% pure target-script
+    output with zero inline English words, acronyms, or headings, phonetic transliteration
+    of chemical/product names, and word-based number ranges when language != 'en'.
+    """
+    norm = normalize_language_code(lang_code, default="en-IN")
+    if norm == "auto":
+        return ""
+    cfg = get_language_config(norm, default="en-IN")
+    short = str(cfg.get("short_code") or "en")
+    if short == "en":
+        return ""
+
+    lang_name = str(cfg.get("gemini_name") or cfg.get("english_name") or norm)
+    examples = {
+        "kn": ('"2 ರಿಂದ 3"', '"2-3"', '"ಮ್ಯಾಂಕೋಜೆಬ್"', '"Mancozeb"', '"ಮಿಲಿ ಪ್ರತಿ ಲೀಟರ್"'),
+        "hi": ('"2 से 3"', '"2-3"', '"मैंकोज़ेब"', '"Mancozeb"', '"मिली प्रति लीटर"'),
+        "mr": ('"2 से 3"', '"2-3"', '"मॅन्कोझेब"', '"Mancozeb"', '"मिली प्रति लिटर"'),
+        "ta": ('"2 முதல் 3 வரை"', '"2-3"', '"மேன்கோசெப்"', '"Mancozeb"', '"மில்லி ஒரு லிட்டருக்கு"'),
+        "te": ('"2 నుండి 3"', '"2-3"', '"మాంకోజెబ్"', '"Mancozeb"', '"మిల్లీ లీటర్ కు"'),
+        "ml": ('"2 മുതൽ 3 വരെ"', '"2-3"', '"മാങ്കോസെബ്"', '"Mancozeb"', '"മില്ലി ലിറ്ററിന്"'),
+        "bn": ('"2 থেকে 3"', '"2-3"', '"ম্যানকোজেব"', '"Mancozeb"', '"মিলি প্রতি লিটার"'),
+        "gu": ('"2 થી 3"', '"2-3"', '"મેન્કોઝેબ"', '"Mancozeb"', '"મિલી પ્રતિ લિટર"'),
+        "pa": ('"2 ਤੋਂ 3"', '"2-3"', '"ਮੈਨਕੋਜ਼ੇਬ"', '"Mancozeb"', '"ਮਿਲੀ ਪ੍ਰਤੀ ਲੀਟਰ"'),
+    }
+    ex_range, bad_range, ex_chem, bad_chem, ex_unit = examples.get(
+        short,
+        ('"2 to 3" in target script', '"2-3"', "target-script phonetic spelling", '"Mancozeb"', "target-script units"),
+    )
+    return (
+        f"PURE TARGET-SCRIPT RULE ({lang_name}): "
+        f"Write 100% of the response strictly in the {lang_name} native script. "
+        f"Use ZERO inline English words, ZERO Latin letters, ZERO English acronyms "
+        f"(transliterate NPK, DAP, MOP, PHI, PPE, APMC, PM-KISAN, ml, g, kg, L, acre, barrel into {lang_name} script), "
+        f"and ZERO English headings or parenthetical English translations. "
+        f"Transliterate ALL chemical, pesticide, fertilizer, product, and crop names phonetically into {lang_name} script "
+        f"(e.g., write {ex_chem} instead of {bad_chem}, and {ex_unit} instead of ml/L). "
+        f"Write ALL number ranges using {lang_name} words instead of hyphens or dashes "
+        f"(e.g., write {ex_range} instead of {bad_range})."
+    )
+
