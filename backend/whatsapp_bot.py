@@ -22,6 +22,7 @@ import subprocess
 import tempfile
 import time
 import unicodedata
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
@@ -1215,6 +1216,205 @@ def _get_db_farmer_row(from_number: str):
         db.close()
 
 
+SCAN_CONTEXT_TTL = timedelta(hours=2)
+
+
+def _is_session_scan_active(
+    updated_at: Optional[datetime],
+    now: Optional[datetime] = None,
+) -> bool:
+    """Return True when updated_at is within the last 2 hours (supports naive SQLite datetimes)."""
+    if updated_at is None:
+        return False
+    current_utc = now or datetime.now(timezone.utc)
+    ts = updated_at if updated_at.tzinfo is not None else updated_at.replace(tzinfo=timezone.utc)
+    return (current_utc - ts) <= SCAN_CONTEXT_TTL
+
+
+def _ensure_whatsapp_user_session(
+    phone_number: str,
+    language_code: Optional[str] = None,
+    district: Optional[str] = None,
+) -> models.WhatsAppUserSession:
+    """Load or create the persistent WhatsAppUserSession record for phone_number."""
+    norm_phone = str(phone_number)[:32]
+    norm_lang = (language_code or "kn").strip()[:16] or "kn"
+    norm_district = district.strip()[:100] if isinstance(district, str) and district.strip() else None
+
+    db = database.SessionLocal()
+    try:
+        row = (
+            db.query(models.WhatsAppUserSession)
+            .filter(models.WhatsAppUserSession.phone_number == norm_phone)
+            .first()
+        )
+        if not row:
+            row = models.WhatsAppUserSession(
+                phone_number=norm_phone,
+                language_code=norm_lang,
+                district=norm_district,
+            )
+            db.add(row)
+            db.commit()
+            db.refresh(row)
+        else:
+            changed = False
+            if norm_district and not row.district:
+                if row.last_scan_summary and not _is_session_scan_active(row.updated_at):
+                    row.last_scan_summary = None
+                    row.last_scan_mode = None
+                row.district = norm_district
+                changed = True
+            if changed:
+                db.commit()
+                db.refresh(row)
+        db.expunge(row)
+        return row
+    finally:
+        db.close()
+
+
+def _update_whatsapp_user_session(
+    phone_number: str,
+    *,
+    language_code: Optional[str] = None,
+    district: Optional[str] = None,
+    last_scan_mode: Optional[str] = None,
+    last_scan_summary: Optional[str] = None,
+) -> None:
+    """Persist language, district, or scan summary updates on WhatsAppUserSession."""
+    norm_phone = str(phone_number)[:32]
+    db = database.SessionLocal()
+    try:
+        row = (
+            db.query(models.WhatsAppUserSession)
+            .filter(models.WhatsAppUserSession.phone_number == norm_phone)
+            .first()
+        )
+        if not row:
+            row = models.WhatsAppUserSession(
+                phone_number=norm_phone,
+                language_code=(language_code or "kn").strip()[:16] or "kn",
+                district=district.strip()[:100] if isinstance(district, str) and district.strip() else None,
+            )
+            db.add(row)
+
+        if last_scan_summary is None and row.last_scan_summary and not _is_session_scan_active(row.updated_at):
+            # Clear expired scan before any other field update bumps updated_at.
+            row.last_scan_summary = None
+            row.last_scan_mode = None
+
+        if language_code and language_code.strip():
+            row.language_code = language_code.strip()[:16]
+        if isinstance(district, str) and district.strip():
+            row.district = district.strip()[:100]
+        if last_scan_summary is not None:
+            row.last_scan_mode = (last_scan_mode or "crop")[:32]
+            row.last_scan_summary = last_scan_summary
+            row.updated_at = datetime.now(timezone.utc)
+
+        db.commit()
+    finally:
+        db.close()
+
+
+def _get_active_scan_context(
+    phone_number: str,
+    now: Optional[datetime] = None,
+) -> Tuple[Optional[str], Optional[str]]:
+    """Return (last_scan_summary, district) if last_scan_summary is within the 2-hour TTL."""
+    norm_phone = str(phone_number)[:32]
+    db = database.SessionLocal()
+    try:
+        row = (
+            db.query(models.WhatsAppUserSession)
+            .filter(models.WhatsAppUserSession.phone_number == norm_phone)
+            .first()
+        )
+        if not row:
+            return None, None
+        if row.last_scan_summary and _is_session_scan_active(row.updated_at, now=now):
+            return row.last_scan_summary, row.district
+        if row.last_scan_summary:
+            row.last_scan_summary = None
+            row.last_scan_mode = None
+            db.commit()
+        return None, row.district
+    finally:
+        db.close()
+
+
+def _build_structured_scan_summary(scan_data: Dict[str, Any]) -> Optional[str]:
+    """Build a structured text summary of a completed scan for follow-up Q&A context."""
+    result = scan_data.get("result") or {}
+    mode = (scan_data.get("mode") or result.get("category") or "crop").strip().lower()
+    if result.get("is_blurry_or_unreadable") or mode == "blurry":
+        return None
+
+    parts: List[str] = [f"Scan Mode: {mode}"]
+
+    crop_name = result.get("detected_crop") or result.get("soil_type")
+    if crop_name:
+        label = "Soil Type" if mode == "soil" else "Crop"
+        parts.append(f"{label}: {crop_name}")
+
+    issue_or_product = (
+        result.get("disease_name")
+        or result.get("product_name")
+        or result.get("title")
+    )
+    if issue_or_product:
+        label = "Product" if mode == "agrochemical" else ("Issue/Disease" if mode == "disease" else "Identified")
+        parts.append(f"{label}: {issue_or_product}")
+
+    if result.get("active_ingredient"):
+        parts.append(f"Active Ingredient: {result['active_ingredient']}")
+    if result.get("summary"):
+        parts.append(f"Summary: {result['summary']}")
+
+    dosage = result.get("dosage")
+    dosage_bits: List[str] = []
+    if isinstance(dosage, dict):
+        if dosage.get("per_acre"):
+            dosage_bits.append(f"Per Acre: {dosage['per_acre']}")
+        if dosage.get("per_barrel_200L"):
+            dosage_bits.append(f"Per 200L Barrel: {dosage['per_barrel_200L']}")
+        if dosage.get("per_knapsack_15L"):
+            dosage_bits.append(f"Per 15L Knapsack: {dosage['per_knapsack_15L']}")
+        if dosage.get("per_litre"):
+            dosage_bits.append(f"Per Litre: {dosage['per_litre']}")
+    if result.get("dosage_and_method"):
+        dosage_bits.append(f"Method: {result['dosage_and_method']}")
+    if result.get("using_method") or result.get("application_method"):
+        dosage_bits.append(f"Application: {result.get('using_method') or result.get('application_method')}")
+    if dosage_bits:
+        parts.append("Dosage & Mixing: " + " | ".join(dosage_bits))
+
+    safety_items: List[str] = []
+    if isinstance(result.get("safety_cautions"), list):
+        safety_items.extend(str(s) for s in result["safety_cautions"] if s)
+    if isinstance(result.get("side_effects"), list):
+        safety_items.extend(str(s) for s in result["side_effects"] if s)
+    if result.get("weather_note"):
+        safety_items.append(str(result["weather_note"]))
+    if safety_items:
+        parts.append("Safety Notes: " + "; ".join(safety_items[:6]))
+
+    return "\n".join(parts)
+
+
+def _resolve_completed_text_language(
+    user_text: str,
+    confirmed_lang: Optional[str],
+    default_lang: str = "kn-IN",
+) -> str:
+    """Detect a switch to a regional script; otherwise retain confirmed or detected language."""
+    detected = voice.detect_language_from_text(user_text, default="")
+    if detected and detected != "en-IN":
+        return detected
+    return confirmed_lang or detected or default_lang
+
+
 def _get_farmer_confirmed_lang(farmer_row: Any, saved_loc: Optional[Dict[str, Any]], user_state: Dict[str, Any]) -> str:
     return (
         (farmer_row.language_code if farmer_row else None)
@@ -1834,6 +2034,7 @@ async def _handle_location_step(
         preferred_language=suggested_lang,
         clear_pending=True,
     )
+    _update_whatsapp_user_session(from_number, language_code=suggested_lang, district=district)
 
     # Message A: Voice note synthesized in that native language
     voice_prompt = NATIVE_ONBOARDING_PROMPTS.get(suggested_lang, NATIVE_ONBOARDING_PROMPTS["en-IN"]).format(
@@ -1892,6 +2093,7 @@ async def _handle_confirm_native_language(
         phone_number=from_number,
         preferred_language=suggested_lang,
     )
+    _update_whatsapp_user_session(from_number, language_code=suggested_lang)
 
     confirm_msg = LANGUAGE_CONFIRMED_THANKS.get(suggested_lang, LANGUAGE_CONFIRMED_THANKS["en-IN"])
     audio_b64 = await _send_voice_note_text(from_number, confirm_msg, suggested_lang, dry_run=dry_run)
@@ -2006,6 +2208,7 @@ async def _handle_custom_language_step(
         phone_number=from_number,
         preferred_language=chosen_lang,
     )
+    _update_whatsapp_user_session(from_number, language_code=chosen_lang)
 
     confirm_msg = LANGUAGE_CONFIRMED_THANKS.get(chosen_lang, LANGUAGE_CONFIRMED_THANKS["en-IN"])
     audio_b64 = await _send_voice_note_text(from_number, confirm_msg, chosen_lang, dry_run=dry_run)
@@ -2546,6 +2749,17 @@ async def process_whatsapp_incoming_message(
     farmer_row = _get_db_farmer_row(from_number)
     onboarding_step = farmer_row.whatsapp_onboarding_step if farmer_row else None
     confirmed_lang = _get_farmer_confirmed_lang(farmer_row, saved_loc, user_state)
+    known_district = (
+        (saved_loc.get("district") if saved_loc else None)
+        or (farmer_row.district if farmer_row else None)
+    )
+    session_row = _ensure_whatsapp_user_session(
+        from_number,
+        language_code=confirmed_lang or "kn",
+        district=known_district,
+    )
+    if not (farmer_row and farmer_row.language_code) and session_row.language_code:
+        confirmed_lang = language_config.normalize_language_code(session_row.language_code, default="kn-IN")
 
     # Extract text body early for global greeting / reset checks
     user_text = ""
@@ -2935,6 +3149,7 @@ async def process_whatsapp_incoming_message(
             language_code=confirmed_lang,
             awaiting_language_choice=False,
         )
+        _update_whatsapp_user_session(from_number, language_code=confirmed_lang, district=district)
         template = LOCATION_SAVED_MESSAGES.get(confirmed_lang, LOCATION_SAVED_MESSAGES["en-IN"])
         reply_text = template.format(loc=saved["location_name"], lat=float(lat), lon=float(lon))
         audio_b64 = await _send_voice_note_text(from_number, reply_text, confirmed_lang, dry_run=dry_run)
@@ -2980,16 +3195,22 @@ async def process_whatsapp_incoming_message(
                 metadata["voice"] = True
             return metadata
 
-        detected_lang = confirmed_lang or voice.detect_language_from_text(
-            user_text, default=user_state["preferred_language"] or "kn-IN"
+        active_scan_summary, session_district = _get_active_scan_context(from_number)
+        detected_lang = _resolve_completed_text_language(
+            user_text,
+            confirmed_lang,
+            default_lang=user_state.get("preferred_language") or "kn-IN",
         )
         location_service.update_whatsapp_state(
             phone_number=from_number, preferred_language=detected_lang
         )
+        if detected_lang != session_row.language_code:
+            _update_whatsapp_user_session(from_number, language_code=detected_lang)
         loc_label = (
             (saved_loc.get("location_name") if saved_loc else None)
             or (farmer_row.location_name if farmer_row else None)
             or (farmer_row.district if farmer_row else None)
+            or session_district
         )
         try:
             advisor_res = await voice.process_voice_or_text(
@@ -3001,6 +3222,8 @@ async def process_whatsapp_incoming_message(
                 location_name=loc_label,
                 user_id=from_number,
                 skip_tts=True,
+                scan_context=active_scan_summary,
+                session_district=(session_district or known_district) if active_scan_summary else None,
             )
             reply_text = advisor_res["response"]
             metadata["language"] = advisor_res.get("language", detected_lang)
@@ -3021,6 +3244,7 @@ async def process_whatsapp_incoming_message(
 
     # 3. Audio / Voice Note when completed
     if msg_type == "audio":
+        active_scan_summary, session_district = _get_active_scan_context(from_number)
         audio_bytes, audio_mime, audio_ext, sim_txt = await _download_or_validate_audio(
             msg, raw_audio_bytes, dry_run=dry_run, simulated_transcript=simulated_transcript
         )
@@ -3028,6 +3252,7 @@ async def process_whatsapp_incoming_message(
 
         if sim_txt is not None:
             transcript = sim_txt
+            lang_code = _resolve_completed_text_language(transcript, confirmed_lang, default_lang=lang_code)
         else:
             if not audio_bytes or len(audio_bytes) <= 100:
                 reply_text = RESEND_MEDIA_MESSAGES.get(lang_code, RESEND_MEDIA_MESSAGES["en-IN"])
@@ -3044,7 +3269,10 @@ async def process_whatsapp_incoming_message(
                 transcript, detected_stt_lang = await _transcribe_whatsapp_audio(
                     audio_bytes, audio_mime, audio_ext, lang_code=lang_code
                 )
-                if not confirmed_lang and detected_stt_lang:
+                script_lang = voice.detect_language_from_text(transcript, default="")
+                if script_lang and script_lang != "en-IN":
+                    lang_code = script_lang
+                elif detected_stt_lang and (detected_stt_lang != "en-IN" or not confirmed_lang):
                     lang_code = detected_stt_lang
             except Exception as gem_exc:
                 fallback_msgs = {
@@ -3066,12 +3294,17 @@ async def process_whatsapp_incoming_message(
                 })
                 return metadata
 
+        if lang_code != session_row.language_code:
+            location_service.update_whatsapp_state(phone_number=from_number, preferred_language=lang_code)
+            _update_whatsapp_user_session(from_number, language_code=lang_code)
+
         metadata["transcript"] = transcript
         metadata["language"] = lang_code
         loc_label = (
             (saved_loc.get("location_name") if saved_loc else None)
             or (farmer_row.location_name if farmer_row else None)
             or (farmer_row.district if farmer_row else None)
+            or session_district
         )
 
         try:
@@ -3084,6 +3317,8 @@ async def process_whatsapp_incoming_message(
                 location_name=loc_label,
                 user_id=from_number,
                 skip_tts=True,
+                scan_context=active_scan_summary,
+                session_district=(session_district or known_district) if active_scan_summary else None,
             )
             reply_text = advisor_res["response"]
             lang_code = advisor_res.get("language", lang_code)
@@ -3126,10 +3361,10 @@ async def process_whatsapp_incoming_message(
                 logger.error("[WhatsApp Image Download FAILURE] media_id=%s | exc=%s", media_id, dl_exc, exc_info=True)
                 image_bytes = b""
 
-        detected_lang = confirmed_lang or (
-            voice.detect_language_from_text(caption, default="kn-IN")
+        detected_lang = (
+            _resolve_completed_text_language(caption, confirmed_lang, default_lang="kn-IN")
             if caption and caption.strip()
-            else "kn-IN"
+            else (confirmed_lang or "kn-IN")
         )
         location_service.update_whatsapp_state(phone_number=from_number, preferred_language=detected_lang)
 
@@ -3170,6 +3405,16 @@ async def process_whatsapp_incoming_message(
             metadata["language"] = detected_lang
             metadata["scan_result"] = scan_data.get("result")
             metadata["status"] = "live"
+
+            structured_summary = _build_structured_scan_summary(scan_data)
+            if structured_summary:
+                _update_whatsapp_user_session(
+                    from_number,
+                    language_code=detected_lang,
+                    district=known_district,
+                    last_scan_mode=scan_data.get("mode") or "crop",
+                    last_scan_summary=structured_summary,
+                )
         except Exception as exc:
             logger.error("[WhatsApp Image Gemini Analysis FAILURE] media_id=%s | exc=%s", media_id, exc, exc_info=True)
             reply_text = ERROR_MESSAGES.get(detected_lang, ERROR_MESSAGES["en-IN"])

@@ -527,6 +527,8 @@ def _call_gemini_with_tools(
     audio_bytes: Optional[bytes] = None,
     audio_mime: str = "audio/webm",
     prefetched_success_cards: Optional[list] = None,
+    scan_context: Optional[str] = None,
+    session_district: Optional[str] = None,
 ) -> tuple[str, list]:
     """
     Send farmer query (text or raw audio bytes) to live Google Gemini
@@ -571,6 +573,19 @@ def _call_gemini_with_tools(
     )
 
     selected_language = lang_info["gemini_name"]
+    session_context_block = ""
+    if scan_context or session_district:
+        ctx_parts = []
+        if session_district:
+            ctx_parts.append(f"Farmer District: {session_district}")
+        if scan_context:
+            ctx_parts.append(
+                "Recent WhatsApp Image Scan Context (use this to answer follow-up questions about "
+                "dosage per barrel, water mixing, spray schedule, safety notes, or crop/product details):\n"
+                f"{scan_context}"
+            )
+        session_context_block = "\n" + "\n".join(ctx_parts)
+
     success_context_block = ""
     if prefetched_success_cards:
         success_context_block = (
@@ -580,7 +595,7 @@ def _call_gemini_with_tools(
         )
 
     system_instruction = f"""Role: Expert Indian Agronomist & Farm Advisor for Karnataka and India.
-User Location: {loc_label} (Brief weather context, use only if relevant: {weather_summary}){success_context_block}
+User Location: {loc_label} (Brief weather context, use only if relevant: {weather_summary}){session_context_block}{success_context_block}
 
 Strict Rule: Answer ONLY the farmer's exact question directly, factually, and practically (with exact crop varieties, chemical/organic dosages per liter/acre, or scheme eligibility where applicable). Never go off-topic.
 Language Rule: Respond strictly in {selected_language} (using natural Kannada/Hindi/Telugu/Tamil/Marathi script, not transliterated English).
@@ -1072,6 +1087,8 @@ async def process_voice_or_text(
     location_name: Optional[str] = None,
     user_id: Optional[str] = None,
     skip_tts: bool = False,
+    scan_context: Optional[str] = None,
+    session_district: Optional[str] = None,
 ) -> dict:
     active_keyterms = keyterms or AGRICULTURAL_KEYTERMS
     transcript = (query_text or "").strip()
@@ -1175,6 +1192,8 @@ async def process_voice_or_text(
                     audio_bytes if use_gemini_audio_fallback else None,
                     audio_mime,
                     prefetched_cards,
+                    scan_context,
+                    session_district,
                 ),
                 timeout=95.0,
             )

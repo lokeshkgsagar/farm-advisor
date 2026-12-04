@@ -702,3 +702,18 @@ class ProcessedWhatsAppMessage(Base):
     message_id = Column(String(128), primary_key=True, index=True)
     sender_phone = Column(String(32), nullable=False)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class WhatsAppUserSession(Base):
+    __tablename__ = "whatsapp_user_sessions"
+
+    phone_number = Column(String(32), primary_key=True, index=True)
+    language_code = Column(String(16), default="kn", nullable=False)
+    district = Column(String(100), nullable=True)
+    last_scan_mode = Column(String(32), nullable=True)
+    last_scan_summary = Column(Text, nullable=True)
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
