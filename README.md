@@ -45,11 +45,40 @@ copy .env.example .env
 # Edit .env and fill in your keys
 ```
 
-### 3. Start Backend
+### 3. Run Database Migrations & Start Backend
 
 ```bash
 cd backend
+python -m alembic upgrade head
 python -m uvicorn main:app --reload --port 8000
+```
+
+---
+
+## 🚀 Production / Render Deployment (Neon PostgreSQL)
+
+Set `DATABASE_URL` in your Render environment (both `postgres://` and `postgresql://` URLs are automatically normalized by `backend/database.py` and `backend/alembic/env.py`).
+
+- **Build Command:**
+  ```bash
+  pip install -r backend/requirements.txt
+  ```
+- **Start Command** (always run `alembic upgrade head` before starting Uvicorn):
+  ```bash
+  cd backend && alembic upgrade head && cd .. && PYTHONPATH=backend uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+  ```
+  *(Or, if Render Root Directory is set to `backend`: `alembic upgrade head && uvicorn main:app --host 0.0.0.0 --port $PORT`.)*
+
+### Managing Future `backend/models.py` Schema Changes
+
+Whenever you add tables, add columns, or widen `String(...)` / `Text` column types in `backend/models.py`, generate and verify an Alembic migration instead of editing Neon SQL manually (preventing `StringDataRightTruncation` and schema drift):
+
+```bash
+cd backend
+alembic revision --autogenerate -m "describe schema change"
+alembic upgrade head
+alembic heads
+alembic check
 ```
 
 ### 4. Start Frontend
@@ -122,8 +151,10 @@ farm-advisor/
 │   ├── config.py            # Sprint 4: dotenv + API key helpers
 │   ├── .env.example         # Template for API keys
 │   ├── .env                 # Your actual keys (gitignored)
-│   ├── database.py          # SQLite engine + session
+│   ├── database.py          # SQLite / PostgreSQL engine + session
 │   ├── models.py            # SQLAlchemy models (all sprints)
+│   ├── alembic.ini          # Alembic migration config
+│   ├── alembic/             # Alembic env.py & versioned migrations
 │   ├── seed_data.py         # Seed functions
 │   ├── requirements.txt     # Python dependencies
 │   └── routers/

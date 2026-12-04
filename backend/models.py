@@ -1,7 +1,7 @@
 """SQLAlchemy ORM models for Farm Advisor (Sprint 1 & Sprint 2)."""
 from datetime import datetime, timezone
 from typing import Optional
-from sqlalchemy import Column, Integer, String, Float, DateTime, Text, Boolean, ForeignKey, JSON
+from sqlalchemy import Column, Integer, String, Float, DateTime, Text, Boolean, ForeignKey, JSON, Index
 from database import Base
 
 
@@ -284,6 +284,9 @@ class Notification(Base):
 
 class FarmerSchemeChecklist(Base):
     __tablename__ = "farmer_scheme_checklists"
+    __table_args__ = (
+        Index("ix_farmer_scheme_checklists_farmer_scheme", "farmer_id", "scheme_id"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     farmer_id = Column(String(150), nullable=False, index=True)
@@ -671,6 +674,10 @@ class SmsOutboxLog(Base):
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        Index("uq_users_phone_role", "phone_number", "role", unique=True),
+        Index("ix_users_role_entity", "role", "linked_entity_id"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     role = Column(String(150), nullable=False, index=True)  # farmer | amcs_operator | agri_shop | service_provider
@@ -686,6 +693,9 @@ class User(Base):
 
 class AuthOtp(Base):
     __tablename__ = "auth_otps"
+    __table_args__ = (
+        Index("ix_auth_otps_phone_role", "phone_number", "role"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     phone_number = Column(String(100), nullable=False, index=True)
