@@ -40,6 +40,15 @@ const PLACEHOLDERS = {
   en: 'Ask your farming question…',
 }
 
+const LISTEN_LABELS = {
+  kn: { listen: 'ಆಲಿಸಿ', stop: 'ನಿಲ್ಲಿಸಿ', loading: 'ಲೋಡ್…' },
+  hi: { listen: 'सुनें', stop: 'रोकें', loading: 'लोड…' },
+  te: { listen: 'వినండి', stop: 'ఆపండి', loading: 'లోడ్…' },
+  ta: { listen: 'கேளுங்கள்', stop: 'நிறுத்து', loading: 'ஏற்றுகிறது…' },
+  mr: { listen: 'ऐका', stop: 'थांबवा', loading: 'लोड…' },
+  en: { listen: 'Listen', stop: 'Stop', loading: 'Loading…' },
+}
+
 const MIN_TTS_AUDIO_BYTES = 2048
 
 /** Decode base64 WAV/MP3 audio into a Blob + object URL when >= 2048 bytes */
@@ -95,6 +104,7 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
   const [apiStatus, setApiStatus] = useState('ready') // 'ready' | 'live' | 'error'
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [speakingMsgId, setSpeakingMsgId] = useState(null)
+  const [ttsLoadingMsgId, setTtsLoadingMsgId] = useState(null)
   const [recordingSeconds, setRecordingSeconds] = useState(0)
   const [liveTranscript, setLiveTranscript] = useState('')
   const [micLevel, setMicLevel] = useState(0)
@@ -166,6 +176,7 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
     }
     setIsSpeaking(false)
     setSpeakingMsgId(null)
+    setTtsLoadingMsgId(null)
   }
 
   useEffect(() => {
@@ -235,7 +246,9 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
       const msgId = conversation.length + (isRetry ? 0 : 1)
       stopAllAudio()
       const reqId = ++ttsRequestIdRef.current
-      const cacheKey = `${msgId}:${data.language || bcpLang}`
+      const cleanedSpeech = (speechText || '').replace(/[*#_`~>|]/g, '').replace(/\s+/g, ' ').trim()
+      const targetLang = data.language || bcpLang
+      const cacheKey = `${msgId}:${targetLang}:${cleanedSpeech}`
       const entry = createCachedAudioEntry(audioB64, audioMime)
       if (entry) {
         audioCacheRef.current.set(cacheKey, entry)
@@ -638,7 +651,8 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
       const msgId = conversation.length + (isRetry ? 0 : 1)
       stopAllAudio()
       const reqId = ++ttsRequestIdRef.current
-      const cacheKey = `${msgId}:${detectedLang}`
+      const cleanedSpeech = (speechText || '').replace(/[*#_`~>|]/g, '').replace(/\s+/g, ' ').trim()
+      const cacheKey = `${msgId}:${detectedLang}:${cleanedSpeech}`
       const entry = createCachedAudioEntry(audioB64, audioMime)
       if (entry) {
         audioCacheRef.current.set(cacheKey, entry)
@@ -738,7 +752,64 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
     await submitTextInternal(q, lang)
   }
 
+  const playAudioEntryWithFallback = async (entry, speechText, targetLang, msgId, reqId, cacheKey) => {
+    if (!entry?.url || !entry?.blob || entry.blob.size < MIN_TTS_AUDIO_BYTES) {
+      return false
+    }
+    if (ttsRequestIdRef.current !== reqId) return true
+    const audio = new Audio(entry.url)
+    audioRef.current = audio
+    setIsSpeaking(true)
+    setSpeakingMsgId(msgId)
+    audio.onended = () => {
+      if (ttsRequestIdRef.current === reqId) {
+        setIsSpeaking(false)
+        setSpeakingMsgId(null)
+      }
+    }
+    audio.onerror = (ev) => {
+      console.error('[VoiceAssistant TTS] HTMLAudioElement playback error:', ev)
+      if (ttsRequestIdRef.current !== reqId) return
+      audioCacheRef.current.delete(cacheKey)
+      const spoke = speakText(speechText, targetLang.slice(0, 2), () => {
+        if (ttsRequestIdRef.current === reqId) {
+          setIsSpeaking(false)
+          setSpeakingMsgId(null)
+        }
+      })
+      setIsSpeaking(spoke)
+      setSpeakingMsgId(spoke ? msgId : null)
+    }
+    try {
+      await audio.play()
+      if (ttsRequestIdRef.current !== reqId) {
+        try {
+          audio.pause()
+          audio.currentTime = 0
+        } catch {
+          // ignore
+        }
+      }
+      return true
+    } catch (playErr) {
+      console.error('[VoiceAssistant TTS] Audio play() rejected:', playErr)
+      if (ttsRequestIdRef.current === reqId) {
+        audioCacheRef.current.delete(cacheKey)
+        audioRef.current = null
+        setIsSpeaking(false)
+        setSpeakingMsgId(null)
+      }
+      return false
+    }
+  }
+
   const replayMessage = async (msg, idx) => {
+    const cleanedText = (msg.speech_text || msg.text || '')
+      .replace(/[*#_`~>|]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (!cleanedText) return
+
     if (isSpeaking && speakingMsgId === idx) {
       stopAllAudio()
       return
@@ -746,9 +817,9 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
     stopAllAudio()
     const reqId = ++ttsRequestIdRef.current
     const targetLang = msg.detectedLang || LANG_BCP47[lang] || 'kn-IN'
-    const cacheKey = `${idx}:${targetLang}`
-    let entry = audioCacheRef.current.get(cacheKey)
+    const cacheKey = `${idx}:${targetLang}:${cleanedText}`
 
+    let entry = audioCacheRef.current.get(cacheKey)
     if (!entry && msg.audio_b64) {
       entry = createCachedAudioEntry(msg.audio_b64, msg.audio_mime || 'audio/mpeg')
       if (entry) {
@@ -756,68 +827,50 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
       }
     }
 
-    if (!entry) {
-      try {
-        const res = await voiceApi.tts(msg.speech_text || msg.text, targetLang)
-        if (ttsRequestIdRef.current !== reqId) return
-        entry = createCachedAudioEntry(res?.data?.audio_base64, res?.data?.audio_mime || 'audio/mpeg')
-        if (entry) {
-          audioCacheRef.current.set(cacheKey, entry)
+    if (entry && entry.blob?.size >= MIN_TTS_AUDIO_BYTES) {
+      const played = await playAudioEntryWithFallback(entry, cleanedText, targetLang, idx, reqId, cacheKey)
+      if (played || ttsRequestIdRef.current !== reqId) return
+    }
+
+    setTtsLoadingMsgId(idx)
+    let fallbackNeeded = false
+    try {
+      const res = await voiceApi.tts(cleanedText, targetLang)
+      if (ttsRequestIdRef.current !== reqId) return
+      const b64 = res?.data?.audio_base64
+      const mime = res?.data?.audio_mime || 'audio/mpeg'
+      entry = createCachedAudioEntry(b64, mime)
+      if (!entry) {
+        console.error('[VoiceAssistant TTS] /api/voice/tts returned empty or < 2048 byte audio:', res?.data)
+        fallbackNeeded = true
+      } else {
+        audioCacheRef.current.set(cacheKey, entry)
+        const played = await playAudioEntryWithFallback(entry, cleanedText, targetLang, idx, reqId, cacheKey)
+        if (!played && ttsRequestIdRef.current === reqId) {
+          fallbackNeeded = true
         }
-      } catch {
-        if (ttsRequestIdRef.current !== reqId) return
+      }
+    } catch (err) {
+      console.error('[VoiceAssistant TTS] /api/voice/tts request failed:', err)
+      if (ttsRequestIdRef.current === reqId) {
+        fallbackNeeded = true
+      }
+    } finally {
+      if (ttsRequestIdRef.current === reqId) {
+        setTtsLoadingMsgId(null)
       }
     }
 
-    if (ttsRequestIdRef.current !== reqId) return
-
-    if (entry && entry.blob?.size >= MIN_TTS_AUDIO_BYTES) {
-      const audio = new Audio(entry.url)
-      audioRef.current = audio
-      setIsSpeaking(true)
-      setSpeakingMsgId(idx)
-      audio.onended = () => {
+    if (fallbackNeeded && ttsRequestIdRef.current === reqId) {
+      const spoke = speakText(cleanedText, targetLang.slice(0, 2), () => {
         if (ttsRequestIdRef.current === reqId) {
           setIsSpeaking(false)
           setSpeakingMsgId(null)
         }
-      }
-      audio.onerror = () => {
-        if (ttsRequestIdRef.current !== reqId) return
-        audioCacheRef.current.delete(cacheKey)
-        const spoke = speakText(msg.speech_text || msg.text, targetLang.slice(0, 2), () => {
-          if (ttsRequestIdRef.current === reqId) {
-            setIsSpeaking(false)
-            setSpeakingMsgId(null)
-          }
-        })
-        setIsSpeaking(spoke)
-        setSpeakingMsgId(spoke ? idx : null)
-      }
-      try {
-        await audio.play()
-        if (ttsRequestIdRef.current !== reqId) {
-          try {
-            audio.pause()
-            audio.currentTime = 0
-          } catch {
-            // ignore
-          }
-        }
-        return
-      } catch {
-        if (ttsRequestIdRef.current !== reqId) return
-      }
+      })
+      setIsSpeaking(spoke)
+      setSpeakingMsgId(spoke ? idx : null)
     }
-
-    const spoke = speakText(msg.speech_text || msg.text, targetLang.slice(0, 2), () => {
-      if (ttsRequestIdRef.current === reqId) {
-        setIsSpeaking(false)
-        setSpeakingMsgId(null)
-      }
-    })
-    setIsSpeaking(spoke)
-    setSpeakingMsgId(spoke ? idx : null)
   }
 
   const currentLang = LANGUAGES.find(l => l.code === lang)
@@ -1017,37 +1070,50 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
                           ))}
                         </div>
                       )}
-                      {msg.role === 'assistant' && (
-                        <div className="flex items-center gap-1.5 mt-1.5">
-                          <button
-                            onClick={() => replayMessage(msg, i)}
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors ${
-                              isSpeaking && speakingMsgId === i
-                                ? 'bg-red-100 text-red-700 hover:bg-red-200'
-                                : 'text-gray-500 hover:text-green-600 hover:bg-green-50'
-                            }`}
-                            title={isSpeaking && speakingMsgId === i ? t('stop_audio') : 'Listen'}
-                          >
-                            {isSpeaking && speakingMsgId === i ? (
-                              <>
-                                <Square className="w-3 h-3 fill-current" />
-                                <span>{t('stop_audio')}</span>
-                              </>
-                            ) : (
-                              <>
-                                <Volume2 className="w-3.5 h-3.5" />
-                                <span>Listen</span>
-                              </>
+                      {msg.role === 'assistant' && (() => {
+                        const listenUi = LISTEN_LABELS[lang] || LISTEN_LABELS.en
+                        const isMsgLoading = ttsLoadingMsgId === i
+                        const isMsgPlaying = isSpeaking && speakingMsgId === i
+                        return (
+                          <div className="flex items-center gap-1.5 mt-1.5">
+                            <button
+                              type="button"
+                              onClick={() => replayMessage(msg, i)}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors ${
+                                isMsgPlaying
+                                  ? 'bg-red-100 text-red-700 hover:bg-red-200'
+                                  : isMsgLoading
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : 'text-gray-500 hover:text-green-600 hover:bg-green-50'
+                              }`}
+                              title={isMsgPlaying ? listenUi.stop : listenUi.listen}
+                            >
+                              {isMsgLoading ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  <span>{listenUi.loading}</span>
+                                </>
+                              ) : isMsgPlaying ? (
+                                <>
+                                  <Square className="w-3 h-3 fill-current" />
+                                  <span>{listenUi.stop}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Volume2 className="w-3.5 h-3.5" />
+                                  <span>{listenUi.listen}</span>
+                                </>
+                              )}
+                            </button>
+                            <span className="text-[9px] bg-green-100 text-green-700 px-1.5 py-0.5 rounded-full font-semibold flex items-center gap-0.5">
+                              <Zap className="w-2.5 h-2.5" />Live Gemini
+                            </span>
+                            {msg.detectedLang && (
+                              <span className="text-[9px] text-gray-400">{msg.detectedLang}</span>
                             )}
-                          </button>
-                          <span className="text-[9px] bg-green-100 text-green-700 px-1.5 py-0.5 rounded-full font-semibold flex items-center gap-0.5">
-                            <Zap className="w-2.5 h-2.5" />Live Gemini
-                          </span>
-                          {msg.detectedLang && (
-                            <span className="text-[9px] text-gray-400">{msg.detectedLang}</span>
-                          )}
-                        </div>
-                      )}
+                          </div>
+                        )
+                      })()}
                     </div>
                   </div>
                 )

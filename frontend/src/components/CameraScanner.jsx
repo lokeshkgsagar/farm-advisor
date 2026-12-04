@@ -219,7 +219,6 @@ function ListenButton({
     <button
       type="button"
       onClick={() => onSpeak(text, speakKey)}
-      disabled={isLoading}
       title={isPlaying ? uiLabels.stop : idleLabel}
       className={`inline-flex items-center gap-1 rounded-full font-semibold transition-colors shrink-0 ${
         compact ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-1 text-[11px] shadow-2xs'
@@ -1023,7 +1022,8 @@ export default function CameraScanner() {
         stopAudio()
       }
     }
-    audio.onerror = () => {
+    audio.onerror = (ev) => {
+      console.error('[CameraScanner TTS] HTMLAudioElement error:', ev)
       if (ttsRequestIdRef.current !== reqId) return
       audioCacheRef.current.delete(cacheKey)
       stopAudio()
@@ -1043,7 +1043,8 @@ export default function CameraScanner() {
         }
       }
       return true
-    } catch {
+    } catch (playErr) {
+      console.error('[CameraScanner TTS] Audio playback rejected:', playErr)
       if (ttsRequestIdRef.current === reqId) {
         audioCacheRef.current.delete(cacheKey)
         audioRef.current = null
@@ -1055,7 +1056,8 @@ export default function CameraScanner() {
   }
 
   const handleSpeak = async (text, key) => {
-    if (!text || !text.trim()) return
+    const cleanedForTts = (text || '').replace(/[*#_`~>|]/g, '').replace(/\s+/g, ' ').trim()
+    if (!cleanedForTts) return
     if (ttsPlayingKey === key) {
       stopAudio()
       return
@@ -1064,44 +1066,64 @@ export default function CameraScanner() {
     const reqId = ++ttsRequestIdRef.current
     setTtsError(null)
 
-    const cacheKey = `${key}:${bcpLang}:${text}`
+    const cacheKey = `${key}:${bcpLang}:${cleanedForTts}`
     const cachedEntry = audioCacheRef.current.get(cacheKey)
     if (cachedEntry && cachedEntry.blob?.size >= 2048) {
-      const played = await playCachedAudioEntry(cachedEntry, text, key, reqId, cacheKey)
+      const played = await playCachedAudioEntry(cachedEntry, cleanedForTts, key, reqId, cacheKey)
       if (played || ttsRequestIdRef.current !== reqId) return
+      const spoke = speakWithBrowserFallback(cleanedForTts, key, reqId)
+      if (!spoke) {
+        setTtsError('Audio readout unavailable for this language right now.')
+      }
+      return
     }
 
     setTtsLoadingKey(key)
+    let fallbackNeeded = false
 
     try {
-      const res = await voiceApi.tts(text, bcpLang)
+      const res = await voiceApi.tts(cleanedForTts, bcpLang)
       if (ttsRequestIdRef.current !== reqId) return
 
       const audioB64 = res?.data?.audio_base64
       const audioMime = res?.data?.audio_mime || 'audio/mpeg'
-      if (audioB64) {
+      if (!audioB64) {
+        console.error('[CameraScanner TTS] /api/voice/tts returned empty audio_base64:', res?.data)
+        fallbackNeeded = true
+      } else {
         const binary = atob(audioB64)
         const bytes = new Uint8Array(binary.length)
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-        if (bytes.length >= 2048) {
+        if (bytes.length < 2048) {
+          console.error('[CameraScanner TTS] /api/voice/tts returned audio < 2048 bytes:', bytes.length)
+          fallbackNeeded = true
+        } else {
           const blob = new Blob([bytes], { type: audioMime })
           const url = URL.createObjectURL(blob)
           const entry = { blob, url, mime: audioMime }
           audioCacheRef.current.set(cacheKey, entry)
-          const played = await playCachedAudioEntry(entry, text, key, reqId, cacheKey)
-          if (played || ttsRequestIdRef.current !== reqId) return
+          const played = await playCachedAudioEntry(entry, cleanedForTts, key, reqId, cacheKey)
+          if (!played && ttsRequestIdRef.current === reqId) {
+            fallbackNeeded = true
+          }
         }
       }
-    } catch {
-      if (ttsRequestIdRef.current !== reqId) return
-      // Fall through to browser SpeechSynthesis fallback
+    } catch (err) {
+      console.error('[CameraScanner TTS] /api/voice/tts request failed:', err)
+      if (ttsRequestIdRef.current === reqId) {
+        fallbackNeeded = true
+      }
+    } finally {
+      if (ttsRequestIdRef.current === reqId) {
+        setTtsLoadingKey(null)
+      }
     }
 
-    if (ttsRequestIdRef.current !== reqId) return
-    setTtsLoadingKey(null)
-    const spoke = speakWithBrowserFallback(text, key, reqId)
-    if (!spoke) {
-      setTtsError('Audio readout unavailable for this language right now.')
+    if (fallbackNeeded && ttsRequestIdRef.current === reqId) {
+      const spoke = speakWithBrowserFallback(cleanedForTts, key, reqId)
+      if (!spoke) {
+        setTtsError('Audio readout unavailable for this language right now.')
+      }
     }
   }
 
