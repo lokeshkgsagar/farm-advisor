@@ -11,6 +11,8 @@ Handles:
 """
 import asyncio
 import base64
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -23,15 +25,18 @@ import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 import config
 import database
 import language_config
 import location_service
+import models
 import scheme_service
 from routers import scan, voice
 
@@ -3220,11 +3225,69 @@ async def verify_webhook(request: Request):
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Verification token mismatch")
 
 
-@router.post("/webhook")
-async def incoming_webhook(request: Request, background_tasks: BackgroundTasks):
-    """Meta WhatsApp Cloud API incoming webhook handler."""
+def _get_whatsapp_app_secret() -> str:
+    """Resolve WHATSAPP_APP_SECRET dynamically from environment or config."""
+    env_val = os.getenv("WHATSAPP_APP_SECRET")
+    if env_val is not None:
+        return env_val.strip()
+    return (getattr(config, "WHATSAPP_APP_SECRET", "") or "").strip()
+
+
+def _verify_whatsapp_signature(
+    raw_body: bytes,
+    signature_header: Optional[str],
+    app_secret: str,
+) -> bool:
+    """Verify Meta X-Hub-Signature-256 header against raw request body using HMAC-SHA256."""
+    if not signature_header or not signature_header.startswith("sha256="):
+        return False
+    expected = "sha256=" + hmac.new(
+        app_secret.encode("utf-8"),
+        raw_body,
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(expected, signature_header.strip())
+
+
+async def _process_whatsapp_message_background(
+    msg: Dict[str, Any],
+    from_number: str,
+) -> None:
+    """Execute media download, Gemini inference, edge-tts, and reply delivery with a fresh DB session."""
+    db = database.SessionLocal()
     try:
-        payload = await request.json()
+        await process_whatsapp_incoming_message(msg=msg, from_number=from_number)
+    except Exception as exc:
+        logger.error(
+            "[WhatsApp Background ERROR] message_id=%s from=%s | exc=%s",
+            msg.get("id"),
+            from_number,
+            exc,
+            exc_info=True,
+        )
+    finally:
+        db.close()
+
+
+@router.post("/webhook")
+async def incoming_webhook(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(database.get_db),
+):
+    """Meta WhatsApp Cloud API incoming webhook handler."""
+    raw_body = await request.body()
+    app_secret = _get_whatsapp_app_secret()
+    if app_secret:
+        signature = request.headers.get("X-Hub-Signature-256")
+        if not _verify_whatsapp_signature(raw_body, signature, app_secret):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Invalid X-Hub-Signature-256",
+            )
+
+    try:
+        payload = json.loads(raw_body)
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid JSON payload")
 
@@ -3239,11 +3302,28 @@ async def incoming_webhook(request: Request, background_tasks: BackgroundTasks):
             messages = value.get("messages", [])
             for msg in messages:
                 msg_id = msg.get("id")
-                from_num = msg.get("from", "919876543210")
-                if msg_id and config.has_whatsapp():
-                    background_tasks.add_task(mark_whatsapp_message_read, msg_id)
-                    msg["_read_marked"] = True
-                background_tasks.add_task(process_whatsapp_incoming_message, msg=msg, from_number=from_num)
+                from_num = str(msg.get("from", "919876543210"))
+                if msg_id:
+                    dedup_record = models.ProcessedWhatsAppMessage(
+                        message_id=str(msg_id)[:128],
+                        sender_phone=from_num[:32],
+                    )
+                    db.add(dedup_record)
+                    try:
+                        db.commit()
+                    except IntegrityError:
+                        db.rollback()
+                        logger.info(
+                            "[WhatsApp Webhook] Duplicate message_id=%s skipped",
+                            msg_id,
+                        )
+                        continue
+
+                background_tasks.add_task(
+                    _process_whatsapp_message_background,
+                    msg=msg,
+                    from_number=from_num,
+                )
 
     return {"status": "received"}
 

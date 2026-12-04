@@ -1,5 +1,5 @@
 """SQLAlchemy ORM models for Farm Advisor (Sprint 1 & Sprint 2)."""
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 from sqlalchemy import Column, Integer, String, Float, DateTime, Text, Boolean, ForeignKey, JSON
 from database import Base
@@ -694,3 +694,11 @@ class AuthOtp(Base):
     expires_at = Column(DateTime, nullable=False)
     verified = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class ProcessedWhatsAppMessage(Base):
+    __tablename__ = "processed_whatsapp_messages"
+
+    message_id = Column(String(128), primary_key=True, index=True)
+    sender_phone = Column(String(32), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
