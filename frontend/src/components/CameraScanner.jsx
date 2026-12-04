@@ -251,6 +251,14 @@ function ListenButton({
   )
 }
 
+function isLowConfidenceOrUnclearScan(data, effectiveMode = null) {
+  if (!data || typeof data !== 'object') return false
+  if (data.is_blurry_or_unreadable || effectiveMode === 'blurry' || data.detected_mode === 'blurry') return true
+  if (data.is_clear_image === false) return true
+  if (typeof data.confidence_score === 'number' && data.confidence_score < 0.55) return true
+  return false
+}
+
 function buildSectionSpeechTexts(data) {
   if (!data || typeof data !== 'object') {
     return { diagnosis: '', solution: '', dosage: '', safety: '', full: '' }
@@ -260,7 +268,7 @@ function buildSectionSpeechTexts(data) {
 
   const diagnosis = joinNonEmpty([
     data.direct_answer_to_question,
-    data.product_name || data.disease_name || data.detected_crop || data.soil_type || data.title,
+    data.product_name || data.disease_name || data.detected_crop || data.soil_type || data.identified_subject || data.title,
     data.active_ingredient,
     data.symptoms || data.summary,
     data.cause,
@@ -275,16 +283,16 @@ function buildSectionSpeechTexts(data) {
     data.recommended_fertilizers,
     Array.isArray(data.cultivation_steps) ? data.cultivation_steps.join('. ') : '',
     Array.isArray(data.amendments_recommended) ? data.amendments_recommended.join('. ') : '',
-    !data.uses?.length && !data.organic_treatments?.length && !data.cultivation_steps?.length && Array.isArray(data.uses_or_symptoms)
-      ? data.uses_or_symptoms.join('. ')
+    !data.uses?.length && !data.organic_treatments?.length && !data.cultivation_steps?.length
+      ? (Array.isArray(data.action_steps) && data.action_steps.length ? data.action_steps.join('. ') : (Array.isArray(data.uses_or_symptoms) ? data.uses_or_symptoms.join('. ') : ''))
       : '',
   ])
 
   const dosageText = joinNonEmpty([
     dosage.per_litre,
     dosage.per_knapsack_15L,
-    dosage.per_barrel_200L,
-    dosage.per_acre,
+    dosage.per_barrel_200L || data.dosage_per_barrel,
+    dosage.per_acre || data.dosage_per_acre,
     data.using_method || data.dosage_and_method,
     data.application_method,
     data.spray_frequency,
@@ -292,16 +300,20 @@ function buildSectionSpeechTexts(data) {
     data.harvest_timing,
   ])
 
+  const safetyNotes = Array.isArray(data.safety_cautions) && data.safety_cautions.length
+    ? data.safety_cautions
+    : (Array.isArray(data.safety_and_weather_notes) ? data.safety_and_weather_notes : [])
+
   const safety = joinNonEmpty([
-    Array.isArray(data.safety_cautions) ? data.safety_cautions.join('. ') : '',
+    safetyNotes.join('. '),
     Array.isArray(data.side_effects) ? data.side_effects.join('. ') : '',
     data.suitable_weather || data.weather_note,
     data.prevention,
     Array.isArray(data.not_recommended) ? data.not_recommended.join('. ') : '',
   ])
 
-  const full = data.is_blurry_or_unreadable
-    ? (data.retake_photo_message || data.formatted_whatsapp_reply || '')
+  const full = isLowConfidenceOrUnclearScan(data)
+    ? (data.retake_reason || data.retake_photo_message || data.formatted_whatsapp_reply || '')
     : joinNonEmpty([diagnosis, solution, dosageText, safety])
 
   return { diagnosis, solution, dosage: dosageText, safety, full }
@@ -538,7 +550,7 @@ function StructuredScanReport({
   uiLabels,
   shortLang,
 }) {
-  if (data.is_blurry_or_unreadable || effectiveMode === 'blurry') {
+  if (isLowConfidenceOrUnclearScan(data, effectiveMode)) {
     return (
       <div className="w-full bg-amber-50 border border-amber-300 rounded-2xl p-4 sm:p-5 space-y-3 text-left">
         <div className="flex items-start gap-3">
@@ -546,7 +558,7 @@ function StructuredScanReport({
           <div className="space-y-1.5 min-w-0 flex-1">
             <h4 className="text-base font-bold text-amber-900">Photo Too Blurry or Unclear</h4>
             <p className="text-[15px] sm:text-base text-amber-800 leading-relaxed">
-              {data.retake_photo_message || data.formatted_whatsapp_reply || 'Please retake a closer, sharper, well-lit photo so the label or crop symptoms can be read accurately.'}
+              {data.retake_reason || data.retake_photo_message || data.formatted_whatsapp_reply || 'Please retake a closer, sharper, well-lit photo so the label or crop symptoms can be read accurately.'}
             </p>
           </div>
         </div>
@@ -560,7 +572,11 @@ function StructuredScanReport({
     )
   }
 
-  const dosage = data.dosage && typeof data.dosage === 'object' ? data.dosage : null
+  const dosage = data.dosage && typeof data.dosage === 'object'
+    ? data.dosage
+    : (data.dosage_per_acre || data.dosage_per_barrel
+        ? { per_acre: data.dosage_per_acre, per_barrel_200L: data.dosage_per_barrel }
+        : null)
   const hasDosage = dosage && (dosage.per_litre || dosage.per_knapsack_15L || dosage.per_barrel_200L || dosage.per_acre)
   const heightText = formatRangeOrValue(data.crop_height_cm, 'cm')
   const spacingText = formatRangeOrValue(data.spacing_cm, 'cm')
@@ -1518,7 +1534,7 @@ export default function CameraScanner() {
             />
 
             {/* Continue Conversation / Follow-Up Thread */}
-            {!scanData?.is_blurry_or_unreadable && result.mode !== 'blurry' && (
+            {!isLowConfidenceOrUnclearScan(scanData, result.mode) && (
               <div className="w-full bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 space-y-4 shadow-sm text-left">
                 <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
                   <div className="flex items-center gap-2 min-w-0">

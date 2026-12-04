@@ -35,20 +35,132 @@ def test_health_check():
     ("agrochemical", "product_name"),
     ("soil", "soil_type"),
 ])
-def test_scan_all_four_modes(mode, expected_field):
-    """POST /api/scan across all 4 modes (crop, disease, agrochemical, soil)."""
+def test_scan_all_four_modes(mode, expected_field, monkeypatch):
+    """POST /api/scan across all 4 modes validates ScanResultSchema output and backward compatibility."""
+    import json
+    import google.genai as genai_pkg
+    import config
+    import location_service
+    from routers.scan import ScanResultSchema
+
+    captured_configs = []
+    sample_payloads = {
+        "crop": {
+            "confidence_score": 0.93,
+            "is_clear_image": True,
+            "retake_reason": None,
+            "identified_subject": "Paddy (Oryza sativa - MTU 1010)",
+            "summary": "Healthy vegetative tillering stage paddy crop.",
+            "dosage_per_acre": "40 kg Urea + 25 kg MOP per acre at active tillering",
+            "dosage_per_barrel": None,
+            "safety_and_weather_notes": [
+                "Maintain 2-3 cm standing water during tillering.",
+                "Apply top-dressing when rain is not forecast within 24 hours.",
+            ],
+            "action_steps": [
+                "Apply first split of nitrogen fertilizer.",
+                "Monitor leaf tips for early blast lesions.",
+            ],
+        },
+        "disease": {
+            "confidence_score": 0.89,
+            "is_clear_image": True,
+            "retake_reason": None,
+            "identified_subject": "Tomato Late Blight (Phytophthora infestans)",
+            "summary": "Dark water-soaked lesions on leaves favored by cool humid weather.",
+            "dosage_per_acre": "400 g Metalaxyl 8% + Mancozeb 64% WP in 200L water per acre",
+            "dosage_per_barrel": "400 g per 200L barrel (30 g per 15L knapsack tank)",
+            "safety_and_weather_notes": [
+                "Wear gloves, mask, and full sleeves while spraying.",
+                "PHI: Wait 7 days before harvest.",
+                "Spray early morning before afternoon showers.",
+            ],
+            "action_steps": [
+                "Prune and destroy heavily blighted lower leaves.",
+                "Spray Metalaxyl + Mancozeb covering leaf undersides.",
+            ],
+        },
+        "agrochemical": {
+            "confidence_score": 0.95,
+            "is_clear_image": True,
+            "retake_reason": None,
+            "identified_subject": "Amistar Top (Azoxystrobin 18.2% + Difenoconazole 11.4% SC)",
+            "summary": "Broad-spectrum systemic fungicide for paddy sheath blight and chilli anthracnose.",
+            "dosage_per_acre": "200 ml per acre in 200L water",
+            "dosage_per_barrel": "200 ml per 200L barrel (15 ml per 15L knapsack tank)",
+            "safety_and_weather_notes": [
+                "Wear waterproof gloves and face mask.",
+                "PHI: 15 days before harvesting.",
+                "Avoid spraying during strong winds or imminent rain.",
+            ],
+            "action_steps": [
+                "Shake bottle well before measuring.",
+                "Mix 1 ml per litre of clean water using jar test first.",
+            ],
+        },
+        "soil": {
+            "confidence_score": 0.88,
+            "is_clear_image": True,
+            "retake_reason": None,
+            "identified_subject": "Red Sandy Loam Soil",
+            "summary": "Well-drained slightly acidic red sandy loam suitable for groundnut and ragi.",
+            "dosage_per_acre": "4 tonnes FYM + 200 kg Gypsum per acre before sowing",
+            "dosage_per_barrel": None,
+            "safety_and_weather_notes": [
+                "Incorporate organic matter before monsoon onset to boost moisture retention.",
+                "Avoid deep tillage on dry soil during peak heat.",
+            ],
+            "action_steps": [
+                "Collect composite sample for pH and micronutrient lab test.",
+                "Apply enriched FYM and zinc sulphate basal dose.",
+            ],
+        },
+    }
+
+    class FakeModels:
+        def generate_content(self, model, contents, config=None):
+            captured_configs.append(config)
+            return type("Resp", (), {"text": json.dumps(sample_payloads[mode])})()
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            self.models = FakeModels()
+
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "test_gemini_key")
+    monkeypatch.setattr(genai_pkg, "Client", FakeClient)
+    monkeypatch.setattr(
+        location_service,
+        "fetch_live_weather_sync",
+        lambda *a, **kw: {"summary_text": "28C, Humidity 72%, Light Breeze"},
+    )
+
     dummy_image = io.BytesIO(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00`\x00`\x00\x00\xff\xdb\x00C\x00test_image_data")
     response = client.post(
         "/api/scan",
         files={"file": (f"test_{mode}.jpg", dummy_image, "image/jpeg")},
-        data={"mode": mode},
+        data={"mode": mode, "language": "en-IN"},
     )
     assert response.status_code == 200, f"Scan failed for mode {mode}: {response.text}"
+    assert len(captured_configs) == 1
+    assert captured_configs[0].response_mime_type == "application/json"
+    assert captured_configs[0].response_schema is ScanResultSchema
+
     data = response.json()
     assert data["mode"] == mode
-    assert data["status"] in ["live", "demo"]
-    assert "result" in data
-    assert expected_field in data["result"], f"Expected field '{expected_field}' missing in {mode} result"
+    assert data["status"] == "live"
+    assert "result" in data and "analysis" in data
+    res = data["result"]
+    assert res == data["analysis"]
+    assert res["confidence_score"] == sample_payloads[mode]["confidence_score"]
+    assert res["is_clear_image"] is True
+    assert res["is_blurry_or_unreadable"] is False
+    assert res["identified_subject"] == sample_payloads[mode]["identified_subject"]
+    assert res["action_steps"] == sample_payloads[mode]["action_steps"]
+    assert res["safety_and_weather_notes"] == sample_payloads[mode]["safety_and_weather_notes"]
+    assert expected_field in res, f"Expected field '{expected_field}' missing in {mode} result"
+    if mode in ("disease", "agrochemical"):
+        assert res["dosage"]["per_acre"] == sample_payloads[mode]["dosage_per_acre"]
+        assert res["dosage"]["per_barrel_200L"] == sample_payloads[mode]["dosage_per_barrel"]
 
 
 # 2. Voice Query Smoke Tests (Indic Speech Guardrails & Multilingual)
