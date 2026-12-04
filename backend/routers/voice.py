@@ -5,10 +5,12 @@ location-aware Open-Meteo weather and cached APMC mandi price context.
 """
 import asyncio
 import base64
+import hashlib
 import json
 import logging
 import re
 import time
+from collections import OrderedDict
 from datetime import datetime
 from typing import Optional
 
@@ -1156,28 +1158,211 @@ EDGE_TTS_VOICES = {
     for code, cfg in language_config.SUPPORTED_LANGUAGES.items()
 }
 
+MIN_TTS_AUDIO_BYTES = 2048
+TTS_CHUNK_TARGET_CHARS = 250
+EDGE_TTS_MAX_RETRIES = 3
+_EDGE_TTS_RETRY_DELAYS = (0.25, 0.5, 1.0)
+_MAX_TTS_CACHE_ENTRIES = 256
+_TTS_AUDIO_CACHE: "OrderedDict[tuple[str, str], tuple[str, str, str]]" = OrderedDict()
+
+
+def clear_tts_cache() -> None:
+    """Clear the in-memory TTS audio cache (used by tests)."""
+    _TTS_AUDIO_CACHE.clear()
+
+
+def _tts_cache_key(lang: str, normalized_text: str) -> tuple[str, str]:
+    text_hash = hashlib.sha256(normalized_text.encode("utf-8")).hexdigest()
+    return (lang, text_hash)
+
+
+def _get_cached_tts_audio(lang: str, normalized_text: str) -> Optional[tuple[str, str, str]]:
+    key = _tts_cache_key(lang, normalized_text)
+    cached = _TTS_AUDIO_CACHE.get(key)
+    if cached is not None:
+        _TTS_AUDIO_CACHE.move_to_end(key)
+    return cached
+
+
+def _store_cached_tts_audio(
+    lang: str,
+    normalized_text: str,
+    audio_b64: str,
+    audio_mime: str,
+    provider: str,
+) -> None:
+    key = _tts_cache_key(lang, normalized_text)
+    _TTS_AUDIO_CACHE[key] = (audio_b64, audio_mime, provider)
+    _TTS_AUDIO_CACHE.move_to_end(key)
+    while len(_TTS_AUDIO_CACHE) > _MAX_TTS_CACHE_ENTRIES:
+        _TTS_AUDIO_CACHE.popitem(last=False)
+
+
+def _split_text_for_tts_chunks(text: str, max_chars: int = TTS_CHUNK_TARGET_CHARS) -> list[str]:
+    """Split text longer than max_chars at sentence/clause boundaries into fast TTS chunks."""
+    cleaned = re.sub(r"\s+", " ", (text or "")).strip()
+    if not cleaned:
+        return []
+    if len(cleaned) <= max_chars:
+        return [cleaned]
+
+    raw_sentences = [s.strip() for s in re.split(r"(?<=[.!?।])\s+|\n+", cleaned) if s.strip()]
+    atomic_parts: list[str] = []
+    for sent in raw_sentences:
+        if len(sent) <= max_chars:
+            atomic_parts.append(sent)
+            continue
+        clauses = [c.strip() for c in re.split(r"(?<=[,;:])\s+", sent) if c.strip()]
+        for clause in clauses:
+            if len(clause) <= max_chars:
+                atomic_parts.append(clause)
+            else:
+                words = clause.split(" ")
+                buf = ""
+                for w in words:
+                    if not buf:
+                        buf = w
+                    elif len(buf) + 1 + len(w) <= max_chars:
+                        buf = f"{buf} {w}"
+                    else:
+                        atomic_parts.append(buf)
+                        buf = w
+                if buf:
+                    atomic_parts.append(buf)
+
+    chunks: list[str] = []
+    current = ""
+    for part in atomic_parts:
+        if not current:
+            current = part
+        elif len(current) + 1 + len(part) <= max_chars:
+            current = f"{current} {part}"
+        else:
+            chunks.append(current)
+            current = part
+    if current:
+        chunks.append(current)
+
+    if len(chunks) >= 2 and len(chunks[-1]) < 60 and len(chunks[-2]) + 1 + len(chunks[-1]) <= max_chars + 60:
+        chunks[-2] = f"{chunks[-2]} {chunks[-1]}"
+        chunks.pop()
+
+    return chunks
+
+
+def _strip_id3v2_header(mp3_bytes: bytes) -> bytes:
+    """Strip leading ID3v2 metadata tag before concatenating subsequent MP3 chunks."""
+    if len(mp3_bytes) >= 10 and mp3_bytes[:3] == b"ID3":
+        flags = mp3_bytes[5]
+        size = (
+            ((mp3_bytes[6] & 0x7F) << 21)
+            | ((mp3_bytes[7] & 0x7F) << 14)
+            | ((mp3_bytes[8] & 0x7F) << 7)
+            | (mp3_bytes[9] & 0x7F)
+        )
+        footer = 10 if (flags & 0x10) else 0
+        offset = 10 + size + footer
+        if offset < len(mp3_bytes):
+            return mp3_bytes[offset:]
+    return mp3_bytes
+
+
+async def _synthesize_edge_tts_chunk_with_retry(
+    chunk_text: str,
+    voice_name: str,
+    min_bytes: int,
+) -> bytes:
+    """Synthesize a single chunk with up to 3 retries when edge-tts fails or returns truncated audio."""
+    last_exc: Optional[Exception] = None
+    total_attempts = 1 + EDGE_TTS_MAX_RETRIES
+    for attempt in range(total_attempts):
+        try:
+            communicate = edge_tts.Communicate(chunk_text, voice=voice_name)
+            parts: list[bytes] = []
+            async for chunk in communicate.stream():
+                if chunk.get("type") == "audio" and chunk.get("data"):
+                    parts.append(chunk["data"])
+            chunk_bytes = b"".join(parts)
+            if len(chunk_bytes) < min_bytes:
+                raise RuntimeError(
+                    f"edge-tts returned truncated audio ({len(chunk_bytes)} bytes < {min_bytes} bytes)"
+                )
+            return chunk_bytes
+        except Exception as exc:
+            last_exc = exc
+            if attempt < EDGE_TTS_MAX_RETRIES:
+                delay = (
+                    _EDGE_TTS_RETRY_DELAYS[attempt]
+                    if attempt < len(_EDGE_TTS_RETRY_DELAYS)
+                    else _EDGE_TTS_RETRY_DELAYS[-1]
+                )
+                logger.warning(
+                    "[edge-tts] Attempt %d/%d failed (%s); retrying in %.2fs...",
+                    attempt + 1, total_attempts, exc, delay,
+                )
+                if delay > 0:
+                    await asyncio.sleep(delay)
+            else:
+                logger.error(
+                    "[edge-tts] All %d attempts failed for chunk (%d chars): %s",
+                    total_attempts, len(chunk_text), exc,
+                )
+    raise RuntimeError(f"edge-tts synthesis failed after {total_attempts} attempts: {last_exc}")
+
 
 async def _edge_tts(text: str, language_code: str) -> Optional[str]:
-    """Synthesize text to MP3 audio using free edge-tts. Returns base64-encoded MP3 string."""
+    """
+    Synthesize text to MP3 audio using free edge-tts with:
+    - In-memory caching by (language, normalized_text_hash)
+    - Concurrent sentence/paragraph chunking for text > ~250 chars
+    - >= 2048-byte validation and up to 3 retries with short backoff
+    Returns base64-encoded MP3 string, or raises RuntimeError if valid audio cannot be produced.
+    """
     norm = normalize_language_code(language_code, default="kn-IN")
     lang = "kn-IN" if norm == "auto" else norm
     voice_name = EDGE_TTS_VOICES.get(lang, language_config.get_edge_tts_voice(lang))
     clean_speech_text = prepare_text_for_tts(text, lang)
     if not clean_speech_text:
         return None
+
+    cached = _get_cached_tts_audio(lang, clean_speech_text)
+    if cached and cached[1] == "audio/mpeg":
+        logger.info("[edge-tts] Cache hit (lang=%s, chars=%d)", lang, len(clean_speech_text))
+        return cached[0]
+
     t0 = time.perf_counter()
-    logger.info("[edge-tts] Synthesizing (voice=%s, chars=%d)...", voice_name, len(clean_speech_text))
-    communicate = edge_tts.Communicate(clean_speech_text, voice=voice_name)
-    chunks = []
-    async for chunk in communicate.stream():
-        if chunk.get("type") == "audio" and chunk.get("data"):
-            chunks.append(chunk["data"])
-    if not chunks:
-        return None
-    audio_bytes = b"".join(chunks)
+    text_chunks = _split_text_for_tts_chunks(clean_speech_text, max_chars=TTS_CHUNK_TARGET_CHARS)
+    logger.info(
+        "[edge-tts] Synthesizing (voice=%s, chars=%d, chunks=%d)...",
+        voice_name, len(clean_speech_text), len(text_chunks),
+    )
+
+    if len(text_chunks) == 1:
+        audio_bytes = await _synthesize_edge_tts_chunk_with_retry(
+            text_chunks[0], voice_name, min_bytes=MIN_TTS_AUDIO_BYTES
+        )
+    else:
+        sem = asyncio.Semaphore(4)
+
+        async def _run_chunk(chunk_str: str) -> bytes:
+            async with sem:
+                return await _synthesize_edge_tts_chunk_with_retry(
+                    chunk_str, voice_name, min_bytes=512
+                )
+
+        chunk_audios = await asyncio.gather(*(_run_chunk(c) for c in text_chunks))
+        merged = [chunk_audios[0]] + [_strip_id3v2_header(b) for b in chunk_audios[1:]]
+        audio_bytes = b"".join(merged)
+        if len(audio_bytes) < MIN_TTS_AUDIO_BYTES:
+            raise RuntimeError(
+                f"edge-tts concatenated audio too small ({len(audio_bytes)} bytes < {MIN_TTS_AUDIO_BYTES} bytes)"
+            )
+
     elapsed = time.perf_counter() - t0
     logger.info("[edge-tts] Completed in %.2fs (%d bytes)", elapsed, len(audio_bytes))
-    return base64.b64encode(audio_bytes).decode("utf-8")
+    audio_b64 = base64.b64encode(audio_bytes).decode("utf-8")
+    _store_cached_tts_audio(lang, clean_speech_text, audio_b64, "audio/mpeg", "edge_tts")
+    return audio_b64
 
 
 async def synthesize_speech(text: str, language_code: str = "kn-IN") -> Optional[str]:
@@ -1190,13 +1375,27 @@ async def synthesize_speech(text: str, language_code: str = "kn-IN") -> Optional
         return None
 
 
+def _is_valid_b64_audio(audio_b64: Optional[str], min_bytes: int = MIN_TTS_AUDIO_BYTES) -> bool:
+    if not audio_b64:
+        return False
+    try:
+        return len(base64.b64decode(audio_b64)) >= min_bytes
+    except Exception:
+        return False
+
+
 async def synthesize_tts_audio(text: str, language_code: str = "kn-IN") -> tuple[Optional[str], str, str, str]:
-    """Synthesize speech via Sarvam bulbul:v3 (WAV) with Edge-TTS (MP3) fallback."""
+    """Synthesize speech via Sarvam bulbul:v3 (WAV) with Edge-TTS (MP3) fallback and in-memory cache."""
     norm = normalize_language_code(language_code, default="kn-IN")
     lang = "kn-IN" if norm == "auto" else norm
     speech_text = prepare_text_for_tts(text, lang)
     if not speech_text:
         return None, "audio/mpeg", "skipped", ""
+
+    cached = _get_cached_tts_audio(lang, speech_text)
+    if cached and _is_valid_b64_audio(cached[0]):
+        logger.info("[TTS] Cache hit (lang=%s, provider=%s, chars=%d)", lang, cached[2], len(speech_text))
+        return cached[0], cached[1], cached[2], speech_text
 
     audio_b64 = None
     out_audio_mime = "audio/mpeg"
@@ -1204,22 +1403,25 @@ async def synthesize_tts_audio(text: str, language_code: str = "kn-IN") -> tuple
 
     if config.has_sarvam():
         try:
-            audio_b64 = await asyncio.wait_for(
-                _sarvam_tts(speech_text, language_code),
+            sarvam_b64 = await asyncio.wait_for(
+                _sarvam_tts(speech_text, lang),
                 timeout=12.0,
             )
-            if audio_b64:
-                return audio_b64, "audio/wav", "sarvam", speech_text
+            if _is_valid_b64_audio(sarvam_b64):
+                _store_cached_tts_audio(lang, speech_text, sarvam_b64, "audio/wav", "sarvam")
+                return sarvam_b64, "audio/wav", "sarvam", speech_text
         except Exception as exc:
             logger.warning("[TTS] Sarvam TTS failed, falling back to edge-tts: %s", exc)
 
     try:
         audio_b64 = await asyncio.wait_for(
-            _edge_tts(speech_text, language_code),
-            timeout=15.0,
+            _edge_tts(speech_text, lang),
+            timeout=25.0,
         )
-        if audio_b64:
+        if _is_valid_b64_audio(audio_b64):
+            _store_cached_tts_audio(lang, speech_text, audio_b64, "audio/mpeg", "edge_tts")
             return audio_b64, "audio/mpeg", "edge_tts", speech_text
+        tts_status = "error"
     except Exception as exc:
         logger.error("[TTS] edge-tts failed: %s", exc, exc_info=True)
         tts_status = "error"
@@ -1613,6 +1815,11 @@ async def text_to_speech(req: TtsRequest):
     audio_b64, audio_mime, tts_provider, speech_text = await synthesize_tts_audio(
         raw_text, target_lang
     )
+    if not audio_b64:
+        raise HTTPException(
+            status_code=502,
+            detail="TTS synthesis failed or returned insufficient audio.",
+        )
     return {
         "audio_base64": audio_b64,
         "audio_mime": audio_mime,

@@ -900,6 +900,8 @@ export default function CameraScanner() {
   const wasRecordingOnDownRef = useRef(false)
   const audioRef = useRef(null)
   const audioUrlRef = useRef(null)
+  const audioCacheRef = useRef(new Map())
+  const ttsRequestIdRef = useRef(0)
   const followUpBottomRef = useRef(null)
 
   const shortLang = (lang || 'en').split('-')[0].toLowerCase()
@@ -907,7 +909,28 @@ export default function CameraScanner() {
   const uiLabels = LISTEN_UI_LABELS[shortLang] || LISTEN_UI_LABELS.en
   const quickChips = FOLLOWUP_CHIPS[shortLang] || FOLLOWUP_CHIPS.en
 
+  const clearAudioCache = () => {
+    for (const entry of audioCacheRef.current.values()) {
+      if (entry?.url) {
+        try {
+          URL.revokeObjectURL(entry.url)
+        } catch {
+          // ignore
+        }
+      }
+    }
+    audioCacheRef.current.clear()
+  }
+
+  const isUrlCached = (url) => {
+    for (const entry of audioCacheRef.current.values()) {
+      if (entry?.url === url) return true
+    }
+    return false
+  }
+
   const stopAudio = () => {
+    ttsRequestIdRef.current += 1
     if (audioRef.current) {
       try {
         audioRef.current.pause()
@@ -917,10 +940,10 @@ export default function CameraScanner() {
       }
       audioRef.current = null
     }
-    if (audioUrlRef.current) {
+    if (audioUrlRef.current && !isUrlCached(audioUrlRef.current)) {
       URL.revokeObjectURL(audioUrlRef.current)
-      audioUrlRef.current = null
     }
+    audioUrlRef.current = null
     if (typeof window !== 'undefined' && window.speechSynthesis) {
       window.speechSynthesis.cancel()
     }
@@ -931,6 +954,7 @@ export default function CameraScanner() {
   useEffect(() => {
     return () => {
       stopAudio()
+      clearAudioCache()
       if (stopDelayTimerRef.current) {
         clearTimeout(stopDelayTimerRef.current)
         stopDelayTimerRef.current = null
@@ -957,27 +981,77 @@ export default function CameraScanner() {
     }
   }, [followUpMessages, followUpLoading])
 
-  const speakWithBrowserFallback = (text, key) => {
+  const speakWithBrowserFallback = (text, key, reqId = null) => {
     if (typeof window === 'undefined' || !window.speechSynthesis) return false
+    if (reqId != null && ttsRequestIdRef.current !== reqId) return false
     const cleanText = (text || '').replace(/[*#_`~>|]/g, '').replace(/\s+/g, ' ').trim()
     if (!cleanText) return false
 
     const voices = window.speechSynthesis.getVoices()
     const matchingVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(shortLang))
-    if (shortLang !== 'en' && !matchingVoice) {
-      return false
-    }
 
     window.speechSynthesis.cancel()
     const utter = new SpeechSynthesisUtterance(cleanText)
     utter.lang = bcpLang
     if (matchingVoice) utter.voice = matchingVoice
     utter.rate = 0.94
-    utter.onend = () => setTtsPlayingKey((curr) => (curr === key ? null : curr))
-    utter.onerror = () => setTtsPlayingKey((curr) => (curr === key ? null : curr))
+    utter.onend = () => {
+      if (reqId == null || ttsRequestIdRef.current === reqId) {
+        setTtsPlayingKey((curr) => (curr === key ? null : curr))
+      }
+    }
+    utter.onerror = () => {
+      if (reqId == null || ttsRequestIdRef.current === reqId) {
+        setTtsPlayingKey((curr) => (curr === key ? null : curr))
+      }
+    }
     setTtsPlayingKey(key)
     window.speechSynthesis.speak(utter)
     return true
+  }
+
+  const playCachedAudioEntry = async (entry, text, key, reqId, cacheKey) => {
+    if (!entry?.url || !entry?.blob || entry.blob.size < 2048) {
+      return false
+    }
+    if (ttsRequestIdRef.current !== reqId) return true
+    const audio = new Audio(entry.url)
+    audioRef.current = audio
+    audioUrlRef.current = entry.url
+    audio.onended = () => {
+      if (ttsRequestIdRef.current === reqId) {
+        stopAudio()
+      }
+    }
+    audio.onerror = () => {
+      if (ttsRequestIdRef.current !== reqId) return
+      audioCacheRef.current.delete(cacheKey)
+      stopAudio()
+      const spoke = speakWithBrowserFallback(text, key, ttsRequestIdRef.current)
+      if (!spoke) setTtsError('Audio playback failed in this browser.')
+    }
+    setTtsLoadingKey(null)
+    setTtsPlayingKey(key)
+    try {
+      await audio.play()
+      if (ttsRequestIdRef.current !== reqId) {
+        try {
+          audio.pause()
+          audio.currentTime = 0
+        } catch {
+          // ignore
+        }
+      }
+      return true
+    } catch {
+      if (ttsRequestIdRef.current === reqId) {
+        audioCacheRef.current.delete(cacheKey)
+        audioRef.current = null
+        audioUrlRef.current = null
+        setTtsPlayingKey(null)
+      }
+      return false
+    }
   }
 
   const handleSpeak = async (text, key) => {
@@ -987,39 +1061,45 @@ export default function CameraScanner() {
       return
     }
     stopAudio()
+    const reqId = ++ttsRequestIdRef.current
     setTtsError(null)
+
+    const cacheKey = `${key}:${bcpLang}:${text}`
+    const cachedEntry = audioCacheRef.current.get(cacheKey)
+    if (cachedEntry && cachedEntry.blob?.size >= 2048) {
+      const played = await playCachedAudioEntry(cachedEntry, text, key, reqId, cacheKey)
+      if (played || ttsRequestIdRef.current !== reqId) return
+    }
+
     setTtsLoadingKey(key)
 
     try {
       const res = await voiceApi.tts(text, bcpLang)
+      if (ttsRequestIdRef.current !== reqId) return
+
       const audioB64 = res?.data?.audio_base64
       const audioMime = res?.data?.audio_mime || 'audio/mpeg'
       if (audioB64) {
         const binary = atob(audioB64)
         const bytes = new Uint8Array(binary.length)
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-        const blob = new Blob([bytes], { type: audioMime })
-        const url = URL.createObjectURL(blob)
-        const audio = new Audio(url)
-        audioRef.current = audio
-        audioUrlRef.current = url
-        audio.onended = () => stopAudio()
-        audio.onerror = () => {
-          stopAudio()
-          const spoke = speakWithBrowserFallback(text, key)
-          if (!spoke) setTtsError('Audio playback failed in this browser.')
+        if (bytes.length >= 2048) {
+          const blob = new Blob([bytes], { type: audioMime })
+          const url = URL.createObjectURL(blob)
+          const entry = { blob, url, mime: audioMime }
+          audioCacheRef.current.set(cacheKey, entry)
+          const played = await playCachedAudioEntry(entry, text, key, reqId, cacheKey)
+          if (played || ttsRequestIdRef.current !== reqId) return
         }
-        setTtsLoadingKey(null)
-        setTtsPlayingKey(key)
-        await audio.play()
-        return
       }
     } catch {
+      if (ttsRequestIdRef.current !== reqId) return
       // Fall through to browser SpeechSynthesis fallback
     }
 
+    if (ttsRequestIdRef.current !== reqId) return
     setTtsLoadingKey(null)
-    const spoke = speakWithBrowserFallback(text, key)
+    const spoke = speakWithBrowserFallback(text, key, reqId)
     if (!spoke) {
       setTtsError('Audio readout unavailable for this language right now.')
     }
@@ -1027,6 +1107,7 @@ export default function CameraScanner() {
 
   const clearScanResult = () => {
     stopAudio()
+    clearAudioCache()
     setTtsError(null)
     setResult(null)
     setFollowUpMessages([])

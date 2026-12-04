@@ -40,37 +40,33 @@ const PLACEHOLDERS = {
   en: 'Ask your farming question…',
 }
 
-/** Play base64 WAV/MP3 audio returned by Sarvam / Edge TTS */
-function playAudioBase64(b64, mimeType = 'audio/wav') {
+const MIN_TTS_AUDIO_BYTES = 2048
+
+/** Decode base64 WAV/MP3 audio into a Blob + object URL when >= 2048 bytes */
+function createCachedAudioEntry(b64, mimeType = 'audio/mpeg') {
   try {
+    if (!b64) return null
     const binary = atob(b64)
+    if (binary.length < MIN_TTS_AUDIO_BYTES) return null
     const bytes = new Uint8Array(binary.length)
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-    const blob = new Blob([bytes], { type: mimeType || 'audio/wav' })
+    const blob = new Blob([bytes], { type: mimeType || 'audio/mpeg' })
     const url = URL.createObjectURL(blob)
-    const audio = new Audio(url)
-    audio.onended = () => URL.revokeObjectURL(url)
-    audio.play().catch(() => {})
-    return audio
+    return { blob, url, mime: mimeType || 'audio/mpeg' }
   } catch {
     return null
   }
 }
 
-/** Browser speech synthesis fallback when TTS audio is not returned */
-function speakText(text, langCode) {
-  if (!window.speechSynthesis) return false
+/** Browser speech synthesis fallback when TTS audio is unavailable or < 2048 bytes */
+function speakText(text, langCode, onFinish = null) {
+  if (typeof window === 'undefined' || !window.speechSynthesis) return false
   const cleanText = (text || '').replace(/[*#_`~>|]/g, '').replace(/\s+/g, ' ').trim()
   if (!cleanText) return false
 
   const langPrefix = (langCode || 'en').toLowerCase().split('-')[0]
   const voices = window.speechSynthesis.getVoices()
   const matchingVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(langPrefix))
-
-  if (langPrefix !== 'en' && !matchingVoice) {
-    // Never let an English browser voice read Kannada/Indic text
-    return false
-  }
 
   window.speechSynthesis.cancel()
   const utter = new SpeechSynthesisUtterance(cleanText)
@@ -79,6 +75,10 @@ function speakText(text, langCode) {
     utter.voice = matchingVoice
   }
   utter.rate = 0.92
+  if (onFinish) {
+    utter.onend = onFinish
+    utter.onerror = onFinish
+  }
   window.speechSynthesis.speak(utter)
   return true
 }
@@ -105,6 +105,8 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
   const bottomRef = useRef(null)
   const speechRecognitionRef = useRef(null)
   const audioRef = useRef(null)
+  const audioCacheRef = useRef(new Map())
+  const ttsRequestIdRef = useRef(0)
   const recordingTimerRef = useRef(null)
   const recordingActiveStartTimeRef = useRef(0)
   const stopDelayTimerRef = useRef(null)
@@ -149,12 +151,17 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
   }, [lang, location])
 
   const stopAllAudio = () => {
+    ttsRequestIdRef.current += 1
     if (audioRef.current) {
-      audioRef.current.pause()
-      audioRef.current.currentTime = 0
+      try {
+        audioRef.current.pause()
+        audioRef.current.currentTime = 0
+      } catch {
+        // ignore
+      }
       audioRef.current = null
     }
-    if (window.speechSynthesis) {
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
       window.speechSynthesis.cancel()
     }
     setIsSpeaking(false)
@@ -170,6 +177,16 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
   useEffect(() => {
     return () => {
       stopAllAudio()
+      for (const entry of audioCacheRef.current.values()) {
+        if (entry?.url) {
+          try {
+            URL.revokeObjectURL(entry.url)
+          } catch {
+            // ignore
+          }
+        }
+      }
+      audioCacheRef.current.clear()
       wantRecordingRef.current = false
       if (recordingTimerRef.current) clearInterval(recordingTimerRef.current)
       if (stopDelayTimerRef.current) clearTimeout(stopDelayTimerRef.current)
@@ -217,19 +234,51 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
 
       const msgId = conversation.length + (isRetry ? 0 : 1)
       stopAllAudio()
-      if (audioB64) {
-        const audio = playAudioBase64(audioB64, audioMime)
+      const reqId = ++ttsRequestIdRef.current
+      const cacheKey = `${msgId}:${data.language || bcpLang}`
+      const entry = createCachedAudioEntry(audioB64, audioMime)
+      if (entry) {
+        audioCacheRef.current.set(cacheKey, entry)
+        const audio = new Audio(entry.url)
         audioRef.current = audio
-        if (audio) {
-          setIsSpeaking(true)
-          setSpeakingMsgId(msgId)
-          audio.onended = () => {
+        setIsSpeaking(true)
+        setSpeakingMsgId(msgId)
+        audio.onended = () => {
+          if (ttsRequestIdRef.current === reqId) {
             setIsSpeaking(false)
             setSpeakingMsgId(null)
           }
         }
+        audio.onerror = () => {
+          if (ttsRequestIdRef.current !== reqId) return
+          audioCacheRef.current.delete(cacheKey)
+          const spoke = speakText(speechText, (data.language || currentLang).slice(0, 2), () => {
+            if (ttsRequestIdRef.current === reqId) {
+              setIsSpeaking(false)
+              setSpeakingMsgId(null)
+            }
+          })
+          setIsSpeaking(spoke)
+          setSpeakingMsgId(spoke ? msgId : null)
+        }
+        audio.play().catch(() => {
+          if (ttsRequestIdRef.current !== reqId) return
+          const spoke = speakText(speechText, (data.language || currentLang).slice(0, 2), () => {
+            if (ttsRequestIdRef.current === reqId) {
+              setIsSpeaking(false)
+              setSpeakingMsgId(null)
+            }
+          })
+          setIsSpeaking(spoke)
+          setSpeakingMsgId(spoke ? msgId : null)
+        })
       } else {
-        const spoke = speakText(speechText, (data.language || currentLang).slice(0, 2))
+        const spoke = speakText(speechText, (data.language || currentLang).slice(0, 2), () => {
+          if (ttsRequestIdRef.current === reqId) {
+            setIsSpeaking(false)
+            setSpeakingMsgId(null)
+          }
+        })
         setIsSpeaking(spoke)
         setSpeakingMsgId(spoke ? msgId : null)
       }
@@ -588,19 +637,51 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
 
       const msgId = conversation.length + (isRetry ? 0 : 1)
       stopAllAudio()
-      if (audioB64) {
-        const audio = playAudioBase64(audioB64, audioMime)
+      const reqId = ++ttsRequestIdRef.current
+      const cacheKey = `${msgId}:${detectedLang}`
+      const entry = createCachedAudioEntry(audioB64, audioMime)
+      if (entry) {
+        audioCacheRef.current.set(cacheKey, entry)
+        const audio = new Audio(entry.url)
         audioRef.current = audio
-        if (audio) {
-          setIsSpeaking(true)
-          setSpeakingMsgId(msgId)
-          audio.onended = () => {
+        setIsSpeaking(true)
+        setSpeakingMsgId(msgId)
+        audio.onended = () => {
+          if (ttsRequestIdRef.current === reqId) {
             setIsSpeaking(false)
             setSpeakingMsgId(null)
           }
         }
+        audio.onerror = () => {
+          if (ttsRequestIdRef.current !== reqId) return
+          audioCacheRef.current.delete(cacheKey)
+          const spoke = speakText(speechText, detectedLang.slice(0, 2), () => {
+            if (ttsRequestIdRef.current === reqId) {
+              setIsSpeaking(false)
+              setSpeakingMsgId(null)
+            }
+          })
+          setIsSpeaking(spoke)
+          setSpeakingMsgId(spoke ? msgId : null)
+        }
+        audio.play().catch(() => {
+          if (ttsRequestIdRef.current !== reqId) return
+          const spoke = speakText(speechText, detectedLang.slice(0, 2), () => {
+            if (ttsRequestIdRef.current === reqId) {
+              setIsSpeaking(false)
+              setSpeakingMsgId(null)
+            }
+          })
+          setIsSpeaking(spoke)
+          setSpeakingMsgId(spoke ? msgId : null)
+        })
       } else {
-        const spoke = speakText(speechText, detectedLang.slice(0, 2))
+        const spoke = speakText(speechText, detectedLang.slice(0, 2), () => {
+          if (ttsRequestIdRef.current === reqId) {
+            setIsSpeaking(false)
+            setSpeakingMsgId(null)
+          }
+        })
         setIsSpeaking(spoke)
         setSpeakingMsgId(spoke ? msgId : null)
       }
@@ -657,38 +738,86 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
     await submitTextInternal(q, lang)
   }
 
-  const replayMessage = (msg, idx) => {
+  const replayMessage = async (msg, idx) => {
     if (isSpeaking && speakingMsgId === idx) {
       stopAllAudio()
       return
     }
     stopAllAudio()
-    setIsSpeaking(true)
-    setSpeakingMsgId(idx)
-    if (msg.audio_b64) {
-      const audio = playAudioBase64(msg.audio_b64, msg.audio_mime || 'audio/wav')
+    const reqId = ++ttsRequestIdRef.current
+    const targetLang = msg.detectedLang || LANG_BCP47[lang] || 'kn-IN'
+    const cacheKey = `${idx}:${targetLang}`
+    let entry = audioCacheRef.current.get(cacheKey)
+
+    if (!entry && msg.audio_b64) {
+      entry = createCachedAudioEntry(msg.audio_b64, msg.audio_mime || 'audio/mpeg')
+      if (entry) {
+        audioCacheRef.current.set(cacheKey, entry)
+      }
+    }
+
+    if (!entry) {
+      try {
+        const res = await voiceApi.tts(msg.speech_text || msg.text, targetLang)
+        if (ttsRequestIdRef.current !== reqId) return
+        entry = createCachedAudioEntry(res?.data?.audio_base64, res?.data?.audio_mime || 'audio/mpeg')
+        if (entry) {
+          audioCacheRef.current.set(cacheKey, entry)
+        }
+      } catch {
+        if (ttsRequestIdRef.current !== reqId) return
+      }
+    }
+
+    if (ttsRequestIdRef.current !== reqId) return
+
+    if (entry && entry.blob?.size >= MIN_TTS_AUDIO_BYTES) {
+      const audio = new Audio(entry.url)
       audioRef.current = audio
-      if (audio) {
-        audio.onended = () => {
+      setIsSpeaking(true)
+      setSpeakingMsgId(idx)
+      audio.onended = () => {
+        if (ttsRequestIdRef.current === reqId) {
           setIsSpeaking(false)
           setSpeakingMsgId(null)
         }
-      } else {
-        setIsSpeaking(false)
-        setSpeakingMsgId(null)
       }
-    } else {
-      const spoke = speakText(msg.speech_text || msg.text, (msg.detectedLang || lang).slice(0, 2))
-      if (spoke) {
-        setTimeout(() => {
-          setIsSpeaking(false)
-          setSpeakingMsgId(null)
-        }, 3000)
-      } else {
-        setIsSpeaking(false)
-        setSpeakingMsgId(null)
+      audio.onerror = () => {
+        if (ttsRequestIdRef.current !== reqId) return
+        audioCacheRef.current.delete(cacheKey)
+        const spoke = speakText(msg.speech_text || msg.text, targetLang.slice(0, 2), () => {
+          if (ttsRequestIdRef.current === reqId) {
+            setIsSpeaking(false)
+            setSpeakingMsgId(null)
+          }
+        })
+        setIsSpeaking(spoke)
+        setSpeakingMsgId(spoke ? idx : null)
+      }
+      try {
+        await audio.play()
+        if (ttsRequestIdRef.current !== reqId) {
+          try {
+            audio.pause()
+            audio.currentTime = 0
+          } catch {
+            // ignore
+          }
+        }
+        return
+      } catch {
+        if (ttsRequestIdRef.current !== reqId) return
       }
     }
+
+    const spoke = speakText(msg.speech_text || msg.text, targetLang.slice(0, 2), () => {
+      if (ttsRequestIdRef.current === reqId) {
+        setIsSpeaking(false)
+        setSpeakingMsgId(null)
+      }
+    })
+    setIsSpeaking(spoke)
+    setSpeakingMsgId(spoke ? idx : null)
   }
 
   const currentLang = LANGUAGES.find(l => l.code === lang)

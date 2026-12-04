@@ -65,6 +65,7 @@ def alerts_test_env(monkeypatch):
         finally:
             db.close()
 
+    voice.clear_tts_cache()
     monkeypatch.setattr(database, "engine", test_engine)
     monkeypatch.setattr(database, "SessionLocal", TestingSessionLocal)
     monkeypatch.setattr(config, "GEMINI_API_KEY", "")
@@ -230,7 +231,7 @@ def test_scheme_alert_audio_upload_and_whatsapp_audio_payload_triggered(alerts_t
             tts_calls.append({"text": text, "voice": voice})
 
         async def stream(self):
-            yield {"type": "audio", "data": b"ID3" + b"\x00" * 600}
+            yield {"type": "audio", "data": b"\xff\xfb\x90\x00" + b"\x00" * 2400}
 
     class FakeAsyncClient:
         def __init__(self, *args, **kwargs):
@@ -280,9 +281,9 @@ def test_scheme_alert_audio_upload_and_whatsapp_audio_payload_triggered(alerts_t
         db.close()
 
     assert res["dispatched_count"] == 1
-    assert len(tts_calls) == 1
-    assert tts_calls[0]["voice"] == "kn-IN-SapnaNeural"
-    assert not re.search(r"[A-Za-z]", tts_calls[0]["text"])
+    assert len(tts_calls) >= 1
+    assert all(c["voice"] == "kn-IN-SapnaNeural" for c in tts_calls)
+    assert all(not re.search(r"[A-Za-z]", c["text"]) for c in tts_calls)
 
     # Verify sequence: 1) text message, 2) /media upload, 3) audio message with voice=True
     assert len(http_posts) == 3
