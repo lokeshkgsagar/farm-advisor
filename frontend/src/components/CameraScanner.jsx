@@ -15,6 +15,7 @@ import {
   requestMicrophoneStream,
   formatMicError,
 } from '../utils/audioCapture'
+import { compressImage } from '../utils/compressImage'
 
 const LANG_BCP47 = {
   kn: 'kn-IN',
@@ -1209,8 +1210,15 @@ export default function CameraScanner() {
     setError(null)
     clearScanResult()
 
+    let uploadFile = imageFile
+    try {
+      uploadFile = await compressImage(imageFile)
+    } catch {
+      uploadFile = imageFile
+    }
+
     const fd = new FormData()
-    fd.append('image', imageFile)
+    fd.append('image', uploadFile, uploadFile?.name || 'scan.jpg')
     fd.append('mode', mode)
     fd.append('language', bcpLang)
     if (question.trim()) fd.append('question', question.trim())
