@@ -3,12 +3,13 @@ Farmer Landholding & RTC Profile Router.
 Manages farmer RTC ownership, land area (acres + guntas -> hectares),
 farmer category classification, FRUITS ID, and social category.
 """
-from typing import Optional
+from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from database import get_db
+from routers.auth import require_role
 from scheme_service import (
     find_farmer_profile,
     serialize_farmer_profile as _serialize_profile,
@@ -16,6 +17,46 @@ from scheme_service import (
 )
 
 router = APIRouter(prefix="/api/profile", tags=["profile"])
+
+
+def _resolve_authenticated_farmer_id(
+    current_user: Dict[str, Any],
+    requested_user_id: Optional[str] = None,
+    requested_farmer_id: Optional[str] = None,
+    requested_phone: Optional[str] = None,
+) -> tuple[str, Optional[str]]:
+    allowed_ids = {
+        str(val).strip()
+        for val in (
+            current_user.get("linked_entity_id"),
+            current_user.get("phone_number"),
+            current_user.get("id"),
+        )
+        if val is not None and str(val).strip()
+    }
+    for candidate in (requested_user_id, requested_farmer_id):
+        cleaned = (candidate or "").strip()
+        if cleaned and cleaned not in allowed_ids:
+            raise HTTPException(
+                status_code=403,
+                detail="Cannot access or modify another farmer's land profile.",
+            )
+    if requested_phone and requested_phone.strip():
+        if requested_phone.strip() != (current_user.get("phone_number") or "").strip():
+            raise HTTPException(
+                status_code=403,
+                detail="Cannot access or modify another farmer's land profile.",
+            )
+
+    canonical_id = (
+        (requested_user_id or "").strip()
+        or (requested_farmer_id or "").strip()
+        or (current_user.get("linked_entity_id") or "").strip()
+        or (current_user.get("phone_number") or "").strip()
+        or str(current_user["id"])
+    )
+    eff_phone = (requested_phone or current_user.get("phone_number") or "").strip() or None
+    return canonical_id, eff_phone
 
 
 class LandProfileUpsertRequest(BaseModel):
@@ -41,10 +82,16 @@ def get_land_profile(
     farmer_id: Optional[str] = Query(None),
     phone_number: Optional[str] = Query(None),
     db: Session = Depends(get_db),
+    current_user: Dict[str, Any] = Depends(require_role("farmer")),
 ):
-    """Fetch a farmer's RTC landholding profile (or default unsaved profile)."""
-    effective_id = (user_id or farmer_id or phone_number or "default_farmer").strip()
-    rec = find_farmer_profile(db, user_id=effective_id, phone_number=phone_number)
+    """Fetch the authenticated farmer's RTC landholding profile (or default unsaved profile)."""
+    effective_id, eff_phone = _resolve_authenticated_farmer_id(
+        current_user,
+        requested_user_id=user_id,
+        requested_farmer_id=farmer_id,
+        requested_phone=phone_number,
+    )
+    rec = find_farmer_profile(db, user_id=effective_id, phone_number=eff_phone)
     if not rec:
         return {
             "exists": False,
@@ -65,14 +112,20 @@ def get_land_profile(
 def upsert_land_profile(
     payload: LandProfileUpsertRequest,
     db: Session = Depends(get_db),
+    current_user: Dict[str, Any] = Depends(require_role("farmer")),
 ):
-    """Upsert farmer landholding & RTC profile, auto-computing hectares & farmer category."""
-    effective_id = (payload.user_id or payload.farmer_id or payload.phone_number or "default_farmer").strip()
+    """Upsert authenticated farmer landholding & RTC profile, auto-computing hectares & farmer category."""
+    effective_id, eff_phone = _resolve_authenticated_farmer_id(
+        current_user,
+        requested_user_id=payload.user_id,
+        requested_farmer_id=payload.farmer_id,
+        requested_phone=payload.phone_number,
+    )
     try:
         profile_data = upsert_farmer_land_profile(
             db=db,
             user_id=effective_id,
-            phone_number=payload.phone_number,
+            phone_number=eff_phone,
             rtc_ownership_type=payload.rtc_ownership_type,
             land_acres=payload.land_acres,
             land_guntas=payload.land_guntas,

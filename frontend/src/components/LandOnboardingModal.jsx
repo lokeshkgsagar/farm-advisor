@@ -3,6 +3,7 @@ import { X, Sprout, ShieldCheck, Check, Landmark, AlertCircle } from 'lucide-rea
 import { profileApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
 import { useLocation } from '../context/LocationContext'
+import { useAuth } from '../context/AuthContext'
 
 const MODAL_I18N = {
   en: {
@@ -249,12 +250,14 @@ export function classifyFarmerCategoryLocal(ha) {
 export default function LandOnboardingModal({
   isOpen,
   initialProfile,
-  farmerId = 'default_farmer',
+  farmerId = '',
   onClose,
   onSaved,
 }) {
   const { lang, language } = useI18n()
   const { location } = useLocation()
+  const { user } = useAuth()
+  const effectiveFarmerId = farmerId || user?.linked_entity_id || (user?.id != null ? String(user.id) : '') || ''
   const shortLang = (lang || language || 'en').split('-')[0].toLowerCase()
   const labels = useMemo(() => MODAL_I18N[shortLang] || MODAL_I18N.en, [shortLang])
 
@@ -302,7 +305,7 @@ export default function LandOnboardingModal({
     setError('')
     try {
       const payload = {
-        user_id: farmerId,
+        user_id: effectiveFarmerId,
         rtc_ownership_type: ownershipType,
         land_acres: ownershipType === 'landless' ? 0 : Math.max(0, parseFloat(landAcres) || 0),
         land_guntas: ownershipType === 'landless' ? 0 : Math.max(0, parseFloat(landGuntas) || 0),

@@ -1049,7 +1049,21 @@ def seed_dairy_members(db):
 # SPRINT 3 SEED FUNCTIONS
 # ============================================================================
 
+def _get_seeded_primary_farmer_user_id(db):
+    row = (
+        db.query(models.User.id)
+        .filter(
+            models.User.role == "farmer",
+            models.User.linked_entity_id == "DCS-101",
+        )
+        .order_by(models.User.id.asc())
+        .first()
+    )
+    return int(row[0]) if row else None
+
+
 def seed_notifications(db):
+    primary_user_id = _get_seeded_primary_farmer_user_id(db)
     STANDARD_DOCS = [
         {"key": "aadhaar", "name": "Farmer Aadhaar Card", "name_kannada": "ರೈತರ ಆಧಾರ್ ಕಾರ್ಡ್"},
         {"key": "bhoomi_rtc", "name": "Bhoomi RTC / Pahani Land Record", "name_kannada": "ಭೂಮಿ ಆರ್‌ಟಿಸಿ / ಪಹಣಿ ಜಮೀನು ದಾಖಲೆ"},
@@ -1643,6 +1657,7 @@ def seed_notifications(db):
                 is_done = doc["key"] in ["aadhaar", "bhoomi_rtc"]
                 prog = models.NotificationChecklistProgress(
                     notification_id=n_obj.id,
+                    user_id=primary_user_id,
                     doc_key=doc["key"],
                     doc_name=doc["name"],
                     doc_name_kannada=doc["name_kannada"],
@@ -1656,6 +1671,7 @@ def seed_notifications(db):
 def seed_farm_ledger(db):
     if db.query(models.FarmLedgerEntry).count() > 0:
         return
+    primary_user_id = _get_seeded_primary_farmer_user_id(db)
 
     # Seed realistic 12-month ledger for a multi-crop farm in Karnataka (Shimoga / Hassan)
     # Growing Paddy (2 acres), Ginger (1 acre), Arecanut (2 acres) + Household Cashflow
@@ -1733,7 +1749,7 @@ def seed_farm_ledger(db):
     ]
 
     for e in entries:
-        db.add(models.FarmLedgerEntry(**e))
+        db.add(models.FarmLedgerEntry(user_id=primary_user_id, **e))
 
     db.commit()
 
@@ -2508,6 +2524,7 @@ def seed_livestock_pet_listings(db):
 def seed_wealth_plan_profile(db):
     if db.query(models.WealthPlanProfile).count() > 0:
         return
+    primary_user_id = _get_seeded_primary_farmer_user_id(db)
 
     # Compute live farm net profit from seeded ledger entries
     entries = db.query(models.FarmLedgerEntry).all()
@@ -2518,6 +2535,7 @@ def seed_wealth_plan_profile(db):
     net_profit = round(crop_rev - farm_cost, 2)
 
     profile = models.WealthPlanProfile(
+        user_id=primary_user_id,
         net_profit=net_profit if net_profit > 0 else 450000.0,
         household_reserve=180000.0,
         next_cultivation_reserve=120000.0,

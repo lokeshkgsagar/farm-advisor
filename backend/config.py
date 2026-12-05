@@ -4,6 +4,7 @@ Every endpoint checks has_gemini() / has_sarvam() / has_data_gov() before
 calling live APIs; falls back gracefully to SQLite/mock data when absent.
 """
 import os
+import sys
 try:
     from dotenv import load_dotenv
     load_dotenv()           # reads .env from current working directory
@@ -17,6 +18,31 @@ def _parse_bool_env(name: str, default: bool = False) -> bool:
     return raw.strip().lower() in ("1", "true", "yes", "on")
 
 
+_DEFAULT_JWT_SECRET_FALLBACK = "krishimitra-farm-advisor-jwt-secret-key-2026-dev-fallback"
+_INSECURE_JWT_SECRETS = {
+    "",
+    _DEFAULT_JWT_SECRET_FALLBACK,
+    "change-me-to-a-long-random-secret-in-production",
+    "changeme",
+    "secret",
+}
+
+_DEFAULT_AMCS_KEY_FALLBACK = "amcs-local-bridge-key"
+_INSECURE_AMCS_KEYS = {
+    "",
+    _DEFAULT_AMCS_KEY_FALLBACK,
+    "change-me",
+}
+
+_LOCAL_DEV_ENV_NAMES = {"local", "dev", "development", "test", "testing"}
+_PROD_ENV_NAMES = {"prod", "production"}
+
+ENV: str = (os.getenv("ENV") or os.getenv("APP_ENV") or "development").strip().lower()
+APP_ENV: str = ENV
+DEBUG: bool = _parse_bool_env("DEBUG", default=(ENV in _LOCAL_DEV_ENV_NAMES))
+_INITIAL_ENV: str = ENV
+_INITIAL_DEBUG: bool = DEBUG
+
 GEMINI_API_KEY: str  = os.getenv("GEMINI_API_KEY", "").strip()
 SARVAM_API_KEY: str  = os.getenv("SARVAM_API_KEY", "").strip()
 ENABLE_SARVAM_TTS: bool = _parse_bool_env("ENABLE_SARVAM_TTS", default=False)
@@ -29,13 +55,98 @@ WHATSAPP_APP_SECRET: str = os.getenv("WHATSAPP_APP_SECRET", "").strip()
 CRON_SECRET: str = os.getenv("CRON_SECRET", "").strip()
 
 # Auth & RBAC configuration
-JWT_SECRET: str = (
-    os.getenv("JWT_SECRET", "").strip()
-    or "krishimitra-farm-advisor-jwt-secret-key-2026-dev-fallback"
-)
+_RAW_JWT_SECRET: str = os.getenv("JWT_SECRET", "").strip()
+JWT_SECRET: str = _RAW_JWT_SECRET or _DEFAULT_JWT_SECRET_FALLBACK
 JWT_ALGORITHM: str = "HS256"
 JWT_EXPIRE_HOURS: int = int(os.getenv("JWT_EXPIRE_HOURS", "168") or "168")
-AMCS_API_KEY: str = os.getenv("AMCS_API_KEY", "amcs-local-bridge-key").strip()
+_RAW_AMCS_API_KEY: str = os.getenv("AMCS_API_KEY", "").strip()
+AMCS_API_KEY: str = _RAW_AMCS_API_KEY or _DEFAULT_AMCS_KEY_FALLBACK
+_INITIAL_JWT_SECRET: str = JWT_SECRET
+_INITIAL_AMCS_API_KEY: str = AMCS_API_KEY
+
+# OTP & PIN brute-force protection
+OTP_RATE_LIMIT_MAX: int = int(os.getenv("OTP_RATE_LIMIT_MAX", "5") or "5")
+OTP_RATE_LIMIT_WINDOW_SECONDS: int = int(os.getenv("OTP_RATE_LIMIT_WINDOW_SECONDS", "900") or "900")
+PIN_MAX_FAILED_ATTEMPTS: int = int(os.getenv("PIN_MAX_FAILED_ATTEMPTS", "5") or "5")
+PIN_LOCKOUT_SECONDS: int = int(os.getenv("PIN_LOCKOUT_SECONDS", "900") or "900")
+
+
+def _effective_env_name() -> str:
+    mod = sys.modules[__name__]
+    cur_env = (getattr(mod, "ENV", "") or "").strip().lower()
+    cur_app_env = (getattr(mod, "APP_ENV", "") or "").strip().lower()
+    if cur_env != _INITIAL_ENV:
+        return cur_env
+    if cur_app_env != _INITIAL_ENV:
+        return cur_app_env
+    raw = os.getenv("ENV")
+    if raw is None or not raw.strip():
+        raw = os.getenv("APP_ENV")
+    if raw is not None and raw.strip():
+        return raw.strip().lower()
+    return cur_env or "development"
+
+
+def _effective_debug() -> bool:
+    mod = sys.modules[__name__]
+    cur_debug = bool(getattr(mod, "DEBUG", False))
+    if cur_debug != _INITIAL_DEBUG:
+        return cur_debug
+    raw_debug = os.getenv("DEBUG")
+    if raw_debug is not None and raw_debug.strip():
+        return raw_debug.strip().lower() in ("1", "true", "yes", "on")
+    return cur_debug
+
+
+def is_production_env() -> bool:
+    return _effective_env_name() in _PROD_ENV_NAMES
+
+
+def is_local_dev_env() -> bool:
+    env_name = _effective_env_name()
+    if env_name in _PROD_ENV_NAMES or env_name in ("staging", "stage", "uat"):
+        return False
+    raw_debug = os.getenv("DEBUG")
+    if raw_debug is not None and raw_debug.strip() and not _effective_debug():
+        return False
+    mod = sys.modules[__name__]
+    if getattr(mod, "DEBUG", _INITIAL_DEBUG) is False and _INITIAL_DEBUG is True:
+        return False
+    return env_name in _LOCAL_DEV_ENV_NAMES or _effective_debug()
+
+
+def validate_security_config() -> None:
+    """Fail fast in production mode if JWT_SECRET or AMCS_API_KEY is missing or uses an insecure default."""
+    if not is_production_env():
+        return
+
+    mod = sys.modules[__name__]
+    cur_jwt = (getattr(mod, "JWT_SECRET", "") or "").strip()
+    if cur_jwt == _INITIAL_JWT_SECRET:
+        env_jwt = (os.getenv("JWT_SECRET") or "").strip()
+        jwt_val = env_jwt
+    else:
+        jwt_val = cur_jwt
+
+    if not jwt_val or jwt_val in _INSECURE_JWT_SECRETS or len(jwt_val) < 16:
+        raise RuntimeError(
+            "JWT_SECRET must be explicitly configured with a strong, non-fallback value (>= 16 chars) in production mode."
+        )
+
+    cur_amcs = (getattr(mod, "AMCS_API_KEY", "") or "").strip()
+    if cur_amcs == _INITIAL_AMCS_API_KEY:
+        env_amcs = (os.getenv("AMCS_API_KEY") or "").strip()
+        amcs_val = env_amcs
+    else:
+        amcs_val = cur_amcs
+
+    if not amcs_val or amcs_val in _INSECURE_AMCS_KEYS or len(amcs_val) < 12:
+        raise RuntimeError(
+            "AMCS_API_KEY must be explicitly configured with a strong, non-fallback value (>= 12 chars) in production mode."
+        )
+
+
+validate_security_config()
 
 
 def has_gemini() -> bool:

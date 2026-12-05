@@ -567,7 +567,36 @@ def test_deadline_alert_dispatcher_filtering_and_24h_window(isolated_client):
     """
     client, SessionMaker = isolated_client
 
-    client.post(
+    from routers.auth import create_access_token
+
+    db = SessionMaker()
+    try:
+        u1 = models.User(
+            role="farmer",
+            full_name="Alert Farmer 1",
+            phone_number="919900112233",
+            pin_hash=database.hash_pin_salted("1234"),
+            linked_entity_id="919900112233",
+            is_verified=True,
+        )
+        u2 = models.User(
+            role="farmer",
+            full_name="Alert Farmer 2",
+            phone_number="919900445566",
+            pin_hash=database.hash_pin_salted("1234"),
+            linked_entity_id="919900445566",
+            is_verified=True,
+        )
+        db.add_all([u1, u2])
+        db.commit()
+        db.refresh(u1)
+        db.refresh(u2)
+        h1 = {"Authorization": f"Bearer {create_access_token(u1)}"}
+        h2 = {"Authorization": f"Bearer {create_access_token(u2)}"}
+    finally:
+        db.close()
+
+    r_p1 = client.post(
         "/api/profile/land",
         json={
             "user_id": "919900112233",
@@ -577,8 +606,10 @@ def test_deadline_alert_dispatcher_filtering_and_24h_window(isolated_client):
             "land_guntas": 0.0,
             "has_fruits_id": True,
         },
+        headers=h1,
     )
-    client.post(
+    assert r_p1.status_code == 200
+    r_p2 = client.post(
         "/api/profile/land",
         json={
             "user_id": "919900445566",
@@ -588,7 +619,9 @@ def test_deadline_alert_dispatcher_filtering_and_24h_window(isolated_client):
             "land_guntas": 0.0,
             "has_fruits_id": False,
         },
+        headers=h2,
     )
+    assert r_p2.status_code == 200
     client.post(
         "/api/schemes/ka-parihara/checklist",
         json={"farmer_id": "919900112233", "document_name": "Aadhaar Card"},

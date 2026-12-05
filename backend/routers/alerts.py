@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -1278,15 +1278,32 @@ async def _run_daily_dispatch_background(
         db.close()
 
 
-def _verify_cron_secret(provided_secret: Optional[str]) -> None:
-    """Validate X-Cron-Secret against CRON_SECRET env var when configured; allow safely if unset."""
+def _verify_cron_secret(
+    x_cron_secret: Optional[str] = None,
+    authorization: Optional[str] = None,
+    cron_secret_query: Optional[str] = None,
+) -> None:
+    """Require CRON_SECRET via X-Cron-Secret header, Authorization: Bearer, or cron_secret query param."""
     env_secret = os.getenv("CRON_SECRET")
-    expected = (env_secret if env_secret is not None else getattr(config, "CRON_SECRET", "")).strip()
+    cfg_secret = getattr(config, "CRON_SECRET", "")
+    expected = ((env_secret if env_secret is not None and env_secret.strip() else cfg_secret) or "").strip()
     if not expected:
-        logger.warning("[Daily Dispatch] CRON_SECRET is unset; proceeding with DB-deduplicated dispatch.")
-        return
-    if not provided_secret or not hmac.compare_digest(provided_secret.strip(), expected):
-        raise HTTPException(status_code=403, detail="Invalid or missing X-Cron-Secret")
+        logger.error("[Daily Dispatch] CRON_SECRET is not configured; rejecting unauthenticated dispatch request.")
+        raise HTTPException(
+            status_code=503,
+            detail="CRON_SECRET is not configured on the server; daily cron dispatch is disabled.",
+        )
+
+    bearer_secret = ""
+    if authorization and authorization.strip().lower().startswith("bearer "):
+        bearer_secret = authorization.strip()[7:].strip()
+
+    provided = next(
+        (val.strip() for val in (x_cron_secret, bearer_secret, cron_secret_query) if val and val.strip()),
+        "",
+    )
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(status_code=403, detail="Invalid or missing CRON_SECRET")
 
 
 @router.post("/dispatch-daily")
@@ -1294,12 +1311,18 @@ async def trigger_dispatch_daily(
     background_tasks: BackgroundTasks,
     payload: Optional[DispatchAlertsRequest] = None,
     x_cron_secret: Optional[str] = Header(default=None, alias="X-Cron-Secret"),
+    authorization: Optional[str] = Header(default=None, alias="Authorization"),
+    cron_secret: Optional[str] = Query(default=None),
 ):
     """
     Secured 9:00 AM IST cron trigger for daily scheme + mandi WhatsApp alerts.
-    Protected by X-Cron-Secret header matching CRON_SECRET (falls back safely if unset).
+    Protected by CRON_SECRET via X-Cron-Secret header, Authorization: Bearer token, or cron_secret query param.
     """
-    _verify_cron_secret(x_cron_secret)
+    _verify_cron_secret(
+        x_cron_secret=x_cron_secret,
+        authorization=authorization,
+        cron_secret_query=cron_secret,
+    )
     req = payload or DispatchAlertsRequest()
     if req.target_date:
         try:

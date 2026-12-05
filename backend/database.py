@@ -127,8 +127,18 @@ def ensure_sqlite_columns():
             "state": "VARCHAR(150) DEFAULT 'Karnataka'",
         },
         "farm_ledger_entries": {
+            "user_id": "INTEGER",
             "entity_id": "INTEGER",
             "product_or_provider_name": "VARCHAR(200)",
+        },
+        "user_loans": {
+            "user_id": "INTEGER",
+        },
+        "wealth_plan_profiles": {
+            "user_id": "INTEGER",
+        },
+        "notification_checklist_progress": {
+            "user_id": "INTEGER",
         },
         "dairy_collection_logs": {
             "farmer_id": "VARCHAR(100)",
@@ -541,5 +551,24 @@ def ensure_sqlite_columns():
                 """),
                 {"active_fid": active_farmer_id},
             )
+
+            # Backfill legacy unowned seeded rows to the primary seeded farmer (DCS-101)
+            seeded_farmer_row = conn.execute(text("""
+                SELECT id FROM users
+                WHERE role = 'farmer' AND UPPER(linked_entity_id) = 'DCS-101'
+                ORDER BY id ASC LIMIT 1
+            """)).fetchone()
+            if seeded_farmer_row and seeded_farmer_row[0]:
+                seeded_farmer_uid = int(seeded_farmer_row[0])
+                for scoped_table in (
+                    "farm_ledger_entries",
+                    "user_loans",
+                    "wealth_plan_profiles",
+                    "notification_checklist_progress",
+                ):
+                    conn.execute(
+                        text(f"UPDATE {scoped_table} SET user_id = :uid WHERE user_id IS NULL"),
+                        {"uid": seeded_farmer_uid},
+                    )
     except Exception as exc:
         logger.error("[DB Migration] Failed ensuring schema columns: %s", exc, exc_info=True)

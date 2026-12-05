@@ -9,7 +9,7 @@ Covers:
 2. Document checklist status persistence (Aadhaar, Bhoomi RTC, Bank Passbook, Sowing Cert)
 3. Unread count and mark-as-read endpoints
 """
-from typing import Optional, List
+from typing import Any, Dict, Optional, List
 import json
 from datetime import datetime
 from fastapi import APIRouter, Depends, Query, HTTPException
@@ -18,8 +18,16 @@ from pydantic import BaseModel
 
 from database import get_db
 import models
+from routers.auth import get_current_user
 
 router = APIRouter(prefix="/api/notifications", tags=["notifications"])
+
+_DEFAULT_CHECKLIST_DOCS = [
+    {"doc_key": "aadhaar", "doc_name": "Farmer Aadhaar Card", "doc_name_kannada": "ರೈತರ ಆಧಾರ್ ಕಾರ್ಡ್"},
+    {"doc_key": "bhoomi_rtc", "doc_name": "Bhoomi RTC / Pahani Land Record", "doc_name_kannada": "ಭೂಮಿ ಆರ್‌ಟಿಸಿ / ಪಹಣಿ ಜಮೀನು ದಾಖಲೆ"},
+    {"doc_key": "bank_passbook", "doc_name": "Aadhaar-Seeded Bank Passbook / NPCI Linked", "doc_name_kannada": "ಆಧಾರ್ ಲಿಂಕ್ ಆದ ಬ್ಯಾಂಕ್ ಪಾಸ್‌ಬುಕ್"},
+    {"doc_key": "sowing_cert", "doc_name": "Village Accountant / Crop Sowing Certificate", "doc_name_kannada": "ಬೆಳೆ ದೃಢೀಕರಣ ಪ್ರಮಾಣಪತ್ರ (ಫ್ರೂಟ್ಸ್ ತಂತ್ರಾಂಶ)"},
+]
 
 
 class ChecklistToggleRequest(BaseModel):
@@ -31,32 +39,48 @@ class ChecklistToggleRequest(BaseModel):
 def get_notifications(
     category: Optional[str] = Query(None, description="training, subsidies, insurance, relief"),
     db: Session = Depends(get_db),
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     """
-    Fetch all notifications with their persistent document checklist progress.
+    Fetch all notifications with the authenticated user's persistent document checklist progress.
     """
+    uid = current_user["id"]
     q = db.query(models.Notification)
     if category and category != "all":
         q = q.filter(models.Notification.category == category)
-    
+
     notifications = q.order_by(models.Notification.id.desc()).all()
 
     result = []
     for n in notifications:
-        # Load checklist items and completion states
+        # Load checklist items and completion states scoped strictly to this user
         progress_items = db.query(models.NotificationChecklistProgress).filter(
-            models.NotificationChecklistProgress.notification_id == n.id
+            models.NotificationChecklistProgress.notification_id == n.id,
+            models.NotificationChecklistProgress.user_id == uid,
         ).all()
 
-        checklist = []
-        for p in progress_items:
-            checklist.append({
-                "id": p.id,
-                "doc_key": p.doc_key,
-                "doc_name": p.doc_name,
-                "doc_name_kannada": p.doc_name_kannada,
-                "is_completed": p.is_completed,
-            })
+        if progress_items:
+            checklist = [
+                {
+                    "id": p.id,
+                    "doc_key": p.doc_key,
+                    "doc_name": p.doc_name,
+                    "doc_name_kannada": p.doc_name_kannada,
+                    "is_completed": p.is_completed,
+                }
+                for p in progress_items
+            ]
+        else:
+            checklist = [
+                {
+                    "id": None,
+                    "doc_key": doc["doc_key"],
+                    "doc_name": doc["doc_name"],
+                    "doc_name_kannada": doc["doc_name_kannada"],
+                    "is_completed": False,
+                }
+                for doc in _DEFAULT_CHECKLIST_DOCS
+            ]
 
         eligibility = []
         if n.eligibility_rules:
@@ -101,14 +125,21 @@ def get_notifications(
 
 
 @router.get("/unread-count")
-def get_unread_count(db: Session = Depends(get_db)):
+def get_unread_count(
+    db: Session = Depends(get_db),
+    _current_user: Dict[str, Any] = Depends(get_current_user),
+):
     """Quick lookup for header bell badge."""
     count = db.query(models.Notification).filter(models.Notification.is_read == False).count()
     return {"unread_count": count}
 
 
 @router.post("/{notification_id}/read")
-def mark_notification_read(notification_id: int, db: Session = Depends(get_db)):
+def mark_notification_read(
+    notification_id: int,
+    db: Session = Depends(get_db),
+    _current_user: Dict[str, Any] = Depends(get_current_user),
+):
     """Mark a notification as read."""
     n = db.query(models.Notification).filter(models.Notification.id == notification_id).first()
     if not n:
@@ -119,7 +150,10 @@ def mark_notification_read(notification_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/mark-all-read")
-def mark_all_read(db: Session = Depends(get_db)):
+def mark_all_read(
+    db: Session = Depends(get_db),
+    _current_user: Dict[str, Any] = Depends(get_current_user),
+):
     """Mark all notifications as read."""
     db.query(models.Notification).update({models.Notification.is_read: True})
     db.commit()
@@ -132,19 +166,44 @@ def toggle_checklist_item(
     doc_key: str,
     req: ChecklistToggleRequest,
     db: Session = Depends(get_db),
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     """
-    Toggle and persist the check-off progress of an individual required document in SQLite.
+    Toggle and persist the authenticated user's check-off progress for a required document.
     """
+    notif = db.query(models.Notification).filter(models.Notification.id == notification_id).first()
+    if not notif:
+        raise HTTPException(status_code=404, detail="Notification not found")
+
+    uid = current_user["id"]
+    existing_items = db.query(models.NotificationChecklistProgress).filter(
+        models.NotificationChecklistProgress.notification_id == notification_id,
+        models.NotificationChecklistProgress.user_id == uid,
+    ).all()
+
+    if not existing_items:
+        for doc in _DEFAULT_CHECKLIST_DOCS:
+            db.add(models.NotificationChecklistProgress(
+                notification_id=notification_id,
+                user_id=uid,
+                doc_key=doc["doc_key"],
+                doc_name=doc["doc_name"],
+                doc_name_kannada=doc["doc_name_kannada"],
+                is_completed=False,
+                updated_at=datetime.utcnow(),
+            ))
+        db.flush()
+
     item = db.query(models.NotificationChecklistProgress).filter(
         models.NotificationChecklistProgress.notification_id == notification_id,
+        models.NotificationChecklistProgress.user_id == uid,
         models.NotificationChecklistProgress.doc_key == doc_key,
     ).first()
 
     if not item:
-        # Create record if not already seeded
         item = models.NotificationChecklistProgress(
             notification_id=notification_id,
+            user_id=uid,
             doc_key=doc_key,
             doc_name=doc_key.replace("_", " ").title(),
             is_completed=req.is_completed,
@@ -157,13 +216,15 @@ def toggle_checklist_item(
 
     db.commit()
 
-    # Calculate overall progress for this notification
+    # Calculate overall progress for this notification for the authenticated user
     total = db.query(models.NotificationChecklistProgress).filter(
-        models.NotificationChecklistProgress.notification_id == notification_id
+        models.NotificationChecklistProgress.notification_id == notification_id,
+        models.NotificationChecklistProgress.user_id == uid,
     ).count()
     completed = db.query(models.NotificationChecklistProgress).filter(
         models.NotificationChecklistProgress.notification_id == notification_id,
-        models.NotificationChecklistProgress.is_completed == True
+        models.NotificationChecklistProgress.user_id == uid,
+        models.NotificationChecklistProgress.is_completed == True,
     ).count()
 
     pct = int((completed / total * 100)) if total > 0 else 0

@@ -3,13 +3,14 @@ Product & Service Success Rate Engine + Shop Owner & Service Provider Business L
 """
 from collections import defaultdict
 from datetime import datetime
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from database import get_db
 import models
+from routers.auth import require_role
 import success_rate_service
 
 router = APIRouter(prefix="/api", tags=["success-rates"])
@@ -165,6 +166,7 @@ def get_business_ledger(
     business_name: Optional[str] = Query(None),
     district: Optional[str] = Query(None),
     db: Session = Depends(get_db),
+    _user: Dict[str, Any] = Depends(require_role("agri_shop", "service_provider")),
 ):
     """Return daily sales/job entries, profit balance sheet summary, and public success metrics."""
     q = db.query(models.BusinessLedgerEntry)
@@ -266,7 +268,11 @@ def get_business_ledger(
 
 
 @router.post("/business-ledger", status_code=201)
-def create_business_ledger_entry(payload: BusinessLedgerCreate, db: Session = Depends(get_db)):
+def create_business_ledger_entry(
+    payload: BusinessLedgerCreate,
+    db: Session = Depends(get_db),
+    _user: Dict[str, Any] = Depends(require_role("agri_shop", "service_provider")),
+):
     """Save a daily shop sale or service job entry and recalculate linked entity success rate."""
     resolved_entity_id = payload.entity_id
     if resolved_entity_id is None:
@@ -327,7 +333,11 @@ def create_business_ledger_entry(payload: BusinessLedgerCreate, db: Session = De
 
 
 @router.delete("/business-ledger/{entry_id}")
-def delete_business_ledger_entry(entry_id: int, db: Session = Depends(get_db)):
+def delete_business_ledger_entry(
+    entry_id: int,
+    db: Session = Depends(get_db),
+    _user: Dict[str, Any] = Depends(require_role("agri_shop", "service_provider")),
+):
     entry = db.query(models.BusinessLedgerEntry).filter(models.BusinessLedgerEntry.id == entry_id).first()
     if not entry:
         raise HTTPException(status_code=404, detail="Business ledger entry not found")

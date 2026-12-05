@@ -300,6 +300,7 @@ class NotificationChecklistProgress(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     notification_id = Column(Integer, ForeignKey("notifications.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     doc_key = Column(String(150), nullable=False)       # 'aadhaar', 'bhoomi_rtc', 'bank_passbook', 'sowing_cert'
     doc_name = Column(String(150), nullable=False)
     doc_name_kannada = Column(String(150))
@@ -315,6 +316,7 @@ class FarmLedgerEntry(Base):
     __tablename__ = "farm_ledger_entries"
 
     id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     entry_date = Column(String(50), nullable=False, index=True)  # YYYY-MM-DD
     crop_tag = Column(String(150), nullable=False, index=True)    # Paddy, Areca, Ginger, Corn, General/Household
     entry_type = Column(String(150), nullable=False, index=True)  # 'expense' or 'revenue'
@@ -431,6 +433,7 @@ class UserLoan(Base):
     __tablename__ = "user_loans"
 
     id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     pan_masked = Column(String(50), nullable=False, index=True)
     lender_name = Column(String(150), nullable=False)
     loan_type = Column(String(150), nullable=False)
@@ -448,6 +451,7 @@ class WealthPlanProfile(Base):
     __tablename__ = "wealth_plan_profiles"
 
     id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     net_profit = Column(Float, nullable=False, default=0.0)
     household_reserve = Column(Float, nullable=False, default=0.0)
     next_cultivation_reserve = Column(Float, nullable=False, default=0.0)

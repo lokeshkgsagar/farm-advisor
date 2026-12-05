@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field, field_validator
 from database import get_db, engine
 import models
 import language_config
-from routers.auth import require_amcs_operator_or_api_key
+from routers.auth import require_amcs_operator_or_api_key, require_role
 
 router = APIRouter(prefix="/api/dairy", tags=["dairy"])
 
@@ -2452,6 +2452,7 @@ async def sync_amcs_csv(
     operator_name: str = Form("AMCS CSV Operator"),
     confirmed: bool = Form(True),
     db: Session = Depends(get_db),
+    _operator: Dict[str, Any] = Depends(require_amcs_operator_or_api_key),
 ):
     """Upload an AMCS session CSV file and sync confirmed pours with automated SMS alerts."""
     raw = await file.read()
@@ -2507,6 +2508,7 @@ def correct_dairy_pour(
     pour_id: int,
     payload: Optional[PourCorrectionRequest] = Body(None),
     db: Session = Depends(get_db),
+    _operator: Dict[str, Any] = Depends(require_amcs_operator_or_api_key),
 ):
     """
     Immutable AMCS IoT Guard: Confirmed / SMS-sent milk pours are permanently locked.
@@ -2855,6 +2857,7 @@ def get_dairy_security_alerts(
     limit: int = Query(50, ge=1, le=200),
     alert_type: Optional[str] = Query(None, description="Optional TAMPER_ATTEMPT or HARDWARE_MALFUNCTION filter"),
     db: Session = Depends(get_db),
+    _operator: Dict[str, Any] = Depends(require_role("amcs_operator")),
 ):
     """Return tamper attempts and AMCS hardware calibration/malfunction alerts."""
     q = db.query(models.DairySecurityAlert)
@@ -2868,7 +2871,11 @@ def get_dairy_security_alerts(
 
 
 @router.get("/sms-logs")
-def get_dairy_sms_logs(limit: int = Query(15, ge=1, le=100), db: Session = Depends(get_db)):
+def get_dairy_sms_logs(
+    limit: int = Query(15, ge=1, le=100),
+    db: Session = Depends(get_db),
+    _operator: Dict[str, Any] = Depends(require_role("amcs_operator")),
+):
     """Return recent single-line dairy SMS alerts from sms_outbox_logs."""
     rows = db.query(models.SmsOutboxLog).order_by(models.SmsOutboxLog.id.desc()).limit(limit).all()
     return {
@@ -3218,26 +3225,51 @@ def list_member_certificates(farmer_id: str, db: Session = Depends(get_db)):
     }
 
 
-def _settle_unsettled_pours_for_month(db: Session, target_month: Optional[str] = None) -> Dict[str, Any]:
+def _settle_unsettled_pours_for_month(
+    db: Session,
+    target_month: Optional[str] = None,
+    farmer_id: Optional[str] = None,
+    user_id: Optional[int] = None,
+) -> Dict[str, Any]:
     """
-    Sum all unsettled daily pours for a month (or all unsettled pours grouped by month)
-    and create verified income transaction(s) in FarmLedgerEntry.
+    Sum all unsettled daily pours for a month (or all unsettled pours grouped by month and farmer)
+    and create verified income transaction(s) in FarmLedgerEntry scoped to the farmer's user_id.
     """
     q = db.query(models.DairyCollectionLog).filter(models.DairyCollectionLog.settled_to_finance == False)
     if target_month:
         q = q.filter(models.DairyCollectionLog.collection_date.like(f"{target_month}%"))
+    if farmer_id:
+        q = q.filter(func.upper(models.DairyCollectionLog.farmer_id) == farmer_id.strip().upper())
     unsettled = q.all()
 
     if not unsettled:
         return {"settled": False, "message": "No unsettled dairy pours found.", "created_entries": []}
 
-    by_month: Dict[str, List[models.DairyCollectionLog]] = {}
+    # Group by (month, farmer_id) so each farmer's milk payout settles into their own ledger
+    farmer_uid_cache: Dict[str, Optional[int]] = {}
+    by_month_farmer: Dict[tuple[str, str], List[models.DairyCollectionLog]] = {}
     for row in unsettled:
         m_key = row.collection_date[:7] if len(row.collection_date) >= 7 else datetime.now().strftime("%Y-%m")
-        by_month.setdefault(m_key, []).append(row)
+        fid_key = (row.farmer_id or "").strip().upper() or "UNASSIGNED"
+        by_month_farmer.setdefault((m_key, fid_key), []).append(row)
 
     created_entries = []
-    for m_key, rows in sorted(by_month.items()):
+    for (m_key, fid_key), rows in sorted(by_month_farmer.items()):
+        resolved_uid = user_id
+        if resolved_uid is None and fid_key != "UNASSIGNED":
+            if fid_key not in farmer_uid_cache:
+                farmer_user = (
+                    db.query(models.User)
+                    .filter(
+                        models.User.role == "farmer",
+                        func.upper(models.User.linked_entity_id) == fid_key,
+                    )
+                    .order_by(models.User.id.asc())
+                    .first()
+                )
+                farmer_uid_cache[fid_key] = farmer_user.id if farmer_user else None
+            resolved_uid = farmer_uid_cache[fid_key]
+
         total_amount = round(sum(r.total_amount for r in rows), 2)
         total_litres = round(sum(r.litres for r in rows), 2)
         try:
@@ -3247,6 +3279,7 @@ def _settle_unsettled_pours_for_month(db: Session, target_month: Optional[str] =
 
         entry_date = f"{m_key}-28"
         ledger_entry = models.FarmLedgerEntry(
+            user_id=resolved_uid,
             entry_date=entry_date,
             crop_tag="Dairy",
             entry_type="income",
@@ -3263,6 +3296,8 @@ def _settle_unsettled_pours_for_month(db: Session, target_month: Optional[str] =
         db.refresh(ledger_entry)
         created_entries.append({
             "ledger_id": ledger_entry.id,
+            "user_id": resolved_uid,
+            "farmer_id": fid_key,
             "month": m_key,
             "total_litres": total_litres,
             "total_amount": total_amount,
@@ -3274,8 +3309,22 @@ def _settle_unsettled_pours_for_month(db: Session, target_month: Optional[str] =
 
 
 @router.post("/settle-month-to-finance")
-def settle_month_to_finance(month: Optional[str] = Query(None), db: Session = Depends(get_db)):
+def settle_month_to_finance(
+    month: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: Dict[str, Any] = Depends(require_role("farmer", "amcs_operator")),
+):
     """Manually trigger month-end settlement of unsettled dairy pours into the Finance ledger."""
+    if current_user.get("role") == "farmer":
+        linked_fid = (current_user.get("linked_entity_id") or "").strip()
+        if not linked_fid:
+            return {"settled": False, "message": "No linked dairy member ID found for your account.", "created_entries": []}
+        return _settle_unsettled_pours_for_month(
+            db,
+            target_month=month,
+            farmer_id=linked_fid,
+            user_id=current_user["id"],
+        )
     return _settle_unsettled_pours_for_month(db, target_month=month)
 
 

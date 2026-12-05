@@ -67,10 +67,9 @@ function AppContent() {
   const location_name = location?.location_name || location?.name || ''
   const activeLang = lang || language || 'en'
 
-  const farmerProfileUserId =
-    user?.linked_entity_id && user.linked_entity_id !== 'DCS-101'
-      ? user.linked_entity_id
-      : 'default_farmer'
+  const farmerProfileUserId = isAuthenticated
+    ? (user?.linked_entity_id || (user?.id != null ? String(user.id) : '') || user?.phone_number || '')
+    : ''
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -104,24 +103,24 @@ function AppContent() {
 
   // Check farmer RTC & landholding profile on startup (only when authenticated in Farmer view)
   useEffect(() => {
-    if (!isAuthenticated || portalRole !== 'farmer') return
+    if (!isAuthenticated || portalRole !== 'farmer' || !farmerProfileUserId) return
     const controller = new AbortController()
-    profileApi.getLandProfile({ user_id: farmerProfileUserId }, controller.signal)
+    profileApi.getLandProfile({ user_id: farmerProfileUserId, phone_number: user?.phone_number }, controller.signal)
       .then(res => {
         setFarmerProfile(res.data)
-        const alreadyDismissed = sessionStorage.getItem('farmAdvisor_land_prompt_dismissed') === '1'
-        const configuredLocally = localStorage.getItem('farmAdvisor_land_configured') === '1'
+        const alreadyDismissed = sessionStorage.getItem(`farmAdvisor_land_prompt_dismissed_${farmerProfileUserId}`) === '1'
+        const configuredLocally = localStorage.getItem(`farmAdvisor_land_configured_${farmerProfileUserId}`) === '1'
         if (!res.data?.exists && !alreadyDismissed && !configuredLocally) {
           setIsLandModalOpen(true)
         }
       })
       .catch(() => {})
     return () => controller.abort()
-  }, [isAuthenticated, portalRole, farmerProfileUserId])
+  }, [isAuthenticated, portalRole, farmerProfileUserId, user?.phone_number])
 
   // Fetch eligible scheme count whenever location, language, or profile changes
   useEffect(() => {
-    if (!isAuthenticated) return
+    if (!isAuthenticated || !farmerProfileUserId) return
     const controller = new AbortController()
     const langParam = activeLang.includes('-') ? activeLang : `${activeLang}-IN`
     schemesApi.getEligibleSchemes(
@@ -310,11 +309,15 @@ function AppContent() {
         initialProfile={farmerProfile}
         farmerId={farmerProfileUserId}
         onClose={() => {
-          sessionStorage.setItem('farmAdvisor_land_prompt_dismissed', '1')
+          if (farmerProfileUserId) {
+            sessionStorage.setItem(`farmAdvisor_land_prompt_dismissed_${farmerProfileUserId}`, '1')
+          }
           setIsLandModalOpen(false)
         }}
         onSaved={(savedProfile) => {
-          localStorage.setItem('farmAdvisor_land_configured', '1')
+          if (farmerProfileUserId) {
+            localStorage.setItem(`farmAdvisor_land_configured_${farmerProfileUserId}`, '1')
+          }
           setFarmerProfile(savedProfile)
           setProfileVersion(v => v + 1)
           setIsLandModalOpen(false)

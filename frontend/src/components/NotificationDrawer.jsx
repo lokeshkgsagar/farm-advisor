@@ -6,6 +6,7 @@ import {
 import { schemesApi } from '../api/client'
 import { useLocation } from '../context/LocationContext'
 import { useI18n } from '../context/I18nContext'
+import { useAuth } from '../context/AuthContext'
 
 const DRAWER_I18N = {
   en: {
@@ -363,13 +364,15 @@ export default function NotificationDrawer({
   isOpen,
   onClose,
   onUnreadCountChange,
-  farmerId = 'default_farmer',
+  farmerId = '',
   farmerProfile,
   profileVersion = 0,
   onEditProfile,
 }) {
   const { location } = useLocation()
   const { lang, language } = useI18n()
+  const { user } = useAuth()
+  const effectiveFarmerId = farmerId || user?.linked_entity_id || (user?.id != null ? String(user.id) : '') || ''
 
   const state = location?.state || 'Karnataka'
   const activeLang = lang || language || 'en'
@@ -396,7 +399,7 @@ export default function NotificationDrawer({
     setReminderResult(null)
     try {
       const res = await schemesApi.sendCowInsuranceReminder({
-        farmer_id: farmerId,
+        farmer_id: effectiveFarmerId,
         scheme_code: schemeCode,
         ...(reminderPhone.trim() ? { phone_number: reminderPhone.trim() } : {}),
         ...(reminderEarTag.trim() ? { ear_tag_id: reminderEarTag.trim() } : {}),
@@ -423,7 +426,7 @@ export default function NotificationDrawer({
     }
 
     schemesApi.getEligibleSchemes(
-      { user_id: farmerId, state, category: activeCategory, language: langParam },
+      { user_id: effectiveFarmerId, state, category: activeCategory, language: langParam },
       controller.signal
     )
       .then(res => {
@@ -444,7 +447,7 @@ export default function NotificationDrawer({
       })
 
     return () => controller.abort()
-  }, [isOpen, activeCategory, state, activeLang, farmerId, profileVersion])
+  }, [isOpen, activeCategory, state, activeLang, effectiveFarmerId, profileVersion])
 
   const effectiveProfile = farmerProfile?.exists ? farmerProfile : (loadedProfile || farmerProfile)
 
@@ -509,7 +512,7 @@ export default function NotificationDrawer({
     try {
       const res = await schemesApi.toggleChecklist(schemeId, {
         document_name: docName,
-        farmer_id: farmerId,
+        farmer_id: effectiveFarmerId,
       })
       const { checked_documents, ready_count, total_count } = res.data
       setSchemes(prev =>
@@ -528,7 +531,7 @@ export default function NotificationDrawer({
       // Revert by refetching on error
       try {
         const res = await schemesApi.getEligibleSchemes({
-          user_id: farmerId,
+          user_id: effectiveFarmerId,
           state,
           category: activeCategory,
           language: langParam,

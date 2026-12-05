@@ -14,9 +14,28 @@ import io
 import pytest
 from fastapi.testclient import TestClient
 
+from database import SessionLocal
+import models
 from main import app
+from routers.auth import create_access_token
 
 client = TestClient(app)
+
+
+def _get_seeded_farmer_headers() -> dict:
+    db = SessionLocal()
+    try:
+        farmer = (
+            db.query(models.User)
+            .filter(models.User.role == "farmer")
+            .order_by(models.User.id.asc())
+            .first()
+        )
+        assert farmer is not None, "Seeded farmer account missing"
+        token = create_access_token(farmer)
+        return {"Authorization": f"Bearer {token}"}
+    finally:
+        db.close()
 
 
 def test_health_check():
@@ -272,7 +291,8 @@ def test_dairy_rates_breeds_rations_semen_symptoms():
 # 7. Notifications & Document Checklist Persistence
 def test_notifications_and_checklist_persistence():
     """GET /api/notifications and checklist persistence."""
-    response = client.get("/api/notifications")
+    headers = _get_seeded_farmer_headers()
+    response = client.get("/api/notifications", headers=headers)
     assert response.status_code == 200, f"Notifications API failed: {response.text}"
     data = response.json()
     assert "notifications" in data and len(data["notifications"]) > 0
@@ -287,12 +307,13 @@ def test_notifications_and_checklist_persistence():
     toggle_res = client.post(
         f"/api/notifications/{notif_id}/checklist/{doc_key}",
         json={"is_completed": True},
+        headers=headers,
     )
     assert toggle_res.status_code == 200
     assert toggle_res.json()["is_completed"] is True
 
     # Verify persisted in subsequent GET
-    get_res = client.get("/api/notifications")
+    get_res = client.get("/api/notifications", headers=headers)
     updated_notif = next(n for n in get_res.json()["notifications"] if n["id"] == notif_id)
     updated_item = next(c for c in updated_notif["checklist"] if c["doc_key"] == doc_key)
     assert updated_item["is_completed"] is True, "Checklist completion status was not persisted"
@@ -301,8 +322,9 @@ def test_notifications_and_checklist_persistence():
 # 8. Farm Finance Ledger, Profit Comparison, and Advisory (GET & POST)
 def test_finance_endpoints_get_and_post():
     """GET & POST /api/finance/ledger, /api/finance/profit-comparison, and /api/finance/advisory."""
+    headers = _get_seeded_farmer_headers()
     # 1. Ledger GET
-    ledger_get = client.get("/api/finance/ledger")
+    ledger_get = client.get("/api/finance/ledger", headers=headers)
     assert ledger_get.status_code == 200
     ledger_data = ledger_get.json()
     assert "balance_sheet" in ledger_data
@@ -319,16 +341,20 @@ def test_finance_endpoints_get_and_post():
         "amount": 1400.0,
         "notes": "Purchased from PACS Davangere",
     }
-    ledger_post = client.post("/api/finance/ledger", json=new_entry)
+    ledger_post = client.post("/api/finance/ledger", json=new_entry, headers=headers)
     assert ledger_post.status_code == 200
     assert ledger_post.json().get("success") is True
 
     # 3. Profit Comparison GET & POST
-    profit_get = client.get("/api/finance/profit-comparison?soil_type=Red+Sandy+Loam&temp_c=27.0")
+    profit_get = client.get("/api/finance/profit-comparison?soil_type=Red+Sandy+Loam&temp_c=27.0", headers=headers)
     assert profit_get.status_code == 200
     assert "recommended_alternatives" in profit_get.json()
 
-    profit_post = client.post("/api/finance/profit-comparison", json={"soil_type": "Clay Loam", "temp_c": 26.0})
+    profit_post = client.post(
+        "/api/finance/profit-comparison",
+        json={"soil_type": "Clay Loam", "temp_c": 26.0},
+        headers=headers,
+    )
     assert profit_post.status_code == 200
     assert "recommended_alternatives" in profit_post.json()
 

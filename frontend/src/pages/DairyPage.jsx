@@ -54,7 +54,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
   const { t, lang } = useI18n()
   const { location } = useLocationContext()
   const { user } = useAuth()
-  const linkedFarmerId = user?.linked_entity_id || 'DCS-101'
+  const linkedFarmerId = user?.linked_entity_id || (user?.id != null ? String(user.id) : '') || ''
   const activeState = location?.state || 'Karnataka'
   const activeDistrict = location?.district || location?.name || 'Bengaluru'
   const activeLocationName = location?.location_name || location?.name || activeDistrict
@@ -80,10 +80,10 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
   // Farmer Passbook State (read-only milk pour history + beneficiary profile)
   const [passbookLogs, setPassbookLogs] = useState([])
   const [activeMember, setActiveMember] = useState({
-    name: user?.full_name || 'Ramesh Gowda',
+    name: user?.full_name || '',
     farmer_id: linkedFarmerId,
-    bank_name: 'Karnataka Gramin Bank',
-    bank_account_last3: '482',
+    bank_name: '',
+    bank_account_last3: '',
   })
   const [passbookSummary, setPassbookSummary] = useState({
     month_to_date_total: 0,
@@ -102,6 +102,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
   const [copiedCertNum, setCopiedCertNum] = useState('')
 
   const loadPassbook = async () => {
+    if (!linkedFarmerId) return
     setPassbookLoading(true)
     setCertificatesLoading(true)
     try {

@@ -10,7 +10,7 @@ Provides:
 import json
 import re
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 import models
+from routers.auth import require_role
 
 router = APIRouter(prefix="/wealth", tags=["finance-wealth"])
 
@@ -226,9 +227,9 @@ COMMITMENT_GUIDANCE_MAP = {
 # HELPER FUNCTIONS
 # ============================================================================
 
-def _compute_live_ledger_summary(db: Session) -> Dict[str, float]:
-    """Compute live farm net profit and household cashflow from FarmLedgerEntry."""
-    entries = db.query(models.FarmLedgerEntry).all()
+def _compute_live_ledger_summary(db: Session, user_id: int) -> Dict[str, float]:
+    """Compute live farm net profit and household cashflow from FarmLedgerEntry for one user."""
+    entries = db.query(models.FarmLedgerEntry).filter(models.FarmLedgerEntry.user_id == user_id).all()
     farm_cost = 0.0
     crop_revenue = 0.0
     household_expense = 0.0
@@ -296,8 +297,13 @@ def _parse_commitments(raw_val) -> List[str]:
     return []
 
 
-def _get_saved_investable_surplus(db: Session) -> Optional[float]:
-    profile = db.query(models.WealthPlanProfile).order_by(models.WealthPlanProfile.id.desc()).first()
+def _get_saved_investable_surplus(db: Session, user_id: int) -> Optional[float]:
+    profile = (
+        db.query(models.WealthPlanProfile)
+        .filter(models.WealthPlanProfile.user_id == user_id)
+        .order_by(models.WealthPlanProfile.id.desc())
+        .first()
+    )
     if not profile:
         return None
     reserves = (
@@ -312,6 +318,7 @@ def _get_saved_investable_surplus(db: Session) -> Optional[float]:
 def _upsert_wealth_profile(
     db: Session,
     *,
+    user_id: int,
     net_profit: Optional[float] = None,
     household_reserve: Optional[float] = None,
     next_cultivation_reserve: Optional[float] = None,
@@ -319,10 +326,16 @@ def _upsert_wealth_profile(
     other_reserve: Optional[float] = None,
     life_commitments: Optional[List[str]] = None,
 ) -> models.WealthPlanProfile:
-    profile = db.query(models.WealthPlanProfile).order_by(models.WealthPlanProfile.id.asc()).first()
+    profile = (
+        db.query(models.WealthPlanProfile)
+        .filter(models.WealthPlanProfile.user_id == user_id)
+        .order_by(models.WealthPlanProfile.id.asc())
+        .first()
+    )
     if not profile:
-        live_profit = _compute_live_ledger_summary(db)["net_farm_profit"] if net_profit is None else net_profit
+        live_profit = _compute_live_ledger_summary(db, user_id=user_id)["net_farm_profit"] if net_profit is None else net_profit
         profile = models.WealthPlanProfile(
+            user_id=user_id,
             net_profit=live_profit,
             household_reserve=household_reserve or 0.0,
             next_cultivation_reserve=next_cultivation_reserve or 0.0,
@@ -352,9 +365,10 @@ def _upsert_wealth_profile(
     return profile
 
 
-def _seed_demo_loans_for_pan(db: Session, pan_masked: str) -> List[models.UserLoan]:
+def _seed_demo_loans_for_pan(db: Session, pan_masked: str, user_id: int) -> List[models.UserLoan]:
     demo_loans = [
         models.UserLoan(
+            user_id=user_id,
             pan_masked=pan_masked,
             lender_name="Local Input Dealer / Informal Sahukar Credit",
             loan_type="Informal/Moneylender",
@@ -367,6 +381,7 @@ def _seed_demo_loans_for_pan(db: Session, pan_masked: str) -> List[models.UserLo
             status="active",
         ),
         models.UserLoan(
+            user_id=user_id,
             pan_masked=pan_masked,
             lender_name="Shriram Agri Finance (Tractor & Implements)",
             loan_type="NBFC Tractor Loan",
@@ -379,6 +394,7 @@ def _seed_demo_loans_for_pan(db: Session, pan_masked: str) -> List[models.UserLo
             status="active",
         ),
         models.UserLoan(
+            user_id=user_id,
             pan_masked=pan_masked,
             lender_name="Canara Bank / PACS Kisan Credit Card",
             loan_type="KCC Crop Loan",
@@ -540,12 +556,17 @@ class CalculateReturnsRequest(BaseModel):
 # ============================================================================
 
 @router.post("/allocate")
-def allocate_surplus(req: AllocateRequest, db: Session = Depends(get_db)):
+def allocate_surplus(
+    req: AllocateRequest,
+    db: Session = Depends(get_db),
+    current_user: Dict[str, Any] = Depends(require_role("farmer")),
+):
     """
     Partition farm net profit into secured reserves and match investable surplus
     with diversified rural/agricultural side-business ideas.
     """
-    ledger_summary = _compute_live_ledger_summary(db)
+    uid = current_user["id"]
+    ledger_summary = _compute_live_ledger_summary(db, user_id=uid)
     effective_net_profit = round(
         req.net_profit if req.net_profit is not None else ledger_summary["net_farm_profit"],
         2,
@@ -563,6 +584,7 @@ def allocate_surplus(req: AllocateRequest, db: Session = Depends(get_db)):
 
     profile = _upsert_wealth_profile(
         db,
+        user_id=uid,
         net_profit=effective_net_profit,
         household_reserve=round(req.household_reserve, 2),
         next_cultivation_reserve=round(req.next_cultivation_reserve, 2),
@@ -624,22 +646,30 @@ def allocate_surplus(req: AllocateRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/pan-loans")
-def fetch_pan_loans(req: PanLoansRequest, db: Session = Depends(get_db)):
+def fetch_pan_loans(
+    req: PanLoansRequest,
+    db: Session = Depends(get_db),
+    current_user: Dict[str, Any] = Depends(require_role("farmer")),
+):
     """
     Validate PAN, mask to ABXXX1234F, seed 3 realistic demo loans if absent,
     and compute outstanding totals, sorted upcoming dues, and debt-avalanche plan.
     """
+    uid = current_user["id"]
     pan_masked = _validate_and_mask_pan(req.pan)
 
     loans = (
         db.query(models.UserLoan)
-        .filter(models.UserLoan.pan_masked == pan_masked)
+        .filter(
+            models.UserLoan.user_id == uid,
+            models.UserLoan.pan_masked == pan_masked,
+        )
         .order_by(models.UserLoan.next_due_date.asc(), models.UserLoan.id.asc())
         .all()
     )
     seeded_now = False
     if not loans:
-        loans = _seed_demo_loans_for_pan(db, pan_masked)
+        loans = _seed_demo_loans_for_pan(db, pan_masked, user_id=uid)
         seeded_now = True
 
     active_loans = [l for l in loans if l.status == "active"]
@@ -662,11 +692,11 @@ def fetch_pan_loans(req: PanLoansRequest, db: Session = Depends(get_db)):
     if req.available_surplus is not None:
         surplus_for_plan = req.available_surplus
     else:
-        saved_surplus = _get_saved_investable_surplus(db)
+        saved_surplus = _get_saved_investable_surplus(db, user_id=uid)
         surplus_for_plan = (
             saved_surplus
             if saved_surplus is not None
-            else max(0.0, _compute_live_ledger_summary(db)["net_farm_profit"])
+            else max(0.0, _compute_live_ledger_summary(db, user_id=uid)["net_farm_profit"])
         )
 
     action_plan = _build_debt_avalanche_plan(active_loans, surplus_for_plan)
@@ -685,7 +715,11 @@ def fetch_pan_loans(req: PanLoansRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/loans")
-def add_user_loan(req: LoanCreateRequest, db: Session = Depends(get_db)):
+def add_user_loan(
+    req: LoanCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: Dict[str, Any] = Depends(require_role("farmer")),
+):
     """Add a real loan under a validated/masked PAN."""
     if req.pan:
         pan_masked = _validate_and_mask_pan(req.pan)
@@ -709,6 +743,7 @@ def add_user_loan(req: LoanCreateRequest, db: Session = Depends(get_db)):
     )
 
     new_loan = models.UserLoan(
+        user_id=current_user["id"],
         pan_masked=pan_masked,
         lender_name=req.lender_name.strip(),
         loan_type=req.loan_type.strip(),
@@ -728,9 +763,20 @@ def add_user_loan(req: LoanCreateRequest, db: Session = Depends(get_db)):
 
 
 @router.patch("/loans/{loan_id}/close")
-def close_user_loan(loan_id: int, db: Session = Depends(get_db)):
-    """Mark an existing loan as closed and clear its active outstanding balance."""
-    loan = db.query(models.UserLoan).filter(models.UserLoan.id == loan_id).first()
+def close_user_loan(
+    loan_id: int,
+    db: Session = Depends(get_db),
+    current_user: Dict[str, Any] = Depends(require_role("farmer")),
+):
+    """Mark an existing loan owned by the authenticated user as closed and clear its active outstanding balance."""
+    loan = (
+        db.query(models.UserLoan)
+        .filter(
+            models.UserLoan.id == loan_id,
+            models.UserLoan.user_id == current_user["id"],
+        )
+        .first()
+    )
     if not loan:
         raise HTTPException(status_code=404, detail="Loan not found")
 
@@ -748,12 +794,17 @@ def close_user_loan(loan_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/invest-plan")
-def generate_investment_plan(req: InvestPlanRequest, db: Session = Depends(get_db)):
+def generate_investment_plan(
+    req: InvestPlanRequest,
+    db: Session = Depends(get_db),
+    current_user: Dict[str, Any] = Depends(require_role("farmer")),
+):
     """
     Generate a tailored wealth-allocation plan across Bank/Post Office FD,
     Mutual Funds (SIP/Index/Hybrid), Insurance (PMJJBY, PMSBY, Term & Health),
     and PPF/KVP/SGB aligned with risk profile and life commitments.
     """
+    uid = current_user["id"]
     risk_key = req.risk_profile.strip().lower()
     if risk_key not in RISK_ALLOCATIONS:
         raise HTTPException(
@@ -771,14 +822,14 @@ def generate_investment_plan(req: InvestPlanRequest, db: Session = Depends(get_d
         annual_budget = round(monthly_budget * 12.0, 2)
         income_basis = "monthly_income_25pct_savings_rule"
     else:
-        saved_surplus = _get_saved_investable_surplus(db)
+        saved_surplus = _get_saved_investable_surplus(db, user_id=uid)
         annual_budget = round(saved_surplus if saved_surplus is not None else 0.0, 2)
         monthly_budget = round(annual_budget / 12.0, 2)
         income_basis = "saved_wealth_profile"
 
     cleaned_commitments = [c.strip() for c in req.commitments if c and c.strip()]
     if cleaned_commitments:
-        _upsert_wealth_profile(db, life_commitments=cleaned_commitments)
+        _upsert_wealth_profile(db, user_id=uid, life_commitments=cleaned_commitments)
 
     risk_cfg = RISK_ALLOCATIONS[risk_key]
     weights = dict(risk_cfg["weights"])

@@ -14,8 +14,9 @@ import json
 import logging
 import re
 import secrets
+import threading
 import time
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -66,6 +67,83 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
 }
 
 _bearer_scheme = HTTPBearer(auto_error=False)
+
+# Thread-safe in-memory rate limiter / attempt lockout stores
+_RATE_LIMIT_LOCK = threading.Lock()
+_OTP_REQUEST_TIMESTAMPS: Dict[Tuple[str, str], List[float]] = {}
+_LOGIN_FAILURE_TIMESTAMPS: Dict[Tuple[str, str], List[float]] = {}
+_LOGIN_LOCKED_UNTIL: Dict[Tuple[str, str], float] = {}
+
+
+def reset_rate_limits() -> None:
+    """Clear OTP rate-limit and login lockout state (primarily for tests)."""
+    with _RATE_LIMIT_LOCK:
+        _OTP_REQUEST_TIMESTAMPS.clear()
+        _LOGIN_FAILURE_TIMESTAMPS.clear()
+        _LOGIN_LOCKED_UNTIL.clear()
+
+
+def _check_and_record_otp_rate_limit(role: str, phone_number: str) -> None:
+    max_reqs = max(1, int(getattr(config, "OTP_RATE_LIMIT_MAX", 5)))
+    window_sec = max(1, int(getattr(config, "OTP_RATE_LIMIT_WINDOW_SECONDS", 900)))
+    key = (role, phone_number)
+    now = time.monotonic()
+    cutoff = now - window_sec
+    with _RATE_LIMIT_LOCK:
+        recent = [ts for ts in _OTP_REQUEST_TIMESTAMPS.get(key, []) if ts > cutoff]
+        if len(recent) >= max_reqs:
+            retry_after = max(1, int(recent[0] + window_sec - now))
+            _OTP_REQUEST_TIMESTAMPS[key] = recent
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Too many OTP requests. Please wait {retry_after} seconds before requesting another OTP.",
+                headers={"Retry-After": str(retry_after)},
+            )
+        recent.append(now)
+        _OTP_REQUEST_TIMESTAMPS[key] = recent
+
+
+def _ensure_not_locked_out(role: str, identifier: str) -> None:
+    key = (role, identifier)
+    now = time.monotonic()
+    with _RATE_LIMIT_LOCK:
+        locked_until = _LOGIN_LOCKED_UNTIL.get(key)
+        if locked_until is not None:
+            if now < locked_until:
+                retry_after = max(1, int(locked_until - now))
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=f"Too many failed login attempts. Account locked for {retry_after} seconds.",
+                    headers={"Retry-After": str(retry_after)},
+                )
+            _LOGIN_LOCKED_UNTIL.pop(key, None)
+            _LOGIN_FAILURE_TIMESTAMPS.pop(key, None)
+
+
+def _record_login_failure(role: str, identifier: str) -> None:
+    max_attempts = max(1, int(getattr(config, "PIN_MAX_FAILED_ATTEMPTS", 5)))
+    lockout_sec = max(1, int(getattr(config, "PIN_LOCKOUT_SECONDS", 900)))
+    key = (role, identifier)
+    now = time.monotonic()
+    cutoff = now - lockout_sec
+    with _RATE_LIMIT_LOCK:
+        recent = [ts for ts in _LOGIN_FAILURE_TIMESTAMPS.get(key, []) if ts > cutoff]
+        recent.append(now)
+        _LOGIN_FAILURE_TIMESTAMPS[key] = recent
+        if len(recent) >= max_attempts:
+            _LOGIN_LOCKED_UNTIL[key] = now + lockout_sec
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Too many failed login attempts. Account locked for {lockout_sec} seconds.",
+                headers={"Retry-After": str(lockout_sec)},
+            )
+
+
+def _clear_login_failures(role: str, identifier: str) -> None:
+    key = (role, identifier)
+    with _RATE_LIMIT_LOCK:
+        _LOGIN_FAILURE_TIMESTAMPS.pop(key, None)
+        _LOGIN_LOCKED_UNTIL.pop(key, None)
 
 
 # ============================================================================
@@ -424,6 +502,8 @@ def request_otp(payload: RequestOtpPayload, db: Session = Depends(get_db)):
     If local SMS gateway is offline or unconfigured, log clearly and allow server-verified
     OTP fallback without crashing.
     """
+    _check_and_record_otp_rate_limit(payload.role, payload.phone_number)
+
     otp_code = f"{secrets.randbelow(900000) + 100000}"
     expires_at = datetime.utcnow() + timedelta(minutes=5)
 
@@ -465,7 +545,9 @@ def request_otp(payload: RequestOtpPayload, db: Session = Depends(get_db)):
         delivery_channel = "server_otp_fallback"
         sms_status = "sms_gateway_offline_fallback"
 
-    if delivery_channel in ("local_outbox", "server_otp_fallback") or str(sms_status).startswith("failed"):
+    is_local_dev = config.is_local_dev_env()
+    is_offline_or_local_channel = delivery_channel in ("local_outbox", "server_otp_fallback") or str(sms_status).startswith("failed")
+    if is_local_dev and is_offline_or_local_channel:
         logger.info(
             "[Auth OTP Local Preview] role=%s phone=%s otp=%s channel=%s status=%s",
             payload.role,
@@ -482,8 +564,8 @@ def request_otp(payload: RequestOtpPayload, db: Session = Depends(get_db)):
         "sms_status": sms_status,
         "expires_in_seconds": 300,
     }
-    # Provide preview OTP only when running in local_outbox / offline fallback mode
-    if delivery_channel in ("local_outbox", "server_otp_fallback") or str(sms_status).startswith("failed"):
+    # Provide preview OTP ONLY in local/dev environments when running in offline/local fallback mode
+    if is_local_dev and is_offline_or_local_channel:
         response["local_preview_otp"] = otp_code
     return response
 
@@ -519,10 +601,14 @@ def login_user(payload: LoginPayload, db: Session = Depends(get_db)):
             detail=f"No {payload.role.replace('_', ' ')} account found for '{raw_identifier}'. Please register first.",
         )
 
+    lock_identifier = user.phone_number or upper_id
+    _ensure_not_locked_out(payload.role, lock_identifier)
+
     # Optional society code check for AMCS operators
     if payload.role == "amcs_operator" and payload.society_code and payload.society_code.strip():
         expected_soc = (user.linked_entity_id or "").strip().upper()
         if expected_soc and payload.society_code.strip().upper() != expected_soc:
+            _record_login_failure(payload.role, lock_identifier)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail=f"Society Code mismatch for operator {user.full_name}.",
@@ -539,6 +625,7 @@ def login_user(payload: LoginPayload, db: Session = Depends(get_db)):
 
     if pin_val:
         if not verify_pin(pin_val, user.pin_hash):
+            _record_login_failure(payload.role, lock_identifier)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid 4-digit PIN. Please try again.",
@@ -556,11 +643,13 @@ def login_user(payload: LoginPayload, db: Session = Depends(get_db)):
             .first()
         )
         if not otp_row:
+            _record_login_failure(payload.role, lock_identifier)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid OTP code. Please request a fresh OTP.",
             )
         if otp_row.expires_at and otp_row.expires_at < datetime.utcnow():
+            _record_login_failure(payload.role, lock_identifier)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="OTP code has expired. Please request a new OTP.",
@@ -568,6 +657,7 @@ def login_user(payload: LoginPayload, db: Session = Depends(get_db)):
         otp_row.verified = True
         db.commit()
 
+    _clear_login_failures(payload.role, lock_identifier)
     token = create_access_token(user)
     return {
         "access_token": token,

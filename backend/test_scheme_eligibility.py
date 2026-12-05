@@ -14,9 +14,10 @@ if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 from main import app
-from database import SessionLocal
+from database import SessionLocal, hash_pin_salted
 import models
 from eligibility_engine import compute_land_hectares, classify_farmer_category
+from routers.auth import create_access_token
 
 
 class ASGISyncClient:
@@ -49,6 +50,34 @@ TEST_IDS = [
 ]
 
 
+def _farmer_headers_for(uid: str) -> dict:
+    """Ensure a test farmer User exists for `uid` and return Bearer auth headers."""
+    db = SessionLocal()
+    try:
+        user = (
+            db.query(models.User)
+            .filter(models.User.role == "farmer", models.User.linked_entity_id == uid)
+            .first()
+        )
+        if not user:
+            idx = TEST_IDS.index(uid) + 1 if uid in TEST_IDS else 99
+            user = models.User(
+                role="farmer",
+                full_name=f"Test Farmer {uid}",
+                phone_number=f"+9199990000{idx:02d}",
+                pin_hash=hash_pin_salted("1234"),
+                village_or_city="Test Village",
+                linked_entity_id=uid,
+                is_verified=True,
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+        return {"Authorization": f"Bearer {create_access_token(user)}"}
+    finally:
+        db.close()
+
+
 @pytest.fixture(autouse=True)
 def cleanup_test_profiles():
     yield
@@ -59,6 +88,9 @@ def cleanup_test_profiles():
         ).delete(synchronize_session=False)
         db.query(models.UserLocation).filter(
             models.UserLocation.user_id.in_(TEST_IDS)
+        ).delete(synchronize_session=False)
+        db.query(models.User).filter(
+            models.User.linked_entity_id.in_(TEST_IDS)
         ).delete(synchronize_session=False)
         db.commit()
     finally:
@@ -87,6 +119,7 @@ def test_land_conversion_and_farmer_categories():
     ("test_large_owner", "sole_owner", 26.0, 0.0, "large"),           # 10.5218 ha
 ])
 def test_upsert_land_profile_categories(uid, ownership, acres, guntas, expected_cat):
+    headers = _farmer_headers_for(uid)
     resp = client.post(
         "/api/profile/land",
         json={
@@ -97,6 +130,7 @@ def test_upsert_land_profile_categories(uid, ownership, acres, guntas, expected_
             "has_fruits_id": True,
             "social_category": "general",
         },
+        headers=headers,
     )
     assert resp.status_code == 200, resp.text
     data = resp.json()
@@ -106,22 +140,25 @@ def test_upsert_land_profile_categories(uid, ownership, acres, guntas, expected_
     assert data["land_hectares"] == pytest.approx(expected_ha, abs=1e-4)
 
     # Verify persisted via GET
-    get_resp = client.get("/api/profile/land", params={"user_id": uid})
+    get_resp = client.get("/api/profile/land", params={"user_id": uid}, headers=headers)
     assert get_resp.status_code == 200
     assert get_resp.json()["exists"] is True
     assert get_resp.json()["farmer_category"] == expected_cat
 
 
 def test_upsert_land_profile_validation():
+    headers = _farmer_headers_for("test_landless")
     bad_own = client.post(
         "/api/profile/land",
         json={"user_id": "test_landless", "rtc_ownership_type": "invalid_type"},
+        headers=headers,
     )
     assert bad_own.status_code == 422
 
     bad_social = client.post(
         "/api/profile/land",
         json={"user_id": "test_landless", "rtc_ownership_type": "sole_owner", "social_category": "obc_invalid"},
+        headers=headers,
     )
     assert bad_social.status_code == 422
 
@@ -138,6 +175,7 @@ def test_eligible_schemes_small_sole_owner_and_benefit_math():
             "has_fruits_id": True,
             "social_category": "sc",
         },
+        headers=_farmer_headers_for("test_small_owner"),
     )
 
     resp = client.get("/api/schemes/eligible", params={"user_id": "test_small_owner"})
@@ -189,6 +227,7 @@ def test_eligible_schemes_capped_benefit_and_max_hectares():
             "has_fruits_id": True,
             "social_category": "general",
         },
+        headers=_farmer_headers_for("test_semi_medium_owner"),
     )
     resp = client.get("/api/schemes/eligible", params={"user_id": "test_semi_medium_owner"})
     assert resp.status_code == 200
@@ -214,6 +253,7 @@ def test_eligible_schemes_lease_tenant_and_landless():
             "land_acres": 2.0,
             "land_guntas": 0.0,
         },
+        headers=_farmer_headers_for("test_lease_tenant"),
     )
     resp = client.get("/api/schemes/eligible", params={"user_id": "test_lease_tenant"})
     assert resp.status_code == 200
@@ -238,6 +278,7 @@ def test_eligible_schemes_lease_tenant_and_landless():
             "land_acres": 0.0,
             "land_guntas": 0.0,
         },
+        headers=_farmer_headers_for("test_landless"),
     )
     landless_resp = client.get("/api/schemes/eligible", params={"user_id": "test_landless"})
     assert landless_resp.status_code == 200
@@ -255,6 +296,7 @@ def test_scheme_checklist_toggle_and_persistence():
             "land_acres": 2.0,
             "land_guntas": 0.0,
         },
+        headers=_farmer_headers_for("test_small_owner"),
     )
 
     # Toggle first document ON using scheme_code
@@ -300,7 +342,7 @@ def test_existing_schemes_and_notifications_endpoints_intact():
     assert "schemes" in r1.json()
     assert len(r1.json()["schemes"]) > 0
 
-    r2 = client.get("/api/notifications/")
+    r2 = client.get("/api/notifications/", headers=_farmer_headers_for("test_small_owner"))
     assert r2.status_code == 200
     assert "notifications" in r2.json()
     assert len(r2.json()["notifications"]) >= 8

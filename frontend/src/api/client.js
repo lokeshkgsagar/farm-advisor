@@ -322,10 +322,10 @@ export const notificationApi = {
 }
 
 export const profileApi = {
-  getLandProfile: ({ user_id = 'default_farmer', phone_number } = {}, signal) =>
+  getLandProfile: ({ user_id, phone_number } = {}, signal) =>
     api.get('/profile/land', {
       params: {
-        user_id,
+        ...(user_id ? { user_id } : {}),
         ...(phone_number ? { phone_number } : {}),
       },
       signal,
@@ -345,20 +345,20 @@ export const schemesApi = {
       },
       signal,
     }),
-  getEligibleSchemes: ({ user_id = 'default_farmer', state, category = 'all', language = 'en-IN' } = {}, signal) =>
+  getEligibleSchemes: ({ user_id, state, category = 'all', language = 'en-IN' } = {}, signal) =>
     api.get('/schemes/eligible', {
       params: {
-        user_id,
+        ...(user_id ? { user_id } : {}),
         ...(state ? { state } : {}),
         category,
         language,
       },
       signal,
     }),
-  toggleChecklist: (schemeId, { document_name, farmer_id = 'default_farmer', checked } = {}) =>
+  toggleChecklist: (schemeId, { document_name, farmer_id, checked } = {}) =>
     api.post(`/schemes/${encodeURIComponent(schemeId)}/checklist`, {
       document_name,
-      farmer_id,
+      ...(farmer_id ? { farmer_id } : {}),
       ...(checked !== undefined ? { checked } : {}),
     }),
   sendCowInsuranceReminder: (data = {}) =>

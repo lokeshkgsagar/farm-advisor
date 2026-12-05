@@ -2,7 +2,7 @@
 Whole-Year Farm & Household Balance Sheet, Crop Profit-Ratio Engine,
 and Agricultural Financing Advisory Hub Router.
 """
-from typing import Optional, List, Dict
+from typing import Any, Optional, List, Dict
 from datetime import datetime
 import json
 from collections import defaultdict
@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from database import get_db
 import models
+from routers.auth import require_role
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
@@ -53,6 +54,7 @@ def get_ledger(
     crop_tag: Optional[str] = Query(None, description="Paddy, Areca, Ginger, Corn, General/Household"),
     entry_type: Optional[str] = Query(None, description="expense or revenue"),
     db: Session = Depends(get_db),
+    current_user: Dict[str, Any] = Depends(require_role("farmer")),
 ):
     """
     Returns ledger entries and computes the comprehensive Whole-Year Farm & Household Balance Sheet.
@@ -65,7 +67,8 @@ def get_ledger(
     - Net Farm Profit/Loss
     - Monthly income-vs-expense breakdown for charts
     """
-    q = db.query(models.FarmLedgerEntry)
+    uid = current_user["id"]
+    q = db.query(models.FarmLedgerEntry).filter(models.FarmLedgerEntry.user_id == uid)
     if crop_tag and crop_tag != "All":
         q = q.filter(models.FarmLedgerEntry.crop_tag == crop_tag)
     if entry_type and entry_type != "All":
@@ -73,8 +76,8 @@ def get_ledger(
 
     entries = q.order_by(models.FarmLedgerEntry.entry_date.desc()).all()
 
-    # Load all entries for annual balance sheet computation
-    all_entries = db.query(models.FarmLedgerEntry).all()
+    # Load all entries for this user for annual balance sheet computation
+    all_entries = db.query(models.FarmLedgerEntry).filter(models.FarmLedgerEntry.user_id == uid).all()
 
     cultivation_cost = 0.0
     irrigation_cost = 0.0
@@ -159,12 +162,20 @@ def get_ledger(
             "farm_expense": round(monthly_summary[m]["farm_expense"], 2),
         })
 
-    reviewed_expense_ids = {
-        r[0]
-        for r in db.query(models.VerifiedReview.linked_expense_id)
-        .filter(models.VerifiedReview.linked_expense_id.isnot(None))
-        .all()
-    }
+    user_entry_ids = [e.id for e in all_entries]
+    reviewed_expense_ids = (
+        {
+            r[0]
+            for r in db.query(models.VerifiedReview.linked_expense_id)
+            .filter(
+                models.VerifiedReview.linked_expense_id.isnot(None),
+                models.VerifiedReview.linked_expense_id.in_(user_entry_ids),
+            )
+            .all()
+        }
+        if user_entry_ids
+        else set()
+    )
 
     entries_data = [
         {
@@ -223,7 +234,11 @@ def get_ledger(
 
 
 @router.post("/ledger")
-def add_ledger_entry(entry: LedgerEntryCreate, db: Session = Depends(get_db)):
+def add_ledger_entry(
+    entry: LedgerEntryCreate,
+    db: Session = Depends(get_db),
+    current_user: Dict[str, Any] = Depends(require_role("farmer")),
+):
     """Add a new transaction entry into the farm ledger."""
     resolved_entity_id = entry.entity_id
     clean_prod_name = entry.product_or_provider_name.strip() if entry.product_or_provider_name else None
@@ -237,6 +252,7 @@ def add_ledger_entry(entry: LedgerEntryCreate, db: Session = Depends(get_db)):
             resolved_entity_id = matched.id
 
     new_entry = models.FarmLedgerEntry(
+        user_id=current_user["id"],
         entry_date=entry.entry_date,
         crop_tag=entry.crop_tag,
         entry_type=entry.entry_type,
@@ -261,9 +277,20 @@ def add_ledger_entry(entry: LedgerEntryCreate, db: Session = Depends(get_db)):
 
 
 @router.delete("/ledger/{entry_id}")
-def delete_ledger_entry(entry_id: int, db: Session = Depends(get_db)):
-    """Delete a transaction entry."""
-    e = db.query(models.FarmLedgerEntry).filter(models.FarmLedgerEntry.id == entry_id).first()
+def delete_ledger_entry(
+    entry_id: int,
+    db: Session = Depends(get_db),
+    current_user: Dict[str, Any] = Depends(require_role("farmer")),
+):
+    """Delete a transaction entry owned by the authenticated user."""
+    e = (
+        db.query(models.FarmLedgerEntry)
+        .filter(
+            models.FarmLedgerEntry.id == entry_id,
+            models.FarmLedgerEntry.user_id == current_user["id"],
+        )
+        .first()
+    )
     if not e:
         raise HTTPException(status_code=404, detail="Entry not found")
     db.delete(e)
@@ -286,6 +313,7 @@ def get_profit_comparison(
     soil_type: Optional[str] = Query("Red Sandy Loam", description="Selected Soil Type"),
     temp_c: Optional[float] = Query(27.0, description="Ambient or forecast temperature"),
     db: Session = Depends(get_db),
+    current_user: Dict[str, Any] = Depends(require_role("farmer")),
 ):
     """
     Crop Profit-Ratio Engine & Weather/Soil Alternative Comparator.
@@ -294,7 +322,11 @@ def get_profit_comparison(
     - Compares expected Profit Ratio, water demand, and net profit per acre side-by-side.
     """
     # 1. Fetch farmer's actual crops from ledger
-    all_entries = db.query(models.FarmLedgerEntry).all()
+    all_entries = (
+        db.query(models.FarmLedgerEntry)
+        .filter(models.FarmLedgerEntry.user_id == current_user["id"])
+        .all()
+    )
     crop_stats = defaultdict(lambda: {"cost": 0.0, "revenue": 0.0})
     for e in all_entries:
         if e.crop_tag != "General/Household":
@@ -381,11 +413,15 @@ def get_profit_comparison(
 
 
 @router.post("/profit-comparison")
-def post_profit_comparison(req: Optional[ProfitComparisonRequest] = None, db: Session = Depends(get_db)):
+def post_profit_comparison(
+    req: Optional[ProfitComparisonRequest] = None,
+    db: Session = Depends(get_db),
+    current_user: Dict[str, Any] = Depends(require_role("farmer")),
+):
     """POST endpoint for crop profit comparison."""
     soil_type = req.soil_type if req and req.soil_type else "Red Sandy Loam"
     temp_c = req.temp_c if req and req.temp_c is not None else 27.0
-    return get_profit_comparison(soil_type=soil_type, temp_c=temp_c, db=db)
+    return get_profit_comparison(soil_type=soil_type, temp_c=temp_c, db=db, current_user=current_user)
 
 
 @router.get("/advisory")
