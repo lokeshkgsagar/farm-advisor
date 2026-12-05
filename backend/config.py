@@ -10,8 +10,17 @@ try:
 except ImportError:
     pass                    # python-dotenv not installed; env vars still work via OS
 
+def _parse_bool_env(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
 GEMINI_API_KEY: str  = os.getenv("GEMINI_API_KEY", "").strip()
 SARVAM_API_KEY: str  = os.getenv("SARVAM_API_KEY", "").strip()
+ENABLE_SARVAM_TTS: bool = _parse_bool_env("ENABLE_SARVAM_TTS", default=False)
+SARVAM_TTS_COOLDOWN_SECONDS: int = int(os.getenv("SARVAM_TTS_COOLDOWN_SECONDS", "3600") or "3600")
 DATA_GOV_API_KEY: str = os.getenv("DATA_GOV_API_KEY", "").strip()
 WHATSAPP_VERIFY_TOKEN: str = os.getenv("WHATSAPP_VERIFY_TOKEN", "krishimitra_verify").strip()
 WHATSAPP_ACCESS_TOKEN: str = os.getenv("WHATSAPP_ACCESS_TOKEN", "").strip()
@@ -35,6 +44,10 @@ def has_gemini() -> bool:
 
 def has_sarvam() -> bool:
     return bool(SARVAM_API_KEY)
+
+
+def has_sarvam_tts() -> bool:
+    return bool(SARVAM_API_KEY and ENABLE_SARVAM_TTS)
 
 
 def has_data_gov() -> bool:

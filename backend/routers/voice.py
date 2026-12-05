@@ -997,22 +997,49 @@ _ATTACHED_UNIT_PATTERN = re.compile(
 )
 
 
+_SENTENCE_END_PUNCT_RE = re.compile(r"[.!?।]$")
+_EMOJI_RE = re.compile(
+    r"[\U0001F300-\U0001FAFF\U00002700-\U000027BF\U00002600-\U000026FF\U0000FE00-\U0000FE0F\u200d]+"
+)
+
+
 def _strip_markdown_and_emojis(text: str) -> str:
-    """Strip Markdown symbols, emojis, and collapse newlines/whitespace."""
+    """Strip Markdown formatting and emojis while preserving headings as spoken sentences."""
     if not text:
         return ""
-    cleaned = text
-    cleaned = re.sub(r"`+", "", cleaned)
-    cleaned = re.sub(r"^#{1,6}\s*", "", cleaned, flags=re.MULTILINE)
-    cleaned = re.sub(r"#+", "", cleaned)
-    cleaned = re.sub(r"^\s*[-*•+]\s+", "", cleaned, flags=re.MULTILINE)
-    cleaned = re.sub(r"\*{1,3}|_{1,3}|~~", "", cleaned)
-    cleaned = re.sub(
-        r"[\U0001F300-\U0001FAFF\U00002700-\U000027BF\U00002600-\U000026FF\U0000FE00-\U0000FE0F\u200d]+",
-        "",
-        cleaned,
-    )
-    cleaned = re.sub(r"\r?\n+", ". ", cleaned)
+
+    spoken_lines: list[str] = []
+    for raw_line in re.split(r"\r?\n", text):
+        line = raw_line.strip()
+        if not line:
+            continue
+        if re.fullmatch(r"[-*_]{3,}", line):
+            continue
+
+        line = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", line)
+        line = re.sub(r"`+", "", line)
+        line = re.sub(r"^\s*(?:>\s*)+", "", line)
+        line = re.sub(r"^\s*#{1,6}\s*", "", line)
+        line = re.sub(r"\s*#+\s*$", "", line)
+        line = re.sub(r"#+", "", line)
+        line = re.sub(r"^\s*[-*•+]\s+", "", line)
+        line = re.sub(r"\*{1,3}|_{1,3}|~~", "", line)
+        line = _EMOJI_RE.sub("", line)
+        line = re.sub(r"\s+", " ", line).strip()
+        if not line:
+            continue
+
+        if line.endswith((":", ";")):
+            line = re.sub(r"[:;]+$", "", line).strip()
+            if not line:
+                continue
+
+        if not _SENTENCE_END_PUNCT_RE.search(line):
+            line = f"{line}."
+
+        spoken_lines.append(line)
+
+    cleaned = " ".join(spoken_lines)
     cleaned = re.sub(r"\.\s*\.", ".", cleaned)
     return re.sub(r"\s+", " ", cleaned).strip()
 
@@ -1108,10 +1135,67 @@ def prepare_text_for_tts(text: str, language_code: str = "kn-IN") -> str:
         cleaned = re.sub(r"\s+[—–-]+\s+", ", ", cleaned)
         cleaned = re.sub(r",\s*,+", ",", cleaned)
         cleaned = re.sub(r"\s+([,.;:!?।])", r"\1", cleaned)
-        cleaned = re.sub(r"^[,;:\s]+", "", cleaned)
+        cleaned = re.sub(r"(?:^|\s)[.!?।]+(?=\s|$)", " ", cleaned)
+        cleaned = re.sub(r"^[,;:.!?।\s]+", "", cleaned)
 
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return _truncate_speech_text(cleaned)
+
+
+_SARVAM_TTS_COOLDOWN_UNTIL: float = 0.0
+
+
+def reset_sarvam_tts_cooldown() -> None:
+    """Reset the Sarvam TTS 402 cooldown state (used by tests)."""
+    global _SARVAM_TTS_COOLDOWN_UNTIL
+    _SARVAM_TTS_COOLDOWN_UNTIL = 0.0
+
+
+def is_sarvam_tts_in_cooldown() -> bool:
+    """Return True while Sarvam TTS is temporarily disabled after an HTTP 402 quota error."""
+    return time.monotonic() < _SARVAM_TTS_COOLDOWN_UNTIL
+
+
+def is_sarvam_tts_enabled() -> bool:
+    """Return True only when Sarvam TTS is configured, enabled by flag, and not in 402 cooldown."""
+    return bool(config.has_sarvam_tts() and not is_sarvam_tts_in_cooldown())
+
+
+def _is_sarvam_quota_error(exc: Exception) -> bool:
+    """Detect HTTP 402 / insufficient_quota_error responses from Sarvam TTS."""
+    resp = getattr(exc, "response", None)
+    if getattr(resp, "status_code", None) == 402:
+        return True
+    msg = str(exc).upper()
+    return any(
+        token in msg
+        for token in ("402", "INSUFFICIENT_QUOTA", "NO CREDITS AVAILABLE", "PAYMENT REQUIRED")
+    )
+
+
+def activate_sarvam_tts_cooldown(
+    reason: str = "",
+    cooldown_seconds: Optional[int] = None,
+) -> float:
+    """Disable Sarvam TTS for a cooldown window after an HTTP 402 quota exhaustion error."""
+    global _SARVAM_TTS_COOLDOWN_UNTIL
+    duration = max(
+        1,
+        int(
+            cooldown_seconds
+            if cooldown_seconds is not None
+            else getattr(config, "SARVAM_TTS_COOLDOWN_SECONDS", 3600)
+        ),
+    )
+    was_active = is_sarvam_tts_in_cooldown()
+    _SARVAM_TTS_COOLDOWN_UNTIL = time.monotonic() + duration
+    if not was_active:
+        logger.warning(
+            "[Sarvam TTS] Quota exhausted (%s); disabling Sarvam TTS for %ds and routing straight to edge-tts.",
+            reason or "HTTP 402",
+            duration,
+        )
+    return _SARVAM_TTS_COOLDOWN_UNTIL
 
 
 async def _sarvam_tts(text: str, language_code: str) -> Optional[str]:
@@ -1140,6 +1224,9 @@ async def _sarvam_tts(text: str, language_code: str) -> Optional[str]:
                 "pace": 1.0,
             },
         )
+        if resp.status_code == 402:
+            activate_sarvam_tts_cooldown(f"HTTP 402: {resp.text}")
+            resp.raise_for_status()
         if resp.status_code >= 400:
             logger.error("[Sarvam TTS] HTTP %s: %s", resp.status_code, resp.text)
             print(f"[Sarvam TTS ERROR] HTTP {resp.status_code}: {resp.text}", flush=True)
@@ -1232,8 +1319,16 @@ def _split_text_for_tts_chunks(text: str, max_chars: int = TTS_CHUNK_TARGET_CHAR
 
     chunks: list[str] = []
     current = ""
-    for part in atomic_parts:
+    for idx, part in enumerate(atomic_parts):
         if not current:
+            current = part
+        elif (
+            len(part) < 60
+            and idx + 1 < len(atomic_parts)
+            and len(current) >= int(max_chars * 0.65)
+            and len(part) + 1 + len(atomic_parts[idx + 1]) <= max_chars + 60
+        ):
+            chunks.append(current)
             current = part
         elif len(current) + 1 + len(part) <= max_chars:
             current = f"{current} {part}"
@@ -1243,9 +1338,20 @@ def _split_text_for_tts_chunks(text: str, max_chars: int = TTS_CHUNK_TARGET_CHAR
     if current:
         chunks.append(current)
 
-    if len(chunks) >= 2 and len(chunks[-1]) < 60 and len(chunks[-2]) + 1 + len(chunks[-1]) <= max_chars + 60:
-        chunks[-2] = f"{chunks[-2]} {chunks[-1]}"
-        chunks.pop()
+    max_merged_chars = max_chars + 60
+    i = 0
+    while i < len(chunks) and len(chunks) > 1:
+        if len(chunks[i]) < 60:
+            if i + 1 < len(chunks) and len(chunks[i]) + 1 + len(chunks[i + 1]) <= max_merged_chars:
+                chunks[i + 1] = f"{chunks[i]} {chunks[i + 1]}"
+                chunks.pop(i)
+                continue
+            if i > 0 and len(chunks[i - 1]) + 1 + len(chunks[i]) <= max_merged_chars:
+                chunks[i - 1] = f"{chunks[i - 1]} {chunks[i]}"
+                chunks.pop(i)
+                i -= 1
+                continue
+        i += 1
 
     return chunks
 
@@ -1346,8 +1452,9 @@ async def _edge_tts(text: str, language_code: str) -> Optional[str]:
 
         async def _run_chunk(chunk_str: str) -> bytes:
             async with sem:
+                chunk_min_bytes = 512 if len(chunk_str) >= 40 else 128
                 return await _synthesize_edge_tts_chunk_with_retry(
-                    chunk_str, voice_name, min_bytes=512
+                    chunk_str, voice_name, min_bytes=chunk_min_bytes
                 )
 
         chunk_audios = await asyncio.gather(*(_run_chunk(c) for c in text_chunks))
@@ -1401,7 +1508,7 @@ async def synthesize_tts_audio(text: str, language_code: str = "kn-IN") -> tuple
     out_audio_mime = "audio/mpeg"
     tts_status = "unavailable"
 
-    if config.has_sarvam():
+    if is_sarvam_tts_enabled():
         try:
             sarvam_b64 = await asyncio.wait_for(
                 _sarvam_tts(speech_text, lang),
@@ -1411,7 +1518,10 @@ async def synthesize_tts_audio(text: str, language_code: str = "kn-IN") -> tuple
                 _store_cached_tts_audio(lang, speech_text, sarvam_b64, "audio/wav", "sarvam")
                 return sarvam_b64, "audio/wav", "sarvam", speech_text
         except Exception as exc:
-            logger.warning("[TTS] Sarvam TTS failed, falling back to edge-tts: %s", exc)
+            if _is_sarvam_quota_error(exc):
+                activate_sarvam_tts_cooldown(str(exc))
+            else:
+                logger.warning("[TTS] Sarvam TTS failed, falling back to edge-tts: %s", exc)
 
     try:
         audio_b64 = await asyncio.wait_for(

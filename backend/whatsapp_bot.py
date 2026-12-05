@@ -894,9 +894,8 @@ async def _deliver_text(from_number: str, text: str, dry_run: bool) -> Dict[str,
 
 
 def _clean_tts_text(text: str) -> str:
-    """Strip Markdown symbols (*, #, _, `) and collapse extra whitespace so edge-tts reads cleanly."""
-    cleaned = re.sub(r"[*_`#]", "", text or "")
-    return re.sub(r"\s+", " ", cleaned).strip()
+    """Strip Markdown symbols and emojis while keeping headings intact as spoken sentences."""
+    return voice._strip_markdown_and_emojis(text)
 
 
 async def send_whatsapp_interactive(recipient_phone: str, interactive_payload: Dict[str, Any], dry_run: bool = False) -> Dict[str, Any]:
@@ -2249,8 +2248,7 @@ async def _send_voice_note_text(
     target_lang = language_code or "kn-IN"
     clean_text = _clean_tts_text(text)
     if len(clean_text) > 450:
-        truncated = clean_text[:450]
-        clean_text = truncated.rsplit(" ", 1)[0].strip() if " " in truncated else truncated
+        clean_text = voice._truncate_speech_text(clean_text, max_len=450)
     if not clean_text:
         print(f"[WhatsApp TTS SKIP] Empty text after stripping markdown (lang={target_lang})", flush=True)
         return None
@@ -2258,11 +2256,14 @@ async def _send_voice_note_text(
     audio_bytes = b""
     audio_b64: Optional[str] = None
     try:
-        if config.has_sarvam():
+        if voice.is_sarvam_tts_enabled():
             try:
                 audio_b64 = await voice._sarvam_tts(clean_text, language_code=target_lang)
             except Exception as sarvam_tts_exc:
-                logger.warning("[WhatsApp TTS] Sarvam TTS failed (%s); falling back to edge-tts", sarvam_tts_exc)
+                if voice._is_sarvam_quota_error(sarvam_tts_exc):
+                    voice.activate_sarvam_tts_cooldown(str(sarvam_tts_exc))
+                else:
+                    logger.warning("[WhatsApp TTS] Sarvam TTS failed (%s); falling back to edge-tts", sarvam_tts_exc)
                 audio_b64 = None
 
         if not audio_b64:
