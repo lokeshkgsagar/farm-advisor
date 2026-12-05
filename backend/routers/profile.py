@@ -82,7 +82,7 @@ def get_land_profile(
     farmer_id: Optional[str] = Query(None),
     phone_number: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    current_user: Dict[str, Any] = Depends(require_role("farmer")),
+    current_user: Dict[str, Any] = Depends(require_role("farmer", "admin")),
 ):
     """Fetch the authenticated farmer's RTC landholding profile (or default unsaved profile)."""
     effective_id, eff_phone = _resolve_authenticated_farmer_id(

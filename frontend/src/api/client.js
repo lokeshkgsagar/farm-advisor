@@ -53,6 +53,10 @@ export const authApi = {
   me: () => api.get('/auth/me'),
 }
 
+export const adminApi = {
+  getOverview: () => api.get('/admin/overview'),
+}
+
 export const commodityApi = {
   getTicker: (state, district, locationName, lat, lon, language) => api.get('/commodities/ticker', {
     params: {

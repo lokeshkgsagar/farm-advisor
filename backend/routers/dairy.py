@@ -2855,7 +2855,7 @@ def get_dairy_security_alerts(
     limit: int = Query(50, ge=1, le=200),
     alert_type: Optional[str] = Query(None, description="Optional TAMPER_ATTEMPT or HARDWARE_MALFUNCTION filter"),
     db: Session = Depends(get_db),
-    _operator: Dict[str, Any] = Depends(require_role("amcs_operator")),
+    _operator: Dict[str, Any] = Depends(require_role("amcs_operator", "admin")),
 ):
     """Return tamper attempts and AMCS hardware calibration/malfunction alerts."""
     q = db.query(models.DairySecurityAlert)
@@ -2872,7 +2872,7 @@ def get_dairy_security_alerts(
 def get_dairy_sms_logs(
     limit: int = Query(15, ge=1, le=100),
     db: Session = Depends(get_db),
-    _operator: Dict[str, Any] = Depends(require_role("amcs_operator")),
+    _operator: Dict[str, Any] = Depends(require_role("amcs_operator", "admin")),
 ):
     """Return recent single-line dairy SMS alerts from sms_outbox_logs."""
     rows = db.query(models.SmsOutboxLog).order_by(models.SmsOutboxLog.id.desc()).limit(limit).all()

@@ -684,7 +684,7 @@ class User(Base):
     )
 
     id = Column(Integer, primary_key=True, index=True)
-    role = Column(String(150), nullable=False, index=True)  # farmer | amcs_operator | agri_shop | service_provider
+    role = Column(String(150), nullable=False, index=True)  # farmer | amcs_operator | agri_shop | service_provider | admin
     full_name = Column(String(150), nullable=False)
     phone_number = Column(String(100), nullable=False, index=True)
     pin_hash = Column(String(128), nullable=False)

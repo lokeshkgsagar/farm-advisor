@@ -75,6 +75,14 @@ const ROLE_BADGE_META = {
     badgeBg: 'bg-amber-600 text-white',
     entityBg: 'bg-white border-amber-200 text-amber-800',
   },
+  admin: {
+    label: 'Admin Gov',
+    shortLabel: 'Admin',
+    icon: ShieldCheck,
+    pillBg: 'bg-slate-900 border-slate-700 text-slate-100',
+    badgeBg: 'bg-emerald-600 text-white',
+    entityBg: 'bg-slate-800 border-slate-700 text-emerald-300',
+  },
 }
 
 export default function Navigation({

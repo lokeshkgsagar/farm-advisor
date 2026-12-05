@@ -13,6 +13,7 @@ import json
 
 from database import engine
 from routers import (
+    admin,
     auth,
     commodities,
     voice,
@@ -88,8 +89,9 @@ app.add_middleware(
 os.makedirs("uploads", exist_ok=True)
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 
-# Authentication & RBAC Router
+# Authentication, Admin Governance & RBAC Routers
 app.include_router(auth.router)
+app.include_router(admin.router)
 
 # Sprint 1 Routers
 app.include_router(commodities.router)

@@ -12,13 +12,16 @@ export const BACKEND_TO_PORTAL_ROLE = {
   amcs_operator: 'milk_collection_center',
   agri_shop: 'shop_owner',
   service_provider: 'service_provider',
+  admin: 'admin',
 }
 
 export const PORTAL_TO_BACKEND_ROLE = {
   farmer: 'farmer',
   milk_collection_center: 'amcs_operator',
+  collection_center: 'amcs_operator',
   shop_owner: 'agri_shop',
   service_provider: 'service_provider',
+  admin: 'admin',
 }
 
 export function normalizeBackendRole(rawRole) {

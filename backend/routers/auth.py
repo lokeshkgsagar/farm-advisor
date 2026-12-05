@@ -1,10 +1,11 @@
 """
 Role-Based Authentication, OTP Dispatch, Registration & JWT RBAC Router.
-Supports 4 commercial roles:
+Supports 4 commercial roles + dedicated admin governance role:
   - farmer
   - amcs_operator
   - agri_shop
   - service_provider
+  - admin
 """
 import base64
 from datetime import datetime, timedelta
@@ -32,7 +33,8 @@ logger = logging.getLogger("auth")
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
-VALID_ROLES = ("farmer", "amcs_operator", "agri_shop", "service_provider")
+PUBLIC_ROLES = ("farmer", "amcs_operator", "agri_shop", "service_provider")
+VALID_ROLES = (*PUBLIC_ROLES, "admin")
 
 ROLE_PERMISSIONS: Dict[str, List[str]] = {
     "farmer": [
@@ -63,6 +65,24 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "view:service_provider_portal",
         "write:business_ledger",
         "view:success_rates",
+    ],
+    "admin": [
+        "view:admin_portal",
+        "view:advisory",
+        "view:markets",
+        "view:weather",
+        "view:news",
+        "view:dairy_passbook",
+        "view:finances",
+        "view:schemes",
+        "view:help_contacts",
+        "view:livestock_pets",
+        "view:amcs_portal",
+        "view:agri_shop_portal",
+        "view:service_provider_portal",
+        "view:security_alerts",
+        "view:sms_logs",
+        "view:audit_logs",
     ],
 }
 
@@ -367,10 +387,11 @@ def require_amcs_operator_or_api_key(
 # REQUEST SCHEMAS
 # ============================================================================
 
-def _validate_role(value: str) -> str:
+def _validate_role(value: str, *, allow_admin: bool = True) -> str:
     cleaned = (value or "").strip().lower()
-    if cleaned not in VALID_ROLES:
-        raise ValueError(f"role must be one of: {', '.join(VALID_ROLES)}")
+    allowed = VALID_ROLES if allow_admin else PUBLIC_ROLES
+    if cleaned not in allowed:
+        raise ValueError(f"role must be one of: {', '.join(allowed)}")
     return cleaned
 
 
@@ -381,7 +402,7 @@ class RequestOtpPayload(BaseModel):
     @field_validator("role")
     @classmethod
     def check_role(cls, v: str) -> str:
-        return _validate_role(v)
+        return _validate_role(v, allow_admin=False)
 
     @field_validator("phone_number")
     @classmethod
@@ -394,7 +415,8 @@ class RequestOtpPayload(BaseModel):
 
 class LoginPayload(BaseModel):
     role: str
-    phone_number: str = Field(..., description="Mobile number or linked entity ID (e.g. DCS-101)")
+    phone_number: Optional[str] = Field(None, description="Mobile number, linked entity ID (e.g. DCS-101), or Admin ID/Email")
+    identifier: Optional[str] = Field(None, description="Alias for phone_number (Admin ID, phone, or email)")
     pin: Optional[str] = None
     otp_code: Optional[str] = None
     society_code: Optional[str] = None
@@ -402,7 +424,7 @@ class LoginPayload(BaseModel):
     @field_validator("role")
     @classmethod
     def check_role(cls, v: str) -> str:
-        return _validate_role(v)
+        return _validate_role(v, allow_admin=True)
 
 
 class RegisterPayload(BaseModel):
@@ -422,7 +444,7 @@ class RegisterPayload(BaseModel):
     @field_validator("role")
     @classmethod
     def check_role(cls, v: str) -> str:
-        return _validate_role(v)
+        return _validate_role(v, allow_admin=False)
 
     @field_validator("pin")
     @classmethod
@@ -575,27 +597,40 @@ def login_user(payload: LoginPayload, db: Session = Depends(get_db)):
     """
     Authenticate via (role, phone_number/entity_id, pin) OR (role, phone_number/entity_id, otp_code).
     For `amcs_operator`, validates `society_code` when supplied.
+    For `admin`, matches Admin ID, email, or phone number and verifies the configured Security PIN/Password.
     """
-    raw_identifier = (payload.phone_number or "").strip()
+    raw_identifier = (payload.phone_number or payload.identifier or "").strip()
     if not raw_identifier:
-        raise HTTPException(status_code=422, detail="Phone number or Member/Entity ID is required")
+        raise HTTPException(status_code=422, detail="Phone number, Member/Entity ID, or Admin ID is required")
 
     norm_phone = normalize_phone_number(raw_identifier)
     upper_id = raw_identifier.upper()
+    lower_id = raw_identifier.lower()
+
+    filters = [
+        models.User.phone_number == norm_phone,
+        models.User.phone_number == raw_identifier,
+        func.upper(models.User.linked_entity_id) == upper_id,
+    ]
+    if payload.role == "admin":
+        filters.append(func.lower(models.User.business_or_license_info) == lower_id)
 
     user = (
         db.query(models.User)
         .filter(
             models.User.role == payload.role,
-            or_(
-                models.User.phone_number == norm_phone,
-                models.User.phone_number == raw_identifier,
-                func.upper(models.User.linked_entity_id) == upper_id,
-            ),
+            or_(*filters),
         )
         .first()
     )
     if not user:
+        if payload.role == "admin":
+            _ensure_not_locked_out("admin", upper_id)
+            _record_login_failure("admin", upper_id)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid Admin credentials. Please check your Admin ID/email/phone and Security PIN.",
+            )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"No {payload.role.replace('_', ' ')} account found for '{raw_identifier}'. Please register first.",
@@ -617,6 +652,12 @@ def login_user(payload: LoginPayload, db: Session = Depends(get_db)):
     pin_val = (payload.pin or "").strip()
     otp_val = (payload.otp_code or "").strip()
 
+    if payload.role == "admin" and not pin_val:
+        raise HTTPException(
+            status_code=422,
+            detail="Security PIN / Password is required for Admin authentication.",
+        )
+
     if not pin_val and not otp_val:
         raise HTTPException(
             status_code=422,
@@ -628,7 +669,7 @@ def login_user(payload: LoginPayload, db: Session = Depends(get_db)):
             _record_login_failure(payload.role, lock_identifier)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid 4-digit PIN. Please try again.",
+                detail="Invalid Security PIN. Please try again." if payload.role == "admin" else "Invalid 4-digit PIN. Please try again.",
             )
     else:
         otp_row = (

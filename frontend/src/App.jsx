@@ -25,6 +25,8 @@ const BusinessPortalPage = lazy(() => import('./pages/BusinessPortalPage'))
 const MilkCollectionCenterPortal = lazy(() => import('./pages/MilkCollectionCenterPortal'))
 const VerifyCertificatePage = lazy(() => import('./pages/VerifyCertificatePage'))
 const LoginPage = lazy(() => import('./pages/LoginPage'))
+const AdminLoginPage = lazy(() => import('./pages/AdminLoginPage'))
+const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'))
 
 function PageFallback() {
   return (
@@ -46,6 +48,18 @@ function parseVerifyCertificateRoute(pathname) {
   }
 }
 
+function isAdminLoginPath(pathname) {
+  return Boolean(pathname && /^\/admin-login\/?$/i.test(pathname))
+}
+
+const ADMIN_PORTAL_SWITCHES = [
+  { id: 'admin', label: 'Admin Overview' },
+  { id: 'farmer', label: 'Farmer View' },
+  { id: 'milk_collection_center', label: 'Milk Center' },
+  { id: 'shop_owner', label: 'Agri-Shop' },
+  { id: 'service_provider', label: 'Service Pro' },
+]
+
 function AppContent() {
   const initialSearchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
   const initialPathname = typeof window !== 'undefined' ? window.location.pathname : ''
@@ -63,6 +77,8 @@ function AppContent() {
   } = useAuth()
 
   const [verifyRoute, setVerifyRoute] = useState(() => parseVerifyCertificateRoute(initialPathname))
+  const [adminLoginRoute, setAdminLoginRoute] = useState(() => isAdminLoginPath(initialPathname))
+  const [adminInspectPortal, setAdminInspectPortal] = useState('admin')
   const [activeTab, setActiveTab] = useState(startsAtDairy ? 'dairy' : 'home')
   const [selectedCommodityModal, setSelectedCommodityModal] = useState(null)
   const [voiceQueryTrigger, setVoiceQueryTrigger] = useState(null)
@@ -87,10 +103,40 @@ function AppContent() {
     if (typeof window === 'undefined') return
     const handlePopState = () => {
       setVerifyRoute(parseVerifyCertificateRoute(window.location.pathname))
+      setAdminLoginRoute(isAdminLoginPath(window.location.pathname))
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
   }, [])
+
+  const isAdminSession = isAuthenticated && role === 'admin'
+  const effectivePortalRole = isAdminSession ? adminInspectPortal : portalRole
+
+  // Reset admin portal inspector to Admin Overview whenever an admin signs in
+  useEffect(() => {
+    if (isAdminSession) {
+      setAdminInspectPortal('admin')
+      if (typeof window !== 'undefined' && isAdminLoginPath(window.location.pathname)) {
+        window.history.replaceState({}, '', '/')
+        setAdminLoginRoute(false)
+      }
+    }
+  }, [isAdminSession])
+
+  const openAdminLogin = () => {
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/admin-login')
+    }
+    setVerifyRoute(null)
+    setAdminLoginRoute(true)
+  }
+
+  const closeAdminLogin = () => {
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/login')
+    }
+    setAdminLoginRoute(false)
+  }
 
   const openCertificateVerifier = (certNumber = '') => {
     const cleaned = String(certNumber || '').trim()
@@ -100,6 +146,7 @@ function AppContent() {
     if (typeof window !== 'undefined') {
       window.history.pushState({}, '', targetPath)
     }
+    setAdminLoginRoute(false)
     setVerifyRoute({ certNumber: cleaned })
   }
 
@@ -108,14 +155,14 @@ function AppContent() {
       window.history.pushState({}, '', '/')
     }
     setVerifyRoute(null)
-    if (isAuthenticated && portalRole === 'farmer') {
+    if (isAuthenticated && effectivePortalRole === 'farmer') {
       setActiveTab('dairy')
     }
   }
 
-  // Check farmer RTC & landholding profile on startup (only when authenticated in Farmer view)
+  // Check farmer RTC & landholding profile on startup (only when authenticated as an actual farmer)
   useEffect(() => {
-    if (!isAuthenticated || portalRole !== 'farmer' || !farmerProfileUserId) return
+    if (!isAuthenticated || role === 'admin' || effectivePortalRole !== 'farmer' || !farmerProfileUserId) return
     const controller = new AbortController()
     profileApi.getLandProfile({ user_id: farmerProfileUserId, phone_number: user?.phone_number }, controller.signal)
       .then(res => {
@@ -165,10 +212,13 @@ function AppContent() {
   }
 
   const renderPage = () => {
-    if (portalRole === 'shop_owner' || portalRole === 'service_provider') {
-      return <BusinessPortalPage portalRole={portalRole} />
+    if (effectivePortalRole === 'admin') {
+      return <AdminDashboardPage onSwitchPortal={(nextPortal) => setAdminInspectPortal(nextPortal)} />
     }
-    if (portalRole === 'milk_collection_center') {
+    if (effectivePortalRole === 'shop_owner' || effectivePortalRole === 'service_provider') {
+      return <BusinessPortalPage portalRole={effectivePortalRole} />
+    }
+    if (effectivePortalRole === 'milk_collection_center') {
       return <MilkCollectionCenterPortal onOpenCertificateVerifier={openCertificateVerifier} />
     }
     switch (activeTab) {
@@ -257,6 +307,16 @@ function AppContent() {
         </div>
       )
     }
+    if (adminLoginRoute) {
+      return (
+        <>
+          <OfflineBanner />
+          <Suspense fallback={<PageFallback />}>
+            <AdminLoginPage onBackToPortals={closeAdminLogin} />
+          </Suspense>
+        </>
+      )
+    }
     return (
       <>
         <OfflineBanner />
@@ -264,6 +324,7 @@ function AppContent() {
           <LoginPage
             initialRole={initialQueryRole}
             onOpenCertificateVerifier={openCertificateVerifier}
+            onOpenAdminLogin={openAdminLogin}
           />
         </Suspense>
       </>
@@ -274,23 +335,60 @@ function AppContent() {
     <Navigation
       activeTab={activeTab}
       onTabChange={handleTabChange}
-      portalRole={portalRole}
+      portalRole={effectivePortalRole}
       user={user}
       authRole={role}
-      onSwitchRole={handleSwitchRoleOrAccount}
+      onSwitchRole={isAdminSession ? () => setAdminInspectPortal('admin') : handleSwitchRoleOrAccount}
       onLogout={() => logout('')}
       unreadNotificationsCount={unreadNotificationsCount}
       onOpenNotifications={() => setIsNotificationOpen(true)}
     >
       <OfflineBanner />
 
+      {/* Authoritative Admin Governance Mode Banner with Quick Portal Switcher */}
+      {isAdminSession && (
+        <div className="bg-slate-900 border-b border-slate-800 px-3 sm:px-5 py-2 text-white">
+          <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-bold text-[10px] uppercase tracking-wider">
+                Admin Mode
+              </span>
+              <span className="text-slate-300 font-medium hidden sm:inline">
+                Inspect any portal or return to Governance Overview:
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {ADMIN_PORTAL_SWITCHES.map((sw) => {
+                const active = adminInspectPortal === sw.id
+                return (
+                  <button
+                    key={sw.id}
+                    type="button"
+                    onClick={() => setAdminInspectPortal(sw.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                      active
+                        ? 'bg-emerald-600 text-white shadow-2xs'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white border border-slate-700'
+                    }`}
+                  >
+                    {sw.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Sticky ticker at very top (inside shell, below app header) */}
-      <ErrorBoundary sectionName="Commodity Ticker">
-        <CommodityTicker onSelectCommodity={handleSelectCommodity} />
-      </ErrorBoundary>
+      {effectivePortalRole !== 'admin' && (
+        <ErrorBoundary sectionName="Commodity Ticker">
+          <CommodityTicker onSelectCommodity={handleSelectCommodity} />
+        </ErrorBoundary>
+      )}
 
       {/* Main page content */}
-      <ErrorBoundary sectionName="Main View" key={`${portalRole}-${activeTab}`}>
+      <ErrorBoundary sectionName="Main View" key={`${effectivePortalRole}-${activeTab}`}>
         <Suspense fallback={<PageFallback />}>
           {renderPage()}
         </Suspense>

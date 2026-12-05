@@ -54,7 +54,7 @@ def get_ledger(
     crop_tag: Optional[str] = Query(None, description="Paddy, Areca, Ginger, Corn, General/Household"),
     entry_type: Optional[str] = Query(None, description="expense or revenue"),
     db: Session = Depends(get_db),
-    current_user: Dict[str, Any] = Depends(require_role("farmer")),
+    current_user: Dict[str, Any] = Depends(require_role("farmer", "admin")),
 ):
     """
     Returns ledger entries and computes the comprehensive Whole-Year Farm & Household Balance Sheet.
@@ -313,7 +313,7 @@ def get_profit_comparison(
     soil_type: Optional[str] = Query("Red Sandy Loam", description="Selected Soil Type"),
     temp_c: Optional[float] = Query(27.0, description="Ambient or forecast temperature"),
     db: Session = Depends(get_db),
-    current_user: Dict[str, Any] = Depends(require_role("farmer")),
+    current_user: Dict[str, Any] = Depends(require_role("farmer", "admin")),
 ):
     """
     Crop Profit-Ratio Engine & Weather/Soil Alternative Comparator.

@@ -65,6 +65,12 @@ AMCS_API_KEY: str = _RAW_AMCS_API_KEY or _DEFAULT_AMCS_KEY_FALLBACK
 _INITIAL_JWT_SECRET: str = JWT_SECRET
 _INITIAL_AMCS_API_KEY: str = AMCS_API_KEY
 
+# Admin Governance Account Configuration (env-configurable with safe dev defaults)
+ADMIN_LOGIN_ID: str = os.getenv("ADMIN_LOGIN_ID", "ADMIN-KA-01").strip() or "ADMIN-KA-01"
+ADMIN_PIN: str = os.getenv("ADMIN_PIN", "1234").strip() or "1234"
+ADMIN_EMAIL: str = os.getenv("ADMIN_EMAIL", "admin@farmadvisor.in").strip() or "admin@farmadvisor.in"
+ADMIN_PHONE: str = os.getenv("ADMIN_PHONE", "+919900000001").strip() or "+919900000001"
+
 # OTP & PIN brute-force protection
 OTP_RATE_LIMIT_MAX: int = int(os.getenv("OTP_RATE_LIMIT_MAX", "5") or "5")
 OTP_RATE_LIMIT_WINDOW_SECONDS: int = int(os.getenv("OTP_RATE_LIMIT_WINDOW_SECONDS", "900") or "900")

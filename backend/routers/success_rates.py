@@ -166,7 +166,7 @@ def get_business_ledger(
     business_name: Optional[str] = Query(None),
     district: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    _user: Dict[str, Any] = Depends(require_role("agri_shop", "service_provider")),
+    _user: Dict[str, Any] = Depends(require_role("agri_shop", "service_provider", "admin")),
 ):
     """Return daily sales/job entries, profit balance sheet summary, and public success metrics."""
     q = db.query(models.BusinessLedgerEntry)

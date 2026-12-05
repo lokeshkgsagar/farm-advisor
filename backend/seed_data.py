@@ -3057,8 +3057,38 @@ def seed_catalog_and_success_rates(db):
         db.commit()
 
 
+def _resolve_admin_seed_fields():
+    """Resolve Admin Governance user fields from environment / config."""
+    import config
+
+    login_id = (os.getenv("ADMIN_LOGIN_ID") or getattr(config, "ADMIN_LOGIN_ID", "ADMIN-KA-01") or "ADMIN-KA-01").strip()
+    admin_pin = (os.getenv("ADMIN_PIN") or getattr(config, "ADMIN_PIN", "1234") or "1234").strip()
+    admin_email = (os.getenv("ADMIN_EMAIL") or getattr(config, "ADMIN_EMAIL", "admin@farmadvisor.in") or "admin@farmadvisor.in").strip()
+    admin_phone = (os.getenv("ADMIN_PHONE") or getattr(config, "ADMIN_PHONE", "+919900000001") or "+919900000001").strip()
+
+    entity_id = login_id
+    if "@" in login_id:
+        admin_email = login_id
+        entity_id = "ADMIN-KA-01"
+    else:
+        digits = "".join(ch for ch in login_id if ch.isdigit())
+        if len(digits) >= 10 and login_id.lstrip("+").isdigit():
+            admin_phone = f"+91{digits[-10:]}" if len(digits) == 10 else f"+{digits}"
+            entity_id = "ADMIN-KA-01"
+
+    return {
+        "role": "admin",
+        "full_name": "Platform Administrator",
+        "phone_number": admin_phone,
+        "pin_hash": hash_pin_salted(admin_pin, "seed_admin_salt_01"),
+        "village_or_city": "Bengaluru HQ, Karnataka",
+        "linked_entity_id": entity_id,
+        "business_or_license_info": admin_email,
+    }
+
+
 def seed_users(db):
-    """Seed default commercial role accounts idempotently."""
+    """Seed default commercial role accounts and Platform Admin idempotently."""
     seeded_users = [
         {
             "role": "farmer",
@@ -3108,6 +3138,21 @@ def seed_users(db):
         db.add(models.User(**su, is_verified=True))
         existing_pairs.add((su["phone_number"], su["role"]))
         added = True
+
+    admin_data = _resolve_admin_seed_fields()
+    existing_admin = db.query(models.User).filter(models.User.role == "admin").first()
+    if existing_admin is None:
+        db.add(models.User(**admin_data, is_verified=True))
+        added = True
+    else:
+        changed = False
+        for field in ("phone_number", "linked_entity_id", "business_or_license_info", "pin_hash"):
+            if getattr(existing_admin, field) != admin_data[field]:
+                setattr(existing_admin, field, admin_data[field])
+                changed = True
+        if changed:
+            added = True
+
     if added:
         db.commit()
 

@@ -1,0 +1,504 @@
+import React, { useState, useEffect, useCallback } from 'react'
+import {
+  ShieldCheck,
+  Users,
+  Tractor,
+  Milk,
+  Store,
+  Wrench,
+  Bell,
+  Award,
+  Activity,
+  RefreshCw,
+  AlertTriangle,
+  FileText,
+  MessageSquare,
+  CheckCircle2,
+  XCircle,
+  ArrowRight,
+  Loader2,
+  Database,
+} from 'lucide-react'
+import { adminApi } from '../api/client'
+import { useAuth } from '../context/AuthContext'
+
+const PORTAL_INSPECT_CARDS = [
+  {
+    portalRole: 'farmer',
+    label: 'Farmer View',
+    desc: 'Advisory, Markets, Weather, Dairy Passbook & Finance',
+    icon: Tractor,
+    accent: 'border-emerald-200 bg-emerald-50/70 hover:border-emerald-400 text-emerald-900',
+    iconBg: 'bg-emerald-600 text-white',
+  },
+  {
+    portalRole: 'milk_collection_center',
+    label: 'Milk Collection Center',
+    desc: 'AMCS Sync, Members, Security Alerts & Yield Certs',
+    icon: Milk,
+    accent: 'border-blue-200 bg-blue-50/70 hover:border-blue-400 text-blue-900',
+    iconBg: 'bg-blue-600 text-white',
+  },
+  {
+    portalRole: 'shop_owner',
+    label: 'Agri-Shop Owner',
+    desc: 'Sales & Stock Ledger, Farmer Credit & Trust Scores',
+    icon: Store,
+    accent: 'border-indigo-200 bg-indigo-50/70 hover:border-indigo-400 text-indigo-900',
+    iconBg: 'bg-indigo-600 text-white',
+  },
+  {
+    portalRole: 'service_provider',
+    label: 'Service Provider',
+    desc: 'Field Jobs, Parts vs. Profit & Verified Ratings',
+    icon: Wrench,
+    accent: 'border-amber-200 bg-amber-50/70 hover:border-amber-400 text-amber-900',
+    iconBg: 'bg-amber-600 text-white',
+  },
+]
+
+const ROLE_LABELS = {
+  farmer: { label: 'Farmer', cls: 'bg-emerald-100 text-emerald-800' },
+  amcs_operator: { label: 'Milk Center', cls: 'bg-blue-100 text-blue-800' },
+  agri_shop: { label: 'Agri-Shop', cls: 'bg-indigo-100 text-indigo-800' },
+  service_provider: { label: 'Service Pro', cls: 'bg-amber-100 text-amber-800' },
+  admin: { label: 'Admin', cls: 'bg-slate-800 text-emerald-300' },
+}
+
+export default function AdminDashboardPage({ onSwitchPortal }) {
+  const { user } = useAuth()
+  const [overview, setOverview] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [auditTab, setAuditTab] = useState('security') // 'security' | 'pours' | 'sms'
+
+  const loadOverview = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await adminApi.getOverview()
+      setOverview(res.data)
+    } catch (err) {
+      setError(err?.response?.data?.detail || 'Failed to load Admin Governance overview.')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadOverview()
+  }, [loadOverview])
+
+  const users = overview?.users || { total: 0, verified: 0, by_role: {}, recent: [] }
+  const stats = overview?.stats || {}
+  const alerts = overview?.alerts || {}
+  const auditLogs = overview?.audit_logs || { security_alerts: [], pour_audits: [], sms_logs: [] }
+  const system = overview?.system || {}
+
+  return (
+    <div className="max-w-6xl mx-auto px-3.5 sm:px-6 py-5 space-y-5">
+      {/* Executive Header */}
+      <section className="rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950 text-white p-5 sm:p-6 shadow-lg border border-slate-800">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-6 h-6 text-emerald-400" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg sm:text-xl font-extrabold tracking-tight">
+                  Platform Governance & System Overview
+                </h2>
+                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                  role=&quot;admin&quot;
+                </span>
+              </div>
+              <p className="text-xs text-slate-300 mt-1">
+                Signed in as <span className="font-bold text-white">{user?.full_name || 'Platform Administrator'}</span>
+                {user?.linked_entity_id ? ` · ${user.linked_entity_id}` : ''}
+                {system?.env ? ` · ENV: ${system.env}` : ''}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={loadOverview}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-100 transition-colors disabled:opacity-60"
+          >
+            {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />}
+            <span>Refresh Telemetry</span>
+          </button>
+        </div>
+
+        {/* Quick Portal Inspector Row */}
+        <div className="mt-5 pt-4 border-t border-slate-800">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">
+            Quick Portal Inspector — Switch View Anytime
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {PORTAL_INSPECT_CARDS.map((p) => {
+              const Icon = p.icon
+              return (
+                <button
+                  key={p.portalRole}
+                  type="button"
+                  onClick={() => onSwitchPortal?.(p.portalRole)}
+                  className="text-left rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 hover:border-emerald-500/50 p-3 transition-all flex items-center justify-between gap-2.5 group"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${p.iconBg}`}>
+                      <Icon className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white truncate">{p.label}</p>
+                      <p className="text-[10px] text-slate-400 truncate">{p.desc}</p>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-400 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </section>
+
+      {error && (
+        <div className="bg-red-50 border border-red-200 text-red-800 rounded-xl px-4 py-3 text-xs font-semibold flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {/* System Metrics Grid */}
+      <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="bg-white rounded-2xl border border-gray-200 p-3.5 shadow-2xs">
+          <div className="flex items-center justify-between text-gray-500 text-[11px] font-bold">
+            <span>Total Users</span>
+            <Users className="w-4 h-4 text-emerald-600" />
+          </div>
+          <p className="text-2xl font-extrabold text-gray-900 mt-1">{users.total ?? 0}</p>
+          <p className="text-[10px] text-emerald-700 font-semibold mt-0.5">
+            {users.verified ?? 0} verified accounts
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-gray-200 p-3.5 shadow-2xs">
+          <div className="flex items-center justify-between text-gray-500 text-[11px] font-bold">
+            <span>Dairy Members</span>
+            <Milk className="w-4 h-4 text-blue-600" />
+          </div>
+          <p className="text-2xl font-extrabold text-gray-900 mt-1">{stats.dairy_members ?? 0}</p>
+          <p className="text-[10px] text-blue-700 font-semibold mt-0.5">
+            {stats.dairy_pours ?? 0} pours · {stats.dairy_litres_total ?? 0} L
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-gray-200 p-3.5 shadow-2xs">
+          <div className="flex items-center justify-between text-gray-500 text-[11px] font-bold">
+            <span>Yield Certs</span>
+            <Award className="w-4 h-4 text-emerald-600" />
+          </div>
+          <p className="text-2xl font-extrabold text-gray-900 mt-1">{stats.certificates ?? 0}</p>
+          <p className="text-[10px] text-gray-500 font-medium mt-0.5">SHA-256 sealed</p>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-gray-200 p-3.5 shadow-2xs">
+          <div className="flex items-center justify-between text-gray-500 text-[11px] font-bold">
+            <span>Business Ledger</span>
+            <Store className="w-4 h-4 text-indigo-600" />
+          </div>
+          <p className="text-2xl font-extrabold text-gray-900 mt-1">{stats.business_ledger_entries ?? 0}</p>
+          <p className="text-[10px] text-gray-500 font-medium mt-0.5">
+            {stats.verified_reviews ?? 0} verified reviews
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-gray-200 p-3.5 shadow-2xs">
+          <div className="flex items-center justify-between text-gray-500 text-[11px] font-bold">
+            <span>Farm Ledger</span>
+            <Database className="w-4 h-4 text-amber-600" />
+          </div>
+          <p className="text-2xl font-extrabold text-gray-900 mt-1">{stats.farm_ledger_entries ?? 0}</p>
+          <p className="text-[10px] text-gray-500 font-medium mt-0.5">
+            {stats.schemes ?? 0} schemes · {stats.commodities ?? 0} crops
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-gray-200 p-3.5 shadow-2xs">
+          <div className="flex items-center justify-between text-gray-500 text-[11px] font-bold">
+            <span>Daily Alerts</span>
+            <Bell className="w-4 h-4 text-rose-600" />
+          </div>
+          <p className="text-2xl font-extrabold text-gray-900 mt-1">{alerts.today_dispatched ?? 0}</p>
+          <p className="text-[10px] text-gray-500 font-medium mt-0.5">
+            IST {alerts.today_ist || 'Today'} · {alerts.total_dispatched ?? 0} total
+          </p>
+        </div>
+      </section>
+
+      {/* Role Breakdown & Daily Alert Trigger Status */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Role Counts & Directory */}
+        <section className="lg:col-span-7 bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden">
+          <div className="px-4 py-3 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-extrabold text-gray-900 flex items-center gap-2">
+              <Users className="w-4 h-4 text-emerald-600" />
+              <span>User Counts by Role & Directory</span>
+            </h3>
+            <div className="flex flex-wrap gap-1.5">
+              {Object.entries(users.by_role || {}).map(([roleKey, count]) => {
+                const meta = ROLE_LABELS[roleKey] || { label: roleKey, cls: 'bg-gray-100 text-gray-700' }
+                return (
+                  <span key={roleKey} className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${meta.cls}`}>
+                    {meta.label}: {count}
+                  </span>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto max-h-72 overflow-y-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="bg-slate-50 text-[10px] uppercase text-gray-500 sticky top-0">
+                <tr>
+                  <th className="px-4 py-2 font-bold">User</th>
+                  <th className="px-3 py-2 font-bold">Role</th>
+                  <th className="px-3 py-2 font-bold">Entity ID</th>
+                  <th className="px-3 py-2 font-bold">Location</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {(users.recent || []).map((u) => {
+                  const meta = ROLE_LABELS[u.role] || { label: u.role, cls: 'bg-gray-100 text-gray-700' }
+                  return (
+                    <tr key={u.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-2.5">
+                        <p className="font-bold text-gray-900">{u.full_name}</p>
+                        <p className="text-[10px] font-mono text-gray-500">{u.masked_phone}</p>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${meta.cls}`}>
+                          {meta.label}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-[11px] text-gray-700">
+                        {u.linked_entity_id || '—'}
+                      </td>
+                      <td className="px-3 py-2.5 text-[11px] text-gray-600">
+                        {u.village_or_city || '—'}
+                      </td>
+                    </tr>
+                  )
+                })}
+                {(!users.recent || users.recent.length === 0) && (
+                  <tr>
+                    <td colSpan={4} className="px-4 py-6 text-center text-gray-400">
+                      {loading ? 'Loading users...' : 'No registered users found.'}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* Daily Alert Trigger Status */}
+        <section className="lg:col-span-5 bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden flex flex-col">
+          <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
+            <h3 className="text-sm font-extrabold text-gray-900 flex items-center gap-2">
+              <Activity className="w-4 h-4 text-emerald-600" />
+              <span>Daily Alert Trigger Status</span>
+            </h3>
+            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+              IST {alerts.today_ist || '—'}
+            </span>
+          </div>
+
+          <div className="p-4 space-y-3 flex-1">
+            <div className="grid grid-cols-2 gap-2.5 text-xs">
+              <div className="rounded-xl border border-gray-200 bg-slate-50 p-2.5">
+                <span className="text-[10px] font-bold text-gray-500 uppercase">Cron Auth Gate</span>
+                <div className="mt-1 flex items-center gap-1.5 font-bold">
+                  {alerts.cron_secret_configured ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      <span className="text-emerald-800">CRON_SECRET Set</span>
+                    </>
+                  ) : (
+                    <>
+                      <XCircle className="w-3.5 h-3.5 text-amber-600" />
+                      <span className="text-amber-800">Not Configured</span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-gray-200 bg-slate-50 p-2.5">
+                <span className="text-[10px] font-bold text-gray-500 uppercase">WhatsApp API</span>
+                <div className="mt-1 flex items-center gap-1.5 font-bold">
+                  <span className={`w-2 h-2 rounded-full ${alerts.whatsapp_configured ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                  <span className="text-gray-800">
+                    {alerts.whatsapp_configured ? 'Live Cloud API' : 'Local / Demo Mode'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-xs bg-emerald-50/70 border border-emerald-200 rounded-xl px-3 py-2">
+              <span className="font-semibold text-emerald-900">Active WhatsApp Sessions</span>
+              <span className="font-extrabold text-emerald-800">{alerts.active_whatsapp_sessions ?? 0}</span>
+            </div>
+
+            <div>
+              <p className="text-[11px] font-bold text-gray-500 uppercase mb-1.5">
+                Recent Daily Dispatches
+              </p>
+              <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                {(alerts.recent_dispatches || []).map((d) => (
+                  <div key={d.id} className="flex items-center justify-between gap-2 text-[11px] bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5">
+                    <div className="min-w-0">
+                      <span className="font-mono font-bold text-gray-800">{d.masked_phone}</span>
+                      <span className="ml-1.5 text-gray-500">({d.alert_type})</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[10px] text-gray-500">{d.alert_date_ist}</span>
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                        {d.delivery_status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+                {(!alerts.recent_dispatches || alerts.recent_dispatches.length === 0) && (
+                  <p className="text-xs text-gray-400 italic py-2">
+                    No daily alerts dispatched yet.
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {/* Audit & Security Logs */}
+      <section className="bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden">
+        <div className="px-4 py-3 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-extrabold text-gray-900 flex items-center gap-2">
+            <FileText className="w-4 h-4 text-emerald-600" />
+            <span>Governance Audit & Security Logs</span>
+          </h3>
+
+          <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-xl border border-gray-200">
+            <button
+              type="button"
+              onClick={() => setAuditTab('security')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
+                auditTab === 'security' ? 'bg-slate-900 text-white' : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              Security Alerts ({auditLogs.security_alerts?.length || 0})
+            </button>
+            <button
+              type="button"
+              onClick={() => setAuditTab('pours')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
+                auditTab === 'pours' ? 'bg-slate-900 text-white' : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              Pour Audits ({auditLogs.pour_audits?.length || 0})
+            </button>
+            <button
+              type="button"
+              onClick={() => setAuditTab('sms')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
+                auditTab === 'sms' ? 'bg-slate-900 text-white' : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              SMS Outbox ({auditLogs.sms_logs?.length || 0})
+            </button>
+          </div>
+        </div>
+
+        <div className="p-4 max-h-80 overflow-y-auto">
+          {auditTab === 'security' && (
+            <div className="space-y-2">
+              {(auditLogs.security_alerts || []).map((a) => (
+                <div key={a.id} className="rounded-xl border border-red-200 bg-red-50/50 p-3 text-xs flex flex-wrap items-start justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-red-800">{a.alert_type}</span>
+                      {a.farmer_id && (
+                        <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-red-200 text-red-700">
+                          {a.farmer_id}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-gray-700">{a.details}</p>
+                  </div>
+                  <span className="text-[10px] text-gray-500 font-mono">
+                    {a.created_at ? a.created_at.slice(0, 19).replace('T', ' ') : ''}
+                  </span>
+                </div>
+              ))}
+              {(!auditLogs.security_alerts || auditLogs.security_alerts.length === 0) && (
+                <p className="text-xs text-gray-400 text-center py-6">
+                  No security or tamper alerts recorded.
+                </p>
+              )}
+            </div>
+          )}
+
+          {auditTab === 'pours' && (
+            <div className="space-y-2">
+              {(auditLogs.pour_audits || []).map((p) => (
+                <div key={p.id} className="rounded-xl border border-gray-200 bg-slate-50 p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-bold text-gray-900">
+                      Pour #{p.pour_id} ({p.farmer_id || 'Unknown'}) · {p.old_litres}L → {p.new_litres}L
+                    </p>
+                    <p className="text-gray-600 mt-0.5">
+                      Reason: {p.reason} · Edited by {p.edited_by}
+                    </p>
+                  </div>
+                  <span className="text-[10px] font-mono text-gray-500">
+                    ₹{p.old_amount} → ₹{p.new_amount}
+                  </span>
+                </div>
+              ))}
+              {(!auditLogs.pour_audits || auditLogs.pour_audits.length === 0) && (
+                <p className="text-xs text-gray-400 text-center py-6">
+                  No immutable pour audits recorded.
+                </p>
+              )}
+            </div>
+          )}
+
+          {auditTab === 'sms' && (
+            <div className="space-y-2">
+              {(auditLogs.sms_logs || []).map((s) => (
+                <div key={s.id} className="rounded-xl border border-gray-200 bg-slate-50 p-3 text-xs flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <MessageSquare className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span className="font-mono font-bold text-gray-800">{s.masked_phone}</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">
+                        {s.provider} · {s.status}
+                      </span>
+                    </div>
+                    <p className="text-gray-700 mt-1 break-words">{s.message_text}</p>
+                  </div>
+                </div>
+              ))}
+              {(!auditLogs.sms_logs || auditLogs.sms_logs.length === 0) && (
+                <p className="text-xs text-gray-400 text-center py-6">
+                  No SMS outbox logs recorded.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  )
+}

@@ -1,0 +1,222 @@
+"""
+Platform Admin Governance & System Overview Router.
+Strictly restricted to authenticated `role="admin"` JWT sessions.
+"""
+from typing import Any, Dict, List
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+import config
+from database import get_db
+import models
+from routers.alerts import get_current_ist_date
+from routers.auth import mask_phone_number, require_role
+
+router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+
+@router.get("/overview")
+def get_admin_overview(
+    db: Session = Depends(get_db),
+    current_admin: Dict[str, Any] = Depends(require_role("admin")),
+):
+    """
+    Return system-wide governance metrics:
+    - User directory counts & breakdown by role
+    - Platform operational counters (dairy, ledger, certificates, schemes, reviews)
+    - Daily WhatsApp alert dispatch status & recent dispatches
+    - Security tamper alerts, immutable pour edits & SMS outbox logs
+    """
+    role_rows = (
+        db.query(models.User.role, func.count(models.User.id))
+        .group_by(models.User.role)
+        .all()
+    )
+    by_role: Dict[str, int] = {
+        "farmer": 0,
+        "amcs_operator": 0,
+        "agri_shop": 0,
+        "service_provider": 0,
+        "admin": 0,
+    }
+    for role_name, count in role_rows:
+        by_role[str(role_name)] = int(count or 0)
+
+    total_users = sum(by_role.values())
+    verified_users = int(
+        db.query(func.count(models.User.id))
+        .filter(models.User.is_verified == True)  # noqa: E712
+        .scalar()
+        or 0
+    )
+
+    recent_users_rows = (
+        db.query(models.User)
+        .order_by(models.User.id.desc())
+        .limit(25)
+        .all()
+    )
+    recent_users: List[Dict[str, Any]] = [
+        {
+            "id": u.id,
+            "role": u.role,
+            "full_name": u.full_name,
+            "masked_phone": mask_phone_number(u.phone_number),
+            "linked_entity_id": u.linked_entity_id,
+            "village_or_city": u.village_or_city,
+            "business_or_license_info": u.business_or_license_info,
+            "is_verified": bool(u.is_verified),
+            "created_at": u.created_at.isoformat() if u.created_at else None,
+        }
+        for u in recent_users_rows
+    ]
+
+    dairy_members = int(db.query(func.count(models.DairyMember.id)).scalar() or 0)
+    dairy_pours = int(db.query(func.count(models.DairyCollectionLog.id)).scalar() or 0)
+    dairy_litres_total = round(
+        float(db.query(func.coalesce(func.sum(models.DairyCollectionLog.litres), 0.0)).scalar() or 0.0),
+        2,
+    )
+    certificates = int(db.query(func.count(models.MilkYieldCertificate.id)).scalar() or 0)
+    commodities = int(db.query(func.count(models.Commodity.id)).scalar() or 0)
+    schemes = int(db.query(func.count(models.Notification.id)).scalar() or 0)
+    business_ledger_entries = int(db.query(func.count(models.BusinessLedgerEntry.id)).scalar() or 0)
+    farm_ledger_entries = int(db.query(func.count(models.FarmLedgerEntry.id)).scalar() or 0)
+    verified_reviews = int(db.query(func.count(models.VerifiedReview.id)).scalar() or 0)
+    sms_outbox = int(db.query(func.count(models.SmsOutboxLog.id)).scalar() or 0)
+
+    today_ist = get_current_ist_date()
+    today_dispatched = int(
+        db.query(func.count(models.DailyAlertDispatchLog.id))
+        .filter(models.DailyAlertDispatchLog.alert_date_ist == today_ist)
+        .scalar()
+        or 0
+    )
+    total_dispatched = int(db.query(func.count(models.DailyAlertDispatchLog.id)).scalar() or 0)
+    active_whatsapp_sessions = int(db.query(func.count(models.WhatsAppUserSession.phone_number)).scalar() or 0)
+
+    recent_dispatch_rows = (
+        db.query(models.DailyAlertDispatchLog)
+        .order_by(models.DailyAlertDispatchLog.id.desc())
+        .limit(15)
+        .all()
+    )
+    recent_dispatches = [
+        {
+            "id": d.id,
+            "masked_phone": mask_phone_number(d.phone_number),
+            "alert_type": d.alert_type,
+            "alert_date_ist": d.alert_date_ist.isoformat() if d.alert_date_ist else None,
+            "scheme_code": d.scheme_code,
+            "delivery_status": d.delivery_status,
+            "created_at": d.created_at.isoformat() if d.created_at else None,
+        }
+        for d in recent_dispatch_rows
+    ]
+
+    security_alert_rows = (
+        db.query(models.DairySecurityAlert)
+        .order_by(models.DairySecurityAlert.id.desc())
+        .limit(20)
+        .all()
+    )
+    security_alerts = [
+        {
+            "id": a.id,
+            "alert_type": a.alert_type,
+            "farmer_id": a.farmer_id,
+            "pour_id": a.pour_id,
+            "details": a.details,
+            "operator_name": a.operator_name,
+            "sms_dispatched": bool(a.sms_dispatched),
+            "created_at": a.created_at.isoformat() if a.created_at else None,
+        }
+        for a in security_alert_rows
+    ]
+
+    pour_audit_rows = (
+        db.query(models.DairyPourAudit)
+        .order_by(models.DairyPourAudit.id.desc())
+        .limit(20)
+        .all()
+    )
+    pour_audits = [
+        {
+            "id": p.id,
+            "pour_id": p.pour_id,
+            "farmer_id": p.farmer_id,
+            "old_litres": p.old_litres,
+            "new_litres": p.new_litres,
+            "old_amount": p.old_amount,
+            "new_amount": p.new_amount,
+            "reason": p.reason,
+            "edited_by": p.edited_by,
+            "created_at": p.created_at.isoformat() if p.created_at else None,
+        }
+        for p in pour_audit_rows
+    ]
+
+    sms_rows = (
+        db.query(models.SmsOutboxLog)
+        .order_by(models.SmsOutboxLog.id.desc())
+        .limit(12)
+        .all()
+    )
+    sms_logs = [
+        {
+            "id": s.id,
+            "masked_phone": mask_phone_number(s.recipient_phone),
+            "message_text": s.message_text,
+            "provider": s.provider,
+            "status": s.status,
+            "created_at": s.created_at.isoformat() if s.created_at else None,
+        }
+        for s in sms_rows
+    ]
+
+    return {
+        "admin": {
+            "id": current_admin.get("id"),
+            "full_name": current_admin.get("full_name"),
+            "linked_entity_id": current_admin.get("linked_entity_id"),
+            "email": current_admin.get("business_or_license_info"),
+        },
+        "users": {
+            "total": total_users,
+            "verified": verified_users,
+            "by_role": by_role,
+            "recent": recent_users,
+        },
+        "stats": {
+            "dairy_members": dairy_members,
+            "dairy_pours": dairy_pours,
+            "dairy_litres_total": dairy_litres_total,
+            "certificates": certificates,
+            "commodities": commodities,
+            "schemes": schemes,
+            "business_ledger_entries": business_ledger_entries,
+            "farm_ledger_entries": farm_ledger_entries,
+            "verified_reviews": verified_reviews,
+            "sms_outbox": sms_outbox,
+        },
+        "alerts": {
+            "today_ist": today_ist.isoformat(),
+            "cron_secret_configured": bool(getattr(config, "CRON_SECRET", "")),
+            "whatsapp_configured": config.has_whatsapp(),
+            "today_dispatched": today_dispatched,
+            "total_dispatched": total_dispatched,
+            "active_whatsapp_sessions": active_whatsapp_sessions,
+            "recent_dispatches": recent_dispatches,
+        },
+        "audit_logs": {
+            "security_alerts": security_alerts,
+            "pour_audits": pour_audits,
+            "sms_logs": sms_logs,
+        },
+        "system": {
+            "env": config._effective_env_name(),
+            "api_status": config.api_status_pill(),
+        },
+    }
