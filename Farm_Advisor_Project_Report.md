@@ -203,7 +203,7 @@ Farm Advisor unifies six core pillars into a single low-friction system: (1) a 4
 
 ### 1.1.4 Scope of the project
 
-The project scope encompasses full-stack implementation of the FastAPI REST backend (12 modular routers plus WhatsApp Cloud API webhook), a 27-table SQLite database managed via SQLAlchemy 2.0 ORM, a responsive React 18 Progressive Web App with Recharts visualizations and I18n localization, automated pytest verification scripts, and an interactive WhatsApp simulation harness for offline demonstration.
+The project scope encompasses full-stack implementation of the FastAPI REST backend (17 modular routers plus WhatsApp Cloud API webhook), a 44-table SQLite/PostgreSQL database managed via SQLAlchemy 2.0 ORM and Alembic migrations (42 ORM models plus `scheme_alerts_cache` and `alembic_version`), a responsive code-split React 18 Progressive Web App with Recharts visualizations and 10-language I18n localization, automated pytest verification scripts, and an interactive WhatsApp simulation harness for offline demonstration.
 
 
 ## 1.2 SOFTWARE AND HARDWARE REQUIREMENTS
@@ -324,12 +324,12 @@ This manual ecosystem suffers from conflict of interest at input shops, delayed 
 
 ### 3.2.1 System architecture
 
-The proposed Farm Advisor platform employs a four-tier decoupled architecture: (1) an Ingress Layer comprising the React 18 PWA and Meta WhatsApp Cloud API v26.0 webhook; (2) an asynchronous FastAPI Processing Core orchestrating Sarvam STT/TTS, Edge-TTS, FFmpeg Opus transcoding, and Pillow image normalization; (3) a Gemini AI Reasoning Layer implementing 4-mode structured vision analysis and a 5-tool agentic loop; and (4) a Data & Ground-Truth Layer combining a 27-table SQLite database with Open-Meteo, Agmarknet (data.gov.in), and Nominatim OpenStreetMap services.
+The proposed Farm Advisor platform employs a four-tier decoupled architecture: (1) an Ingress Layer comprising the React 18 PWA and Meta WhatsApp Cloud API v26.0 webhook; (2) an asynchronous FastAPI Processing Core orchestrating Sarvam STT/TTS, Edge-TTS, FFmpeg Opus transcoding, and Pillow image normalization; (3) a Gemini AI Reasoning Layer implementing 4-mode structured vision analysis and a 5-tool agentic loop; and (4) a Data & Ground-Truth Layer combining a 44-table SQLite/PostgreSQL database with Open-Meteo, Agmarknet (data.gov.in), and Nominatim OpenStreetMap services.
 
 
 ### 3.2.2 Features and functionalities
 
-The system delivers 12 integrated API routers and 8 primary UI views: Home (Commodity Ticker + 4-Mode Smart Scanner + Quick Stats), Weather (16-day forecast + localized Action Advisory Banner), Markets (14-day trends, cross-mandi arbitrage, 6-year seasonal charts), Agri News (9 curated categories), Dairy (multi-state procurement rates, Fat/SNF payout calculator, breeds, feed plans, sire matching, disease triage, vet directory, cattle market), Finances (balance sheet ledger, crop profit comparator, credit advisory, wealth allocation, PAN loan tracker, investment planner, FD/SIP calculator), Help & Contacts, Livestock & Pets Marketplace, plus the slide-over Notification & Scheme Drawer and WhatsApp Simulator.
+The system delivers 17 integrated API routers (plus the WhatsApp webhook) and dedicated farmer, agri-shop/service, AMCS dairy center, and QR certificate verification views: Home (Commodity Ticker + 4-Mode Smart Scanner + Quick Stats), Weather (16-day forecast + localized Action Advisory Banner), Markets (14-day trends across 33 commodities, cross-mandi arbitrage, 6-year seasonal charts), Agri News (9 curated categories), Dairy (multi-state procurement rates, Fat/SNF payout calculator, breeds, feed plans, sire matching, disease triage, vet directory, cattle market), Finances (balance sheet ledger, crop profit comparator, credit advisory, wealth allocation, PAN loan tracker, investment planner, FD/SIP calculator), Help & Contacts, Livestock & Pets Marketplace, plus the slide-over Notification & Scheme Drawer and WhatsApp Simulator.
 
 
 ## 3.3 DATASETS AND KNOWLEDGE BASES USED
@@ -347,7 +347,7 @@ Unlike narrow single-model academic datasets, Farm Advisor combines structured a
 | 6-Year Seasonal Prices | seasonal_historical_prices | 426 records (2021–2026) | commodity_name, state, year, month, avg_price, is_peak, is_drop |
 | 14-Day Mandi History | two_week_history | 84 records | state, commodity_name, day_offset, min/max/modal_price |
 | Live APMC Cache & Mandis | mandi_price_cache, mandi_prices | 42 cached + 32 mandi rows | state, district, market, min/max/modal_price, source |
-| Commodity Reference Master | commodities | 9 Karnataka/Indian staples | name, name_kannada, name_hindi, category, current/previous price |
+| Commodity Reference Master | commodities | 33 pan-India / Karnataka commodities | name, name_kannada, name_hindi, category, current/previous price |
 | Farm & Household Ledger | farm_ledger_entries | 59 seeded/test entries | entry_date, crop_tag, entry_type, category, amount |
 | Alternative Crop Benchmarks | alternative_crop_benchmarks | 6 crops (Paddy to Black Pepper) | suitable_soil_types, temp range, cost, revenue, net_profit, roi_percent |
 | Dairy & Livestock Knowledge | dairy_procurement_rates, breeds, feed_plans, sire_guides, diseases | 12 rates, 7 breeds, 4 plans, 9 sires, 7 diseases + multi-state profiles | fat/snf factors, govt_incentive, yield, climate_zone, first_aid |
@@ -472,14 +472,14 @@ Incoming farmer interactions follow deterministic activity paths: (a) Web/WhatsA
 
 ### 4.3.2 Schema design
 
-The SQLite database (`backend/farm_advisor.db`) defines 26 SQLAlchemy ORM models in `models.py` plus the `scheme_alerts_cache` table managed by `routers/schemes.py`. Idempotent startup migrations in `database.ensure_sqlite_columns()` inspect `PRAGMA table_info` and append newly introduced columns cleanly. Table 4.1 documents the primary relational tables and verified row counts.
+The SQLite database (`backend/farm_advisor.db`) defines 42 SQLAlchemy ORM models in `models.py` plus the `scheme_alerts_cache` and `alembic_version` tables (44 tables total). Schema evolution is managed deterministically via versioned Alembic migrations (`backend/alembic/versions/`, head `9e4b2c71a8d3`) rather than runtime DDL hooks. Table 4.1 documents the primary relational tables and initial baseline row counts.
 
 
 **Table 4.1: Relational SQLite tables and record counts in farm_advisor.db**
 
 | Domain | Table Name | Rows | Key Columns & Constraints |
 | --- | --- | --- | --- |
-| Markets | commodities, mandi_prices, mandi_price_cache | 9 / 32 / 42 | name, state, district, market, min/max/modal_price, source, cached_at |
+| Markets | commodities, mandi_prices, mandi_price_cache | 33 / 32 / 42 | name, state, district, market, min/max/modal_price, source, cached_at |
 | Price History | two_week_history, seasonal_historical_prices | 84 / 426 | commodity_name, state, day_offset, year (2021-2026), month, avg_price |
 | Dairy | dairy_procurement_rates, dairy_cache | 12 / 22 | dairy_name, milk_type, base_fat_pct, base_snf_pct, rate_per_litre, govt_incentive |
 | Livestock | livestock_breeds, feed_plans, sire_guides, livestock_diseases | 7 / 4 / 9 / 7 | breed_name, avg_yield_litres, green/dry fodder, recommended_sire, urgency_level |
@@ -674,13 +674,13 @@ Full-system verification validates database seeding idempotency (`seed_data.py`)
 | TC-08 | test_finance_endpoints_get_and_post | GET/POST ledger, profit-comparison, advisory | Ledger updated; >=6 credit pillars returned | Defined in test_app.py |
 | TC-09 | test_whatsapp_webhook_verification | hub.verify_token='krishimitra_verify' vs invalid | 200 + challenge echo; 403 on wrong token | Defined in test_app.py |
 | TC-10 | test_whatsapp_webhook_incoming_audio (MockTransport) | Inbound OGG webhook -> Graph API v26.0 mock | Read receipt, media upload, voice=true & summary | Mocked Graph API; calls voice pipeline |
-| TC-11 | Frontend Production Build (vite build) | React 18 + Tailwind + Recharts bundle | 0 syntax/import errors, dist/ generated | Verified: Passed (2,261 modules in 20.72s) |
-| TC-12 | SQLite Schema & Seeding Verification | Inspect farm_advisor.db tables & counts | All 26 ORM tables + cache tables populated | Verified: Passed via inspect_db.py |
+| TC-11 | Frontend Production Build (vite build) | React 18 + Tailwind + Recharts code-split PWA bundle | 0 syntax/import/chunk warnings, dist/ generated | Verified: Passed (2,276 modules in 21.78s) |
+| TC-12 | SQLite Schema & Alembic Verification | Verify `alembic upgrade head` & `alembic check` | All 42 ORM tables + `scheme_alerts_cache` + `alembic_version` (44 tables) aligned | Verified: Passed (`alembic check` exit code 0) |
 
 
 ## 6.3 PERFORMANCE METRICS AND EVALUATION
 
-Because Farm Advisor leverages pre-trained foundation models (Gemini Vision/Agentic and Sarvam AI) via inference APIs rather than training custom neural classifiers from scratch, traditional epoch-wise loss curves and fixed-class confusion matrices are not applicable. Instead, system evaluation focuses on three measurable engineering metrics: (1) Schema & Structural Output Validity enforced at 100% via Pydantic `ScanResultSchema` with partial-text salvage on `JSONDecodeError`; (2) Payload & Bandwidth Optimization achieving <= 768x768 JPEG compression for vision scans and <= 512 KB mono Opus (24 kbps) voice notes for low-bandwidth 3G/4G rural WhatsApp delivery; and (3) Frontend Production Build Efficiency directly measured at 2,261 transformed modules compiled into a 323.16 kB gzipped JavaScript bundle (1,107.37 kB raw) and 9.34 kB gzipped CSS in 20.72 seconds.
+Because Farm Advisor leverages pre-trained foundation models (Gemini Vision/Agentic and Sarvam AI) via inference APIs rather than training custom neural classifiers from scratch, traditional epoch-wise loss curves and fixed-class confusion matrices are not applicable. Instead, system evaluation focuses on three measurable engineering metrics: (1) Schema & Structural Output Validity enforced at 100% via Pydantic `ScanResultSchema` with partial-text salvage on `JSONDecodeError`; (2) Payload & Bandwidth Optimization achieving <= 768x768 JPEG compression for vision scans and <= 512 KB mono Opus (24 kbps) voice notes for low-bandwidth 3G/4G rural WhatsApp delivery; and (3) Frontend Production Build Efficiency directly measured at 2,276 transformed modules compiled into code-split chunks (`index` entry 199.78 kB / 98.79 kB gzip, `vendor-react` 142.23 kB / 45.58 kB gzip, lazy `vendor-charts` 484.14 kB / 136.45 kB gzip, and 68.94 kB / 11.27 kB gzip CSS) with zero chunk-size warnings in 21.78 seconds.
 
 
 # Chapter 7: RESULTS AND DISCUSSION
@@ -711,10 +711,11 @@ During offline sandbox execution (zero external internet access), frontend compi
 
 | Build Artifact / Metric | Measured Value | Gzipped Size / Notes |
 | --- | --- | --- |
-| Modules Transformed | 2,261 modules | Compiled cleanly via Vite 5.4.21 in 20.72s |
-| dist/index.html | 0.86 kB | 0.51 kB gzip |
-| dist/assets/index-BqkFiFfx.css | 56.60 kB | 9.34 kB gzip (Tailwind CSS utility bundle) |
-| dist/assets/index-CY8BUakB.js | 1,107.37 kB | 323.16 kB gzip (React 18 + Recharts + Lucide) |
+| Modules Transformed | 2,276 modules | Compiled cleanly via Vite 5.4.21 in 21.78s (code-split PWA) |
+| dist/index.html | 1.46 kB | 0.65 kB gzip |
+| dist/assets/index-*.css | 68.94 kB | 11.27 kB gzip (Tailwind CSS utility bundle) |
+| dist/assets/index-*.js (App Shell + 10-Lang I18n) | 199.78 kB | 98.79 kB gzip |
+| dist/assets/vendor-charts-*.js (Lazy Recharts) | 484.14 kB | 136.45 kB gzip (loaded on Markets/Finance charts) |
 
 
 ## 7.3 COMPARISON WITH EXISTING SYSTEMS
@@ -737,8 +738,8 @@ During offline sandbox execution (zero external internet access), frontend compi
 | Evaluation Metric | Traditional Agri Apps | Generic AI Chatbots | Farm Advisor (Observed) |
 | --- | --- | --- | --- |
 | Supported Languages | 1–2 (EN/HI) | Text-only multi | 10 Indian languages (UI + Neural TTS) |
-| Backend API Modules | 1–2 single-purpose | 1 chat endpoint | 12 FastAPI routers + WhatsApp v26.0 webhook |
-| Database Persistence | Cloud-only / none | Ephemeral chat log | 27 SQLite tables + TTL caching |
+| Backend API Modules | 1–2 single-purpose | 1 chat endpoint | 17 FastAPI routers + WhatsApp v26.0 webhook |
+| Database Persistence | Cloud-only / none | Ephemeral chat log | 44 SQLite/PostgreSQL tables (Alembic-managed) + TTL caching |
 | Dilution & PHI Safety | Manual reading | Prone to hallucination | 15L knapsack, 200L barrel & PHI days enforced |
 | Financial & Debt Tools | None | None | Ledger + ROI + 4-Bucket Wealth + PAN Avalanche |
 
@@ -770,7 +771,7 @@ When launched via `start_app.bat` (Uvicorn on port 8000 and Vite on port 5173), 
 
 ## 8.1 CONCLUSION
 
-Farm Advisor (KrishiMitra) successfully demonstrates how agentic tool calling, multimodal vision-language models, and Indic speech synthesis can be unified into a practical, zero-friction operating system for smallholder farmers. By pairing a React 18 Progressive Web App and a two-way Meta WhatsApp Cloud API v26.0 bot with a 12-router FastAPI backend and a 27-table SQLite persistence layer, the platform eliminates the silos separating crop pathology, agrochemical safety, APMC market arbitrage, 16-day agro-weather advisories, dairy cooperative payouts, government scheme checklists, and household financial planning. Ground-truth tool grounding ensures that farmers receive actionable, localized advice in 10 Indian languages without LLM price or dosage hallucinations.
+Farm Advisor (KrishiMitra) successfully demonstrates how agentic tool calling, multimodal vision-language models, and Indic speech synthesis can be unified into a practical, zero-friction operating system for smallholder farmers. By pairing a code-split React 18 Progressive Web App and a two-way Meta WhatsApp Cloud API v26.0 bot with a 17-router FastAPI backend and a 44-table SQLite/PostgreSQL persistence layer, the platform eliminates the silos separating crop pathology, agrochemical safety, APMC market arbitrage, 16-day agro-weather advisories, dairy cooperative payouts, government scheme checklists, and household financial planning. Ground-truth tool grounding ensures that farmers receive actionable, localized advice in 10 Indian languages without LLM price or dosage hallucinations.
 
 
 ## 8.2 LIMITATIONS OF THE PROJECT

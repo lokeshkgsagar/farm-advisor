@@ -1,8 +1,9 @@
-import React from 'react'
-import CameraScanner from '../components/CameraScanner'
+import React, { Suspense, lazy } from 'react'
 import { Sprout, ArrowRight, MessageSquare } from 'lucide-react'
 import { useI18n } from '../context/I18nContext'
 import { useLocationContext } from '../context/LocationContext'
+
+const CameraScanner = lazy(() => import('../components/CameraScanner'))
 
 const GREETINGS = {
   kn: 'ನಮಸ್ಕಾರ · ಶುಭೋದಯ',
@@ -73,7 +74,15 @@ export default function HomePage({ onNavigate }) {
           titleKn={t('scanner_sub')}
           icon={Sprout}
         />
-        <CameraScanner />
+        <Suspense
+          fallback={
+            <div className="rounded-2xl border border-emerald-100 bg-white p-6 text-center text-xs text-emerald-700">
+              Loading camera scanner...
+            </div>
+          }
+        >
+          <CameraScanner />
+        </Suspense>
       </div>
 
       {/* Spacer for bottom nav */}

@@ -49,7 +49,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title="Farm Advisor API",
     description="Multilingual AI-powered farm advisory platform for Karnataka farmers",
-    version="4.0.0-sprint4",
+    version="5.3.0",
     docs_url="/docs",
     redoc_url="/api/redoc",
     openapi_url="/openapi.json",
@@ -212,9 +212,10 @@ def health_check():
         "status": "healthy",
         "database": db_type,
         "app": "Farm Advisor",
-        "sprint": 2,
-        "version": "2.0.0",
+        "sprint": 5,
+        "version": "5.3.0",
         "modules": [
+            "auth",
             "commodities",
             "voice",
             "scan",
@@ -222,10 +223,16 @@ def health_check():
             "markets",
             "news",
             "dairy",
+            "notifications",
             "finance",
             "finance_wealth",
             "help_directory",
             "livestock_pets",
+            "schemes",
+            "profile",
+            "alerts",
+            "success_rates",
+            "whatsapp_bot",
         ],
     }
 

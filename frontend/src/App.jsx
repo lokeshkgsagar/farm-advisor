@@ -1,29 +1,41 @@
-import React, { useState, useEffect } from 'react'
+import React, { Suspense, lazy, useState, useEffect } from 'react'
 import CommodityTicker from './components/CommodityTicker'
-import CommodityAnalyticsModal from './components/CommodityAnalyticsModal'
-import VoiceAssistant from './components/VoiceAssistant'
-import NotificationDrawer from './components/NotificationDrawer'
 import OfflineBanner from './components/OfflineBanner'
-import LandOnboardingModal from './components/LandOnboardingModal'
 import Navigation, { ComingSoonPage, NAV_ITEMS } from './components/Navigation'
-import WhatsAppSimulatorModal from './components/WhatsAppSimulatorModal'
-import HomePage from './pages/HomePage'
-import WeatherPage from './pages/WeatherPage'
-import MarketsPage from './pages/MarketsPage'
-import NewsPage from './pages/NewsPage'
-import DairyPage from './pages/DairyPage'
-import FinancePage from './pages/FinancePage'
-import HelpContactsPage from './pages/HelpContactsPage'
-import LivestockPetsPage from './pages/LivestockPetsPage'
-import BusinessPortalPage from './pages/BusinessPortalPage'
-import MilkCollectionCenterPortal from './pages/MilkCollectionCenterPortal'
-import VerifyCertificatePage from './pages/VerifyCertificatePage'
-import LoginPage from './pages/LoginPage'
 import { schemesApi, profileApi } from './api/client'
 import { I18nProvider, useI18n } from './context/I18nContext'
 import { LocationProvider, useLocation } from './context/LocationContext'
 import { AuthProvider, useAuth, normalizeBackendRole } from './context/AuthContext'
 import ErrorBoundary from './components/ErrorBoundary'
+
+const CommodityAnalyticsModal = lazy(() => import('./components/CommodityAnalyticsModal'))
+const VoiceAssistant = lazy(() => import('./components/VoiceAssistant'))
+const NotificationDrawer = lazy(() => import('./components/NotificationDrawer'))
+const LandOnboardingModal = lazy(() => import('./components/LandOnboardingModal'))
+const WhatsAppSimulatorModal = lazy(() => import('./components/WhatsAppSimulatorModal'))
+const HomePage = lazy(() => import('./pages/HomePage'))
+const WeatherPage = lazy(() => import('./pages/WeatherPage'))
+const MarketsPage = lazy(() => import('./pages/MarketsPage'))
+const NewsPage = lazy(() => import('./pages/NewsPage'))
+const DairyPage = lazy(() => import('./pages/DairyPage'))
+const FinancePage = lazy(() => import('./pages/FinancePage'))
+const HelpContactsPage = lazy(() => import('./pages/HelpContactsPage'))
+const LivestockPetsPage = lazy(() => import('./pages/LivestockPetsPage'))
+const BusinessPortalPage = lazy(() => import('./pages/BusinessPortalPage'))
+const MilkCollectionCenterPortal = lazy(() => import('./pages/MilkCollectionCenterPortal'))
+const VerifyCertificatePage = lazy(() => import('./pages/VerifyCertificatePage'))
+const LoginPage = lazy(() => import('./pages/LoginPage'))
+
+function PageFallback() {
+  return (
+    <div className="min-h-[40vh] flex items-center justify-center p-6 text-emerald-700 text-xs font-medium">
+      <div className="flex items-center gap-2">
+        <span className="w-4 h-4 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
+        <span>Loading module...</span>
+      </div>
+    </div>
+  )
+}
 
 function parseVerifyCertificateRoute(pathname) {
   if (!pathname) return null
@@ -227,10 +239,12 @@ function AppContent() {
     return (
       <>
         <OfflineBanner />
-        <VerifyCertificatePage
-          initialCertNumber={verifyRoute.certNumber}
-          onBackToApp={closeCertificateVerifier}
-        />
+        <Suspense fallback={<PageFallback />}>
+          <VerifyCertificatePage
+            initialCertNumber={verifyRoute.certNumber}
+            onBackToApp={closeCertificateVerifier}
+          />
+        </Suspense>
       </>
     )
   }
@@ -246,10 +260,12 @@ function AppContent() {
     return (
       <>
         <OfflineBanner />
-        <LoginPage
-          initialRole={initialQueryRole}
-          onOpenCertificateVerifier={openCertificateVerifier}
-        />
+        <Suspense fallback={<PageFallback />}>
+          <LoginPage
+            initialRole={initialQueryRole}
+            onOpenCertificateVerifier={openCertificateVerifier}
+          />
+        </Suspense>
       </>
     )
   }
@@ -275,60 +291,78 @@ function AppContent() {
 
       {/* Main page content */}
       <ErrorBoundary sectionName="Main View" key={`${portalRole}-${activeTab}`}>
-        {renderPage()}
+        <Suspense fallback={<PageFallback />}>
+          {renderPage()}
+        </Suspense>
       </ErrorBoundary>
 
       {/* Interactive 6-Year Historical Analytics Modal when any commodity chip or row is clicked */}
       {selectedCommodityModal && (
-        <CommodityAnalyticsModal
-          commodityName={selectedCommodityModal}
-          onClose={() => setSelectedCommodityModal(null)}
-        />
+        <Suspense fallback={null}>
+          <CommodityAnalyticsModal
+            commodityName={selectedCommodityModal}
+            onClose={() => setSelectedCommodityModal(null)}
+          />
+        </Suspense>
       )}
 
       {/* WhatsApp AI Simulator Modal wired to /api/whatsapp/simulate */}
-      <WhatsAppSimulatorModal
-        isOpen={isWhatsAppModalOpen}
-        onClose={() => setIsWhatsAppModalOpen(false)}
-      />
+      {isWhatsAppModalOpen && (
+        <Suspense fallback={null}>
+          <WhatsAppSimulatorModal
+            isOpen={isWhatsAppModalOpen}
+            onClose={() => setIsWhatsAppModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Slide-over Notification Drawer for Schemes, Relief & Insurance */}
-      <NotificationDrawer
-        isOpen={isNotificationOpen}
-        onClose={() => setIsNotificationOpen(false)}
-        onUnreadCountChange={setUnreadNotificationsCount}
-        farmerId={farmerProfileUserId}
-        farmerProfile={farmerProfile}
-        profileVersion={profileVersion}
-        onEditProfile={() => setIsLandModalOpen(true)}
-      />
+      {isNotificationOpen && (
+        <Suspense fallback={null}>
+          <NotificationDrawer
+            isOpen={isNotificationOpen}
+            onClose={() => setIsNotificationOpen(false)}
+            onUnreadCountChange={setUnreadNotificationsCount}
+            farmerId={farmerProfileUserId}
+            farmerProfile={farmerProfile}
+            profileVersion={profileVersion}
+            onEditProfile={() => setIsLandModalOpen(true)}
+          />
+        </Suspense>
+      )}
 
       {/* Farmer RTC & Landholding Onboarding / Edit Modal */}
-      <LandOnboardingModal
-        isOpen={isLandModalOpen}
-        initialProfile={farmerProfile}
-        farmerId={farmerProfileUserId}
-        onClose={() => {
-          if (farmerProfileUserId) {
-            sessionStorage.setItem(`farmAdvisor_land_prompt_dismissed_${farmerProfileUserId}`, '1')
-          }
-          setIsLandModalOpen(false)
-        }}
-        onSaved={(savedProfile) => {
-          if (farmerProfileUserId) {
-            localStorage.setItem(`farmAdvisor_land_configured_${farmerProfileUserId}`, '1')
-          }
-          setFarmerProfile(savedProfile)
-          setProfileVersion(v => v + 1)
-          setIsLandModalOpen(false)
-        }}
-      />
+      {isLandModalOpen && (
+        <Suspense fallback={null}>
+          <LandOnboardingModal
+            isOpen={isLandModalOpen}
+            initialProfile={farmerProfile}
+            farmerId={farmerProfileUserId}
+            onClose={() => {
+              if (farmerProfileUserId) {
+                sessionStorage.setItem(`farmAdvisor_land_prompt_dismissed_${farmerProfileUserId}`, '1')
+              }
+              setIsLandModalOpen(false)
+            }}
+            onSaved={(savedProfile) => {
+              if (farmerProfileUserId) {
+                localStorage.setItem(`farmAdvisor_land_configured_${farmerProfileUserId}`, '1')
+              }
+              setFarmerProfile(savedProfile)
+              setProfileVersion(v => v + 1)
+              setIsLandModalOpen(false)
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Floating multilingual voice assistant (Sprint 1 component, always available) */}
-      <VoiceAssistant
-        initialQuery={voiceQueryTrigger?.prompt}
-        autoOpen={!!voiceQueryTrigger}
-      />
+      <Suspense fallback={null}>
+        <VoiceAssistant
+          initialQuery={voiceQueryTrigger?.prompt}
+          autoOpen={!!voiceQueryTrigger}
+        />
+      </Suspense>
     </Navigation>
   )
 }

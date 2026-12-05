@@ -18,3 +18,4 @@ build/
 nodejs/
 *.exe
 *.msi
+*.pdf

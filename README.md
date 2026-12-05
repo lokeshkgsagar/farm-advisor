@@ -1,10 +1,10 @@
 # 🌾 Farm Advisor — Multilingual AI Farm Advisory Platform
 
 A full-stack, **multilingual farm advisory web application** for Karnataka farmers built with:
-- **Backend:** FastAPI (Python 3.12) + SQLite (SQLAlchemy)
-- **Frontend:** React 18 (Vite + Tailwind CSS + Lucide Icons + Recharts)
-- **AI:** Google Gemini 2.5 Flash (vision + agentic tool calling) + Sarvam AI (Indic STT/TTS)
-- **Data:** Open-Meteo (free weather API) + Agmarknet data.gov.in (live APMC mandi prices)
+- **Backend:** FastAPI (Python 3.12) + SQLite / PostgreSQL (SQLAlchemy 2.0 + Alembic migrations, 44 tables: 42 ORM models + `scheme_alerts_cache` + `alembic_version`)
+- **Frontend:** React 18 (Vite + Tailwind CSS + Lucide Icons + Recharts + `vite-plugin-pwa`, code-split via `React.lazy()`)
+- **AI & Speech:** Google Gemini (`gemini-3.5-flash-lite`, `gemini-3.8-flash`, `gemini-3.6-flash` for vision + agentic tool calling) + Sarvam AI (`saaras:v4` / `bulbul:v3`) & Edge-TTS across 10 Indian languages
+- **Data:** Open-Meteo (free weather API) + Agmarknet data.gov.in (live APMC mandi prices across 33 seeded commodities)
 
 ---
 
@@ -116,7 +116,7 @@ DATA_GOV_API_KEY=your_key_here
 
 ### Sprint 1 — Core Foundation
 - **Top Commodity Ticker Bar** — Live rates for Paddy, Areca, Ginger, Corn, Pepper, Coconut with ▲/▼ indicators
-- **Multilingual Voice Assistant** — 6-language (Kannada, Hindi, Tamil, Telugu, Marathi, English) mic + text chat
+- **Multilingual Voice Assistant** — 10-language (Kannada, Hindi, Telugu, Tamil, Marathi, Malayalam, Bengali, Gujarati, Punjabi, English) mic + text chat
 - **4-Mode Smart Camera Scanner** — Crop Info, Crop Disease, Fertilizer/Pesticide, Soil Analysis
 - **Navigation Shell** — Mobile-first tab navigation
 
@@ -133,7 +133,7 @@ DATA_GOV_API_KEY=your_key_here
 - **Credit Advisory Hub** — Kisan Credit Card and loan guidance
 
 ### Sprint 4 — Live AI & External APIs
-- **Real Gemini Vision Scanner** — `gemini-2.5-flash` multimodal analysis for all 4 scanner modes
+- **Real Gemini Vision Scanner** — Structured `ScanResultSchema` multimodal analysis (`gemini-3.6-flash` / `gemini-3.8-flash` / `gemini-3.5-flash-lite`) for all 4 scanner modes (plus Bhoomi RTC auto-fill)
 - **Agentic Voice Assistant** — Gemini tool calling with 5 farm data tools + Sarvam STT/TTS
 - **Live Weather Sync** — Open-Meteo forecast with SQLite cache fallback
 - **Live Agmarknet Prices** — data.gov.in APMC mandi prices with SQLite upsert
@@ -147,41 +147,46 @@ DATA_GOV_API_KEY=your_key_here
 ```
 farm-advisor/
 ├── backend/
-│   ├── main.py              # FastAPI app entry point
-│   ├── config.py            # Sprint 4: dotenv + API key helpers
-│   ├── .env.example         # Template for API keys
+│   ├── main.py              # FastAPI app entry point + lifespan hooks
+│   ├── config.py            # Dotenv + security & API key helpers
+│   ├── .env.example         # Template for API keys & security secrets
 │   ├── .env                 # Your actual keys (gitignored)
-│   ├── database.py          # SQLite / PostgreSQL engine + session
-│   ├── models.py            # SQLAlchemy models (all sprints)
+│   ├── database.py          # SQLite (anchored to backend/) / PostgreSQL engine + session
+│   ├── models.py            # SQLAlchemy 2.0 ORM models (42 models / 44 tables total)
 │   ├── alembic.ini          # Alembic migration config
-│   ├── alembic/             # Alembic env.py & versioned migrations
-│   ├── seed_data.py         # Seed functions
+│   ├── alembic/             # Alembic env.py & versioned migrations (head: 9e4b2c71a8d3)
+│   ├── seed_data.py         # Idempotent seed functions (33 commodities, commercial users, dairy, schemes)
+│   ├── whatsapp_bot.py      # Meta WhatsApp Cloud API v26.0 webhook & simulator
 │   ├── requirements.txt     # Python dependencies
-│   └── routers/
-│       ├── commodities.py   # /api/commodities
-│       ├── voice.py         # /api/voice + Sarvam + Gemini tools
+│   └── routers/             # 17 modular routers:
+│       ├── auth.py          # /api/auth (OTP, PIN login, JWT RBAC)
+│       ├── commodities.py   # /api/commodities (33 pan-India crops)
+│       ├── voice.py         # /api/voice + Sarvam/Edge-TTS + Gemini tools
 │       ├── scan.py          # /api/scan + Gemini Vision
 │       ├── weather.py       # /api/weather + Open-Meteo
 │       ├── markets.py       # /api/markets + Agmarknet
 │       ├── news.py          # /api/news
-│       ├── dairy.py         # /api/dairy
-│       ├── notifications.py # /api/notifications
-│       └── finance.py       # /api/finance
+│       ├── dairy.py         # /api/dairy + AMCS Milk Collection Portal
+│       ├── notifications.py # /api/notifications + document checklists
+│       ├── finance.py       # /api/finance
+│       ├── finance_wealth.py# /api/finance/wealth
+│       ├── help_directory.py# /api/help
+│       ├── livestock_pets.py# /api/livestock-pets
+│       ├── schemes.py       # /api/schemes
+│       ├── profile.py       # /api/profile/land
+│       ├── alerts.py        # /api/alerts/dispatch-daily (cron-secured)
+│       └── success_rates.py # /api/business-ledger & product reviews
 ├── frontend/
 │   ├── src/
-│   │   ├── App.jsx
-│   │   ├── api/client.js    # Axios API client
+│   │   ├── App.jsx          # Code-split shell (React.lazy + Suspense)
+│   │   ├── api/client.js    # Axios API client with JWT auth interceptor
+│   │   ├── context/         # I18nContext (10 languages, 446 keys), AuthContext, LocationContext
 │   │   ├── components/
-│   │   │   ├── VoiceAssistant.jsx   # Sprint 4: TTS + status pill
+│   │   │   ├── VoiceAssistant.jsx   # Multilingual STT/TTS assistant
+│   │   │   ├── CameraScanner.jsx    # 4-mode Gemini Vision scanner
 │   │   │   ├── NotificationDrawer.jsx
 │   │   │   └── CommodityTicker.jsx
-│   │   └── pages/
-│   │       ├── HomePage.jsx   # Commodity ticker + scanner
-│   │       ├── WeatherPage.jsx
-│   │       ├── MarketsPage.jsx
-│   │       ├── NewsPage.jsx
-│   │       ├── DairyPage.jsx
-│   │       └── FinancePage.jsx
+│   │   └── pages/           # Farmer, Business, AMCS Dairy & Certificate Verification portals
 │   └── package.json
 ├── nodejs/                  # Portable Node.js v20
 ├── start_app.bat            # One-click startup script
