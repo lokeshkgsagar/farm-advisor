@@ -29,7 +29,7 @@ import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from google import genai
 from google.genai import types
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -169,9 +169,7 @@ class WhatsAppSimulateRequest(BaseModel):
     simulated_transcript: Optional[str] = Field(default=None, description="Optional transcript for UI simulator voice-note presets")
     entry: Optional[List[Dict[str, Any]]] = Field(default=None, description="Standard Meta Graph API webhook entry payload")
 
-    class Config:
-        populate_by_name = True
-        extra = "allow"
+    model_config = ConfigDict(populate_by_name=True, extra="allow")
 
 
 def is_location_dependent_query(text: str) -> bool:

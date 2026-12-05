@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from typing import Optional
 from sqlalchemy import Column, Integer, String, Float, Date, DateTime, Text, Boolean, ForeignKey, JSON, Index, UniqueConstraint
-from database import Base
+from database import Base, utc_now
 
 
 class Commodity(Base):
@@ -21,7 +21,7 @@ class Commodity(Base):
     market = Column(String(150), default="APMC Bangalore")
     state = Column(String(150), default="Karnataka")
     by_products = Column(JSON, nullable=True)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 
 class MandiPrice(Base):
@@ -36,7 +36,7 @@ class MandiPrice(Base):
     max_price = Column(Float, nullable=False)
     modal_price = Column(Float, nullable=False)
     arrivals_tonnes = Column(Float, default=10.0)
-    recorded_date = Column(String(50), default=datetime.utcnow().strftime("%Y-%m-%d"))
+    recorded_date = Column(String(50), default=lambda: utc_now().strftime("%Y-%m-%d"))
 
 
 class MandiPriceCache(Base):
@@ -56,7 +56,7 @@ class MandiPriceCache(Base):
     previous_price = Column(Float, nullable=True)
     by_products = Column(JSON, nullable=True)
     source = Column(String(150), default="fallback")  # "data_gov" | "fallback"
-    cached_at = Column(DateTime, default=datetime.utcnow, index=True)
+    cached_at = Column(DateTime, default=utc_now, index=True)
 
 
 class TwoWeekHistory(Base):
@@ -101,7 +101,7 @@ class NewsArticle(Base):
     content = Column(Text)
     source = Column(String(150), default="Krishi Jagran / Dept of Agriculture Karnataka")
     read_time = Column(String(150), default="2 min read")
-    published_date = Column(String(150), default=datetime.utcnow().strftime("%d %b %Y"))
+    published_date = Column(String(150), default=lambda: utc_now().strftime("%d %b %Y"))
     image_url = Column(String(255))
     key_takeaways = Column(Text) # JSON string array
     action_url = Column(String(255))
@@ -115,8 +115,8 @@ class NewsCache(Base):
     lang = Column(String(50), primary_key=True)
     articles_json = Column(Text, nullable=False)
     source = Column(String(150), default="fallback")
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
     expires_at = Column(DateTime, nullable=True)
 
 
@@ -215,7 +215,7 @@ class DairyCache(Base):
     state = Column(String(150), index=True)
     language = Column(String(50), index=True)
     data_json = Column(Text, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
     expires_at = Column(DateTime, nullable=False)
 
 
@@ -226,7 +226,7 @@ class VoiceQuery(Base):
     language = Column(String(50))
     query_text = Column(Text)
     response_text = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class ScanRecord(Base):
@@ -236,7 +236,7 @@ class ScanRecord(Base):
     mode = Column(Integer)
     image_filename = Column(String(255))
     result_json = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 # ============================================================================
@@ -264,7 +264,7 @@ class Notification(Base):
     helpline = Column(String(150))
     checklist_template = Column(Text)                  # JSON array of checklist items
     is_read = Column(Boolean, default=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
     # RTC Landholding & Eligibility Engine fields
     scheme_code = Column(String(150), nullable=True, index=True)
@@ -292,7 +292,7 @@ class FarmerSchemeChecklist(Base):
     farmer_id = Column(String(150), nullable=False, index=True)
     scheme_id = Column(Integer, ForeignKey("notifications.id"), nullable=False, index=True)
     checked_documents = Column(JSON, nullable=False, default=list)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 
 class NotificationChecklistProgress(Base):
@@ -305,7 +305,7 @@ class NotificationChecklistProgress(Base):
     doc_name = Column(String(150), nullable=False)
     doc_name_kannada = Column(String(150))
     is_completed = Column(Boolean, default=False)
-    updated_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=utc_now)
 
 
 # ============================================================================
@@ -333,7 +333,7 @@ class FarmLedgerEntry(Base):
     notes = Column(Text)
     entity_id = Column(Integer, nullable=True, index=True)
     product_or_provider_name = Column(String(200), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 # ============================================================================
@@ -375,7 +375,7 @@ class ServiceContact(Base):
     phone = Column(String(100), nullable=False)
     location = Column(String(150), nullable=False)
     notes = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class VetDoctor(Base):
@@ -405,7 +405,7 @@ class CattleListing(Base):
     owner_name = Column(String(150), nullable=False)
     owner_phone = Column(String(100), nullable=False)
     description = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class LivestockPetListing(Base):
@@ -422,7 +422,7 @@ class LivestockPetListing(Base):
     owner_name = Column(String(150), nullable=False)
     owner_phone = Column(String(100), nullable=False)
     description = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 # ============================================================================
@@ -444,7 +444,7 @@ class UserLoan(Base):
     next_due_date = Column(String(50), nullable=False)
     interest_accumulated = Column(Float, default=0.0)
     status = Column(String(150), default="active", nullable=False, index=True)  # "active" | "closed"
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class WealthPlanProfile(Base):
@@ -458,7 +458,7 @@ class WealthPlanProfile(Base):
     harvest_reserve = Column(Float, nullable=False, default=0.0)
     other_reserve = Column(Float, nullable=False, default=0.0)
     life_commitments = Column(JSON, nullable=False, default=list)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 
 # ============================================================================
@@ -486,7 +486,7 @@ class UserLocation(Base):
     has_fruits_id = Column(Boolean, default=False)
     social_category = Column(String(150), default="general")
     whatsapp_onboarding_step = Column(String(150), nullable=True)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
     @property
     def language(self) -> Optional[str]:
@@ -505,7 +505,7 @@ class WhatsAppUserState(Base):
     preferred_language = Column(String(50), default="kn-IN")
     awaiting_location = Column(Boolean, default=False)
     pending_question = Column(Text, nullable=True)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 
 # ============================================================================
@@ -524,7 +524,7 @@ class CatalogEntity(Base):
     district = Column(String(150), nullable=True, index=True)
     state = Column(String(150), default="Karnataka", index=True)
     contact_phone = Column(String(100), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class VerifiedReview(Base):
@@ -540,7 +540,7 @@ class VerifiedReview(Base):
     rating_score = Column(Integer, nullable=False, default=5)  # 1 to 5
     tags = Column(JSON, nullable=False, default=list)
     comment_text = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class BusinessLedgerEntry(Base):
@@ -559,7 +559,7 @@ class BusinessLedgerEntry(Base):
     credit_pending = Column(Float, nullable=False, default=0.0)
     customer_impression = Column(String(150), nullable=False, default="positive")  # "positive" | "neutral" | "complaint"
     notes = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class DairyCollectionLog(Base):
@@ -583,7 +583,7 @@ class DairyCollectionLog(Base):
     is_locked = Column(Boolean, nullable=False, default=True)
     source_device = Column(String(150), nullable=True, default="AMCS-IOT-SCALE")
     integrity_hash = Column(String(64), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class DairyMember(Base):
@@ -598,7 +598,7 @@ class DairyMember(Base):
     cattle_count = Column(Integer, nullable=False, default=1)
     bank_name = Column(String(150), nullable=True)
     bank_account_last3 = Column(String(10), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class DairyPourAudit(Base):
@@ -617,7 +617,7 @@ class DairyPourAudit(Base):
     new_amount = Column(Float, nullable=False)
     reason = Column(String(300), nullable=False)
     edited_by = Column(String(150), nullable=False, default="Secretary")
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class DairySecurityAlert(Base):
@@ -630,7 +630,7 @@ class DairySecurityAlert(Base):
     details = Column(Text, nullable=False)
     operator_name = Column(String(150), nullable=True)
     sms_dispatched = Column(Boolean, nullable=False, default=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class MilkYieldCertificate(Base):
@@ -657,7 +657,7 @@ class MilkYieldCertificate(Base):
     authorized_by = Column(String(150), nullable=False)
     ledger_digest_hash = Column(String(64), nullable=False)
     status = Column(String(150), nullable=False, default="AUTHORIZED")
-    issued_at = Column(DateTime, default=datetime.utcnow)
+    issued_at = Column(DateTime, default=utc_now)
 
 
 class SmsOutboxLog(Base):
@@ -669,7 +669,7 @@ class SmsOutboxLog(Base):
     provider = Column(String(150), nullable=False, default="local_outbox")
     status = Column(String(150), nullable=False, default="sent")
     provider_message_id = Column(String(150), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 # ============================================================================
@@ -692,7 +692,7 @@ class User(Base):
     linked_entity_id = Column(String(150), nullable=True, index=True)
     business_or_license_info = Column(String(200), nullable=True)
     is_verified = Column(Boolean, nullable=False, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class AuthOtp(Base):
@@ -707,7 +707,7 @@ class AuthOtp(Base):
     otp_code = Column(String(30), nullable=False)
     expires_at = Column(DateTime, nullable=False)
     verified = Column(Boolean, nullable=False, default=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class ProcessedWhatsAppMessage(Base):

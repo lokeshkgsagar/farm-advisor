@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from database import get_db
+from database import get_db, utc_now
 import models
 from routers.auth import require_role
 
@@ -342,7 +342,7 @@ def _upsert_wealth_profile(
             harvest_reserve=harvest_reserve or 0.0,
             other_reserve=other_reserve or 0.0,
             life_commitments=life_commitments or [],
-            updated_at=datetime.utcnow(),
+            updated_at=utc_now(),
         )
         db.add(profile)
     else:
@@ -358,7 +358,7 @@ def _upsert_wealth_profile(
             profile.other_reserve = other_reserve
         if life_commitments is not None:
             profile.life_commitments = life_commitments
-        profile.updated_at = datetime.utcnow()
+        profile.updated_at = utc_now()
 
     db.commit()
     db.refresh(profile)

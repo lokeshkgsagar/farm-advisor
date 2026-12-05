@@ -3,6 +3,7 @@ Farm Advisor – FastAPI Backend
 Entry point: uvicorn main:app --reload --port 8000
 Sprint 4: Real Gemini Vision, Sarvam Speech, Agmarknet Live, dotenv config
 """
+from contextlib import asynccontextmanager
 import config  # loads .env via python-dotenv at import time
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,8 +11,7 @@ from fastapi.staticfiles import StaticFiles
 import os
 import json
 
-from database import engine, ensure_sqlite_columns
-import models
+from database import engine
 from routers import (
     auth,
     commodities,
@@ -33,12 +33,18 @@ from routers import (
 import whatsapp_bot
 from seed_data import seed
 
-# Create all tables (Sprint 1, 2 & 3)
-models.Base.metadata.create_all(bind=engine)
-ensure_sqlite_columns()
-
-# Seed on startup
+# Seed on startup (schema evolution is managed exclusively via Alembic migrations)
 seed()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    config.validate_security_config()
+    # Daily WhatsApp alerts are dispatched solely via POST /api/alerts/dispatch-daily (9:00 AM IST cron).
+    # Never trigger WhatsApp alerts on startup or /health pings.
+    dairy.run_month_end_dairy_settlement_if_due()
+    yield
+
 
 app = FastAPI(
     title="Farm Advisor API",
@@ -47,6 +53,7 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/api/redoc",
     openapi_url="/openapi.json",
+    lifespan=lifespan,
 )
 
 # CORS configuration from ALLOWED_ORIGINS env var (comma-separated + localhost:5173 fallback)
@@ -107,13 +114,6 @@ app.include_router(profile.router)
 app.include_router(alerts.router)
 app.include_router(success_rates.router)
 
-
-@app.on_event("startup")
-async def _startup_daily_alert_check():
-    config.validate_security_config()
-    # Daily WhatsApp alerts are dispatched solely via POST /api/alerts/dispatch-daily (9:00 AM IST cron).
-    # Never trigger WhatsApp alerts on startup or /health pings.
-    dairy.run_month_end_dairy_settlement_if_due()
 
 # WhatsApp Cloud API Webhook & Local Simulation
 app.include_router(whatsapp_bot.router)

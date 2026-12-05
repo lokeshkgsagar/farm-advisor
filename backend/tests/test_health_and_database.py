@@ -51,8 +51,10 @@ def test_normalize_database_url():
         database.normalize_database_url("postgresql://user:pass@localhost:5432/farm")
         == "postgresql://user:pass@localhost:5432/farm"
     )
-    assert database.normalize_database_url(None) == "sqlite:///./farm_advisor.db"
-    assert database.normalize_database_url("   ") == "sqlite:///./farm_advisor.db"
+    assert database.normalize_database_url(None) == database.DEFAULT_DATABASE_URL
+    assert database.normalize_database_url("   ") == database.DEFAULT_DATABASE_URL
+    assert database.normalize_database_url("sqlite:///./farm_advisor.db") == database.DEFAULT_DATABASE_URL
+    assert database.DEFAULT_DATABASE_URL.endswith("/backend/farm_advisor.db")
 
 
 def test_build_engine_kwargs_for_postgres_and_sqlite():
@@ -65,7 +67,7 @@ def test_build_engine_kwargs_for_postgres_and_sqlite():
         "max_overflow": 10,
     }
 
-    sqlite_kwargs = database.build_engine_kwargs("sqlite:///./farm_advisor.db")
+    sqlite_kwargs = database.build_engine_kwargs(database.DEFAULT_DATABASE_URL)
     assert sqlite_kwargs == {"connect_args": {"check_same_thread": False}}
     for pool_key in ("pool_pre_ping", "pool_recycle", "pool_size", "max_overflow"):
         assert pool_key not in sqlite_kwargs

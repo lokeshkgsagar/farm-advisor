@@ -115,7 +115,7 @@ def _is_within_24h_window(
     now: datetime,
 ) -> bool:
     """Return True if the farmer interacted within the last 24 hours."""
-    now_utc = _to_naive_utc(now) or datetime.utcnow()
+    now_utc = _to_naive_utc(now) or database.utc_now()
     timestamps = [
         _to_naive_utc(ts)
         for ts in (

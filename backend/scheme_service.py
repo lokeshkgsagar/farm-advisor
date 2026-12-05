@@ -10,6 +10,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
+from database import utc_now
 import models
 from eligibility_engine import (
     VALID_OWNERSHIP_TYPES,
@@ -153,7 +154,7 @@ def upsert_farmer_land_profile(
             rec.social_category = "general"
         if whatsapp_onboarding_step is not None:
             rec.whatsapp_onboarding_step = whatsapp_onboarding_step
-        rec.updated_at = datetime.utcnow()
+        rec.updated_at = utc_now()
     else:
         rec = models.UserLocation(
             user_id=effective_id,
@@ -173,7 +174,7 @@ def upsert_farmer_land_profile(
             has_fruits_id=bool(has_fruits_id) if has_fruits_id is not None else False,
             social_category=eff_social,
             whatsapp_onboarding_step=whatsapp_onboarding_step,
-            updated_at=datetime.utcnow(),
+            updated_at=utc_now(),
         )
         db.add(rec)
 
@@ -321,7 +322,7 @@ def toggle_scheme_checklist(
         updated_docs = [d for d in current_docs if d != document_name]
 
     row.checked_documents = updated_docs
-    row.updated_at = datetime.utcnow()
+    row.updated_at = utc_now()
     flag_modified(row, "checked_documents")
     db.commit()
     db.refresh(row)
@@ -393,7 +394,7 @@ def mark_rtc_document_checked_for_farmer(
 
         if changed:
             row.checked_documents = docs
-            row.updated_at = datetime.utcnow()
+            row.updated_at = utc_now()
             flag_modified(row, "checked_documents")
             updated_count += 1
 

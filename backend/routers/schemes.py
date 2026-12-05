@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from database import get_db
+from database import get_db, utc_now
 from scheme_service import (
     get_farmer_eligible_schemes,
     resolve_scheme,
@@ -158,7 +158,7 @@ def normalize_state(state: Optional[str], location_name: Optional[str]) -> str:
 
 
 def _deadline_str(days_left: int) -> str:
-    target = datetime.utcnow() + timedelta(days=days_left)
+    target = utc_now() + timedelta(days=days_left)
     return target.strftime("%Y-%m-%d")
 
 

@@ -2,7 +2,7 @@
 Location-to-State Resolution, State Agricultural Profiles, and
 10-Language Curated 9-Topic Agricultural News Templates.
 """
-from datetime import datetime
+from datetime import datetime, timezone
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -2012,7 +2012,7 @@ def build_state_fallback_articles(state: str, location: str, lang: str) -> List[
     place = location.strip() if location and location.strip() else state
     profile = get_state_profile(state, place)
     cats_by_id = {c["id"]: c for c in get_localized_categories(norm_lang)}
-    today_str = datetime.utcnow().strftime("%d %b %Y")
+    today_str = datetime.now(timezone.utc).strftime("%d %b %Y")
     raw_items = _localized_fallback_templates(norm_lang, state, place, profile)
 
     articles: List[Dict[str, Any]] = []

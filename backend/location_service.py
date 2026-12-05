@@ -8,7 +8,7 @@ from typing import Optional, Dict, Any, Tuple
 import httpx
 from sqlalchemy import or_
 
-from database import SessionLocal
+from database import SessionLocal, utc_now
 import models
 
 logger = logging.getLogger("location_service")
@@ -172,7 +172,7 @@ def save_user_location(
                 rec.language_code = language_code
             if awaiting_language_choice is not None:
                 rec.awaiting_language_choice = awaiting_language_choice
-            rec.updated_at = datetime.utcnow()
+            rec.updated_at = utc_now()
         else:
             rec = models.UserLocation(
                 user_id=user_id,
@@ -182,7 +182,7 @@ def save_user_location(
                 district=district,
                 state=state,
                 location_name=location_name or district,
-                updated_at=datetime.utcnow(),
+                updated_at=utc_now(),
             )
             db.add(rec)
         db.commit()
@@ -253,7 +253,7 @@ def update_whatsapp_state(
             st.awaiting_location = False
         elif pending_question is not None:
             st.pending_question = pending_question
-        st.updated_at = datetime.utcnow()
+        st.updated_at = utc_now()
         db.commit()
     finally:
         db.close()

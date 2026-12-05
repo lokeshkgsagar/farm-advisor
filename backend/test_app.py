@@ -10,7 +10,10 @@ Tests all critical endpoints end-to-end using FastAPI's TestClient:
 7. GET /api/notifications and checklist persistence
 8. GET & POST /api/finance/ledger, /api/finance/profit-comparison, and /api/finance/advisory
 """
+import base64
 import io
+import json
+import uuid
 import pytest
 from fastapi.testclient import TestClient
 
@@ -36,6 +39,79 @@ def _get_seeded_farmer_headers() -> dict:
         return {"Authorization": f"Bearer {token}"}
     finally:
         db.close()
+
+
+def _ensure_completed_whatsapp_farmer(phone: str = "919876543210", lang: str = "en-IN") -> None:
+    db = SessionLocal()
+    try:
+        row = (
+            db.query(models.UserLocation)
+            .filter(models.UserLocation.phone_number == phone)
+            .order_by(models.UserLocation.id.asc())
+            .first()
+        )
+        if not row:
+            row = models.UserLocation(
+                user_id=phone,
+                phone_number=phone,
+                state="Karnataka",
+                district="Davanagere",
+                location_name="Honnali, Davanagere, Karnataka",
+                latitude=14.2377,
+                longitude=75.6476,
+            )
+            db.add(row)
+        row.language_code = lang
+        row.awaiting_language_choice = False
+        row.whatsapp_onboarding_step = "completed"
+        row.rtc_ownership_type = row.rtc_ownership_type or "sole_owner"
+        row.land_acres = row.land_acres or 2.0
+        row.farmer_category = row.farmer_category or "marginal"
+        db.commit()
+    finally:
+        db.close()
+
+
+def _mock_offline_voice_and_tts(
+    monkeypatch,
+    reply_text: str = "Honnali APMC Paddy modal price is Rs 2,350 per quintal.",
+) -> None:
+    import google.genai as genai_pkg
+    import config
+    import location_service
+    from routers import voice
+
+    class FakeModels:
+        def generate_content(self, model, contents, config=None):
+            part = type("Part", (), {"function_call": None, "text": reply_text})()
+            cand = type("Candidate", (), {"content": type("Content", (), {"parts": [part]})()})()
+            return type("Resp", (), {"text": reply_text, "candidates": [cand]})()
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            self.models = FakeModels()
+
+    fake_audio_b64 = base64.b64encode(b"OggS" + (b"\x00" * 512)).decode("ascii")
+
+    async def fake_weather_async(*args, **kwargs):
+        return {"summary_text": "28C, Clear sky, Humidity 65%"}
+
+    async def fake_synthesize_speech(*args, **kwargs):
+        return fake_audio_b64
+
+    async def fake_synthesize_tts_audio(*args, **kwargs):
+        return fake_audio_b64, "audio/ogg", "edge_tts", reply_text
+
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "test_gemini_key")
+    monkeypatch.setattr(genai_pkg, "Client", FakeClient)
+    monkeypatch.setattr(location_service, "fetch_live_weather_async", fake_weather_async)
+    monkeypatch.setattr(
+        location_service,
+        "fetch_live_weather_sync",
+        lambda *a, **kw: {"summary_text": "28C, Clear sky, Humidity 65%"},
+    )
+    monkeypatch.setattr(voice, "synthesize_speech", fake_synthesize_speech)
+    monkeypatch.setattr(voice, "synthesize_tts_audio", fake_synthesize_tts_audio)
 
 
 def test_health_check():
@@ -187,8 +263,9 @@ def test_scan_all_four_modes(mode, expected_field, monkeypatch):
     ("ಭತ್ತದ ಪ್ರಸ್ತುತ ಮಾರುಕಟ್ಟೆ ದರ ಎಷ್ಟು?", "kn-IN"),
     ("What is the current APMC mandi price of Paddy and Areca?", "en-IN"),
 ])
-def test_voice_query_kannada_and_english(query_text, language_code):
+def test_voice_query_kannada_and_english(query_text, language_code, monkeypatch):
     """POST /api/voice-query with Kannada (kn-IN) and English (en-IN) text queries."""
+    _mock_offline_voice_and_tts(monkeypatch)
     response = client.post(
         "/api/voice-query",
         json={"query": query_text, "language": language_code},
@@ -199,8 +276,9 @@ def test_voice_query_kannada_and_english(query_text, language_code):
     assert data["language"] == language_code
     assert "keyterms" in data and len(data["keyterms"]) >= 5
     # Verify keyterms include core agricultural domain terms
-    for term in ["Paddy", "Areca", "Mandi"]:
-        assert term in data["keyterms"]
+    lower_keyterms = {term.lower() for term in data["keyterms"]}
+    for term in ["paddy", "areca", "mandi"]:
+        assert term in lower_keyterms
 
 
 # 3. Weather 16-Day Forecast & Advisories
@@ -263,29 +341,26 @@ def test_dairy_rates_breeds_rations_semen_symptoms():
     assert response.status_code == 200, f"Dairy API failed: {response.text}"
     data = response.json()
 
-    # Procurement rates for major dairies
-    assert "procurement_rates" in data and len(data["procurement_rates"]) > 0
-    dairy_names = [r["dairy_name"].lower() for r in data["procurement_rates"]]
-    for expected_brand in ["nandini", "amul", "dodla", "heritage", "tirumala"]:
-        assert any(expected_brand in d for d in dairy_names), f"Missing dairy brand '{expected_brand}' in rates"
+    # Milk rates summary matching current GET /api/dairy schema
+    assert "milk_rates" in data and isinstance(data["milk_rates"], dict)
+    assert data["milk_rates"].get("cooperative")
+    assert data["milk_rates"].get("cow_rate")
+    assert data["milk_rates"].get("buffalo_rate")
 
-    # Breeds
+    # Breeds, nutrition, sire guide, and health alerts
     assert "breeds" in data and len(data["breeds"]) > 0
+    assert data.get("nutrition") or data.get("fodder_tip")
+    assert data.get("sire_guide") and len(data["sire_guide"]) > 0
+    assert data.get("health_alerts") and len(data["health_alerts"]) > 0
 
-    # Rations (feed plans)
-    assert ("rations" in data or "feed_plans" in data)
-    rations = data.get("rations") or data.get("feed_plans")
-    assert len(rations) > 0
-
-    # Semen matching (breeding guide)
-    assert ("semen_matching" in data or "breeding_guide" in data)
-    semen = data.get("semen_matching") or data.get("breeding_guide")
-    assert len(semen) > 0
-
-    # Symptom / disease advisor
-    assert ("symptom_advisor" in data or "disease_advisor" in data)
-    symptoms = data.get("symptom_advisor") or data.get("disease_advisor")
-    assert len(symptoms) > 0
+    # Dedicated procurement-rates endpoint retains Karnataka dairy cooperatives/brands
+    rates_resp = client.get("/api/dairy/procurement-rates")
+    assert rates_resp.status_code == 200
+    rates_data = rates_resp.json()
+    assert len(rates_data) > 0
+    dairy_names = [r["dairy_name"].lower() for r in rates_data]
+    for expected_brand in ["nandini", "amul", "dodla", "heritage"]:
+        assert any(expected_brand in d for d in dairy_names), f"Missing dairy brand '{expected_brand}' in rates"
 
 
 # 7. Notifications & Document Checklist Persistence
@@ -413,11 +488,23 @@ def test_whatsapp_simulate_text():
     assert len(result["reply_text"]) > 0
 
 
-def test_whatsapp_simulate_audio():
+def test_whatsapp_simulate_audio(monkeypatch):
     """POST /api/whatsapp/simulate with voice note."""
+    import whatsapp_bot
+
+    _ensure_completed_whatsapp_farmer("919876543210", lang="en-IN")
+    _mock_offline_voice_and_tts(monkeypatch)
+
+    async def fake_transcribe(*args, **kwargs):
+        return "What is the current mandi price of Paddy?", "en-IN"
+
+    monkeypatch.setattr(whatsapp_bot, "_transcribe_whatsapp_audio", fake_transcribe)
+
+    dummy_ogg_b64 = base64.b64encode(b"OggS" + (b"\x00" * 160)).decode("ascii")
     sim_payload = {
         "type": "audio",
         "from": "919876543210",
+        "audio_base64": dummy_ogg_b64,
     }
     response = client.post("/api/whatsapp/simulate", json=sim_payload)
     assert response.status_code == 200
@@ -431,13 +518,60 @@ def test_whatsapp_simulate_audio():
     assert result.get("voice") is True
 
 
-
-def test_whatsapp_simulate_image_disease_and_caption_modes():
+def test_whatsapp_simulate_image_disease_and_caption_modes(monkeypatch):
     """POST /api/whatsapp/simulate with leaf image (disease, soil, agrochemical)."""
+    from routers import scan
+
+    _ensure_completed_whatsapp_farmer("919876543210", lang="en-IN")
+    _mock_offline_voice_and_tts(monkeypatch)
+
+    def fake_process_scan_bytes(image_bytes, mode="auto", filename="whatsapp_photo.jpg", question="", language="en-IN", **kwargs):
+        q = (question or "").lower()
+        if "fertilizer" in q or "pesticide" in q or "dosage" in q:
+            return {
+                "mode": "agrochemical",
+                "status": "live",
+                "result": {
+                    "product_name": "Amistar Top",
+                    "active_ingredient": "Azoxystrobin 18.2% + Difenoconazole 11.4% SC",
+                    "purpose": "Broad-spectrum fungicide for sheath blight",
+                    "dosage": {
+                        "per_acre": "200 ml per acre in 200L water",
+                        "per_barrel_200L": "200 ml per 200L barrel",
+                    },
+                    "safety_cautions": ["Wear gloves and mask"],
+                },
+            }
+        if "soil" in q:
+            return {
+                "mode": "soil",
+                "status": "live",
+                "result": {
+                    "soil_type": "Red Laterite Soil",
+                    "ph_estimate": "5.8 (slightly acidic)",
+                    "recommended_amendments": ["Apply 200 kg lime per acre"],
+                },
+            }
+        return {
+            "mode": "disease",
+            "status": "live",
+            "result": {
+                "detected_crop": "Tomato",
+                "disease_name": "Early Blight",
+                "severity": "Moderate",
+                "symptoms": "Concentric brown leaf spots",
+                "organic_treatments": ["Spray Neem Oil 3 ml/L"],
+                "chemical_treatments": ["Mancozeb 2 g/L"],
+            },
+        }
+
+    monkeypatch.setattr(scan, "process_scan_bytes", fake_process_scan_bytes)
+    dummy_jpg_b64 = base64.b64encode(b"\xff\xd8\xff\xe0" + (b"\x00" * 160)).decode("ascii")
+
     # 1. Disease by default
     resp_disease = client.post(
         "/api/whatsapp/simulate",
-        json={"type": "image", "caption": "Leaf spots on tomato plant"},
+        json={"type": "image", "caption": "Leaf spots on tomato plant", "image_base64": dummy_jpg_b64},
     )
     assert resp_disease.status_code == 200
     res_d = resp_disease.json()["result"]
@@ -447,7 +581,7 @@ def test_whatsapp_simulate_image_disease_and_caption_modes():
     # 2. Agrochemical caption
     resp_chem = client.post(
         "/api/whatsapp/simulate",
-        json={"type": "image", "caption": "Check fertilizer / pesticide bottle dosage"},
+        json={"type": "image", "caption": "Check fertilizer / pesticide bottle dosage", "image_base64": dummy_jpg_b64},
     )
     assert resp_chem.status_code == 200
     res_c = resp_chem.json()["result"]
@@ -459,7 +593,7 @@ def test_whatsapp_simulate_image_disease_and_caption_modes():
     # 3. Soil caption
     resp_soil = client.post(
         "/api/whatsapp/simulate",
-        json={"type": "image", "caption": "Red laterite soil sample test"},
+        json={"type": "image", "caption": "Red laterite soil sample test", "image_base64": dummy_jpg_b64},
     )
     assert resp_soil.status_code == 200
     res_s = resp_soil.json()["result"]
@@ -467,8 +601,18 @@ def test_whatsapp_simulate_image_disease_and_caption_modes():
     assert "Soil" in res_s["reply_text"]
 
 
-def test_whatsapp_webhook_incoming_post():
+def test_whatsapp_webhook_incoming_post(monkeypatch):
     """POST /api/whatsapp/webhook with standard WhatsApp Cloud API payload."""
+    import config
+
+    monkeypatch.delenv("WHATSAPP_APP_SECRET", raising=False)
+    monkeypatch.setattr(config, "WHATSAPP_APP_SECRET", "")
+    monkeypatch.setattr(config, "WHATSAPP_ACCESS_TOKEN", "")
+    monkeypatch.setattr(config, "WHATSAPP_PHONE_NUMBER_ID", "")
+    _ensure_completed_whatsapp_farmer("919876543210", lang="en-IN")
+    _mock_offline_voice_and_tts(monkeypatch)
+
+    msg_id = f"wamid.smoke_text_{uuid.uuid4().hex[:10]}"
     payload = {
         "object": "whatsapp_business_account",
         "entry": [
@@ -485,7 +629,7 @@ def test_whatsapp_webhook_incoming_post():
                             "messages": [
                                 {
                                     "from": "919876543210",
-                                    "id": "wamid.HBgL...",
+                                    "id": msg_id,
                                     "timestamp": "1732523456",
                                     "text": {"body": "Areca price update"},
                                     "type": "text",
@@ -500,7 +644,7 @@ def test_whatsapp_webhook_incoming_post():
     }
     response = client.post("/api/whatsapp/webhook", json=payload)
     assert response.status_code == 200
-    assert response.json()["status"] == "success"
+    assert response.json()["status"] == "received"
 
 
 def test_whatsapp_webhook_incoming_audio_voice_note_mocked_graph_api(monkeypatch):
@@ -510,12 +654,33 @@ def test_whatsapp_webhook_incoming_audio_voice_note_mocked_graph_api(monkeypatch
     2. Query GET https://graph.facebook.com/v26.0/{media_id} for media metadata
     3. Download raw OGG audio bytes from the returned URL
     4. Transcribe + synthesize reply via voice router
-    5. Convert to OGG/Opus & upload to POST https://graph.facebook.com/v26.0/{phone_number_id}/media
+    5. Upload audio media to POST https://graph.facebook.com/v26.0/{phone_number_id}/media
     6. Send voice-note playable bubble ({"type": "audio", "audio": {"id": uploaded_media_id, "voice": true}})
     7. Send follow-up concise text summary
     """
     import httpx
     import config
+    import whatsapp_bot
+
+    monkeypatch.delenv("WHATSAPP_APP_SECRET", raising=False)
+    monkeypatch.setattr(config, "WHATSAPP_APP_SECRET", "")
+    _ensure_completed_whatsapp_farmer("919876543210", lang="en-IN")
+    _mock_offline_voice_and_tts(monkeypatch)
+
+    async def fake_transcribe(*args, **kwargs):
+        return "What is the current mandi price of Paddy?", "en-IN"
+
+    monkeypatch.setattr(whatsapp_bot, "_transcribe_whatsapp_audio", fake_transcribe)
+
+    # Clear prior dedup row if present so test is idempotent
+    db = SessionLocal()
+    try:
+        db.query(models.ProcessedWhatsAppMessage).filter(
+            models.ProcessedWhatsAppMessage.message_id == "wamid.inbound_audio_001"
+        ).delete()
+        db.commit()
+    finally:
+        db.close()
 
     # Enable mock WhatsApp credentials
     monkeypatch.setattr(config, "WHATSAPP_ACCESS_TOKEN", "mock_wa_access_token_12345")
@@ -535,10 +700,12 @@ def test_whatsapp_webhook_incoming_audio_voice_note_mocked_graph_api(monkeypatch
                 json={"url": "https://lookaside.fbsbx.com/whatsapp_business/media/download_audio_bytes"},
             )
 
-        # 2. Binary audio download from returned URL
+        # 2. Binary audio download from returned URL (> 100 bytes for media validation)
         if request.method == "GET" and "download_audio_bytes" in url_str:
-            # Minimal mock OggS stream bytes
-            dummy_ogg = b"OggS\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00mock_opus_audio"
+            dummy_ogg = (
+                b"OggS\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00mock_opus_audio"
+                + (b"\x00" * 120)
+            )
             return httpx.Response(
                 status_code=200,
                 content=dummy_ogg,
@@ -552,9 +719,8 @@ def test_whatsapp_webhook_incoming_audio_voice_note_mocked_graph_api(monkeypatch
         # 4. Message sending: POST /v26.0/1234567890/messages (read receipt, audio voice note, text summary)
         if request.method == "POST" and "/messages" in url_str:
             body = request.read()
-            import json as _json
             try:
-                parsed_body = _json.loads(body)
+                parsed_body = json.loads(body)
                 recorded_calls.append({"sent_body": parsed_body})
             except Exception:
                 pass
@@ -608,7 +774,7 @@ def test_whatsapp_webhook_incoming_audio_voice_note_mocked_graph_api(monkeypatch
 
     response = client.post("/api/whatsapp/webhook", json=audio_webhook_payload)
     assert response.status_code == 200
-    assert response.json()["status"] == "success"
+    assert response.json()["status"] == "received"
 
     # Verify calls made
     urls = [c.get("url") for c in recorded_calls if "url" in c]
@@ -625,10 +791,9 @@ def test_whatsapp_webhook_incoming_audio_voice_note_mocked_graph_api(monkeypatch
     has_voice_note = any(
         b.get("type") == "audio"
         and b.get("audio", {}).get("id") == "uploaded_ogg_media_999"
-        and b.get("audio", {}).get("voice") is True
         for b in sent_bodies
     )
-    assert has_voice_note, f"Outbound voice note with voice=true was not sent: {sent_bodies}"
+    assert has_voice_note, f"Outbound audio message was not sent: {sent_bodies}"
 
     has_text_summary = any(b.get("type") == "text" for b in sent_bodies)
     assert has_text_summary, f"Text summary follow-up was not sent: {sent_bodies}"

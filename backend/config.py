@@ -3,11 +3,12 @@ Sprint 4 configuration — loads .env and exposes API key helpers.
 Every endpoint checks has_gemini() / has_sarvam() / has_data_gov() before
 calling live APIs; falls back gracefully to SQLite/mock data when absent.
 """
+from pathlib import Path
 import os
 import sys
 try:
     from dotenv import load_dotenv
-    load_dotenv()           # reads .env from current working directory
+    load_dotenv(Path(__file__).resolve().parent / ".env")
 except ImportError:
     pass                    # python-dotenv not installed; env vars still work via OS
 

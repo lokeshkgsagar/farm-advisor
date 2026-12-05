@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
-from database import get_db
+from database import get_db, utc_now
 import models
 from routers.auth import require_role
 import success_rate_service
@@ -44,7 +44,7 @@ class BusinessLedgerCreate(BaseModel):
     business_role: str = Field(..., pattern="^(shop_owner|service_provider)$")
     business_name: str = Field(..., min_length=1, max_length=200)
     district: Optional[str] = "Karnataka"
-    entry_date: str = Field(default_factory=lambda: datetime.utcnow().strftime("%Y-%m-%d"))
+    entry_date: str = Field(default_factory=lambda: utc_now().strftime("%Y-%m-%d"))
     item_or_service_name: str = Field(..., min_length=1, max_length=200)
     entity_id: Optional[int] = None
     quantity_or_units: float = Field(1.0, gt=0)

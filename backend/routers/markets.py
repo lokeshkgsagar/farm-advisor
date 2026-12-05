@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 
-from database import get_db, SessionLocal
+from database import get_db, SessionLocal, utc_now
 import models
 import config
 import language_config
@@ -359,7 +359,7 @@ def get_commodity_analytics(
                 "trend": trend,
                 "change_pct": pct,
                 "by_products": cat_entry.get("by_products", []),
-                "updated_at": datetime.utcnow().isoformat(),
+                "updated_at": utc_now().isoformat(),
             }
         else:
             fallback_c = db.query(models.Commodity).first()
@@ -449,7 +449,7 @@ def get_commodity_analytics(
                 "modal_price": h.modal_price,
             })
     else:
-        today = datetime.utcnow()
+        today = utc_now()
         for day_offset in range(14):
             d_date = today - timedelta(days=day_offset)
             date_str = d_date.strftime("%d %b")

@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 import config
-from database import get_db
+from database import get_db, utc_now
 import language_config
 import models
 from news_templates import (
@@ -72,7 +72,7 @@ def _read_news_cache(db: Session, state: str, lang: str) -> Optional[Dict[str, A
         )
         if not row or not row.articles_json:
             return None
-        if row.expires_at and row.expires_at < datetime.utcnow():
+        if row.expires_at and row.expires_at < utc_now():
             return None
         parsed = json.loads(row.articles_json)
         if isinstance(parsed, list) and len(parsed) >= 9:
@@ -93,7 +93,7 @@ def _write_news_cache(
     source: str,
 ) -> None:
     """Upsert curated 9-article payload into `news_cache` keyed by (state, lang)."""
-    now = datetime.utcnow()
+    now = utc_now()
     expires_at = now + timedelta(hours=NEWS_CACHE_TTL_HOURS)
     payload_json = json.dumps(articles, ensure_ascii=False)
     try:
@@ -218,7 +218,7 @@ async def _generate_news_via_gemini(state: str, location: str, lang: str) -> Opt
             fallback_list = build_state_fallback_articles(state, location, lang)
             by_cat: Dict[int, Dict[str, Any]] = {a["category_id"]: a for a in fallback_list}
             cats_by_id = {c["id"]: c for c in get_localized_categories(lang)}
-            today_str = datetime.utcnow().strftime("%d %b %Y")
+            today_str = utc_now().strftime("%d %b %Y")
 
             for item in raw_articles:
                 if not isinstance(item, dict):

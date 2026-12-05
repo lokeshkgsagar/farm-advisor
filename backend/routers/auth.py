@@ -25,7 +25,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 import config
-from database import get_db, hash_pin_salted
+from database import get_db, hash_pin_salted, utc_now
 import models
 
 logger = logging.getLogger("auth")
@@ -505,7 +505,7 @@ def request_otp(payload: RequestOtpPayload, db: Session = Depends(get_db)):
     _check_and_record_otp_rate_limit(payload.role, payload.phone_number)
 
     otp_code = f"{secrets.randbelow(900000) + 100000}"
-    expires_at = datetime.utcnow() + timedelta(minutes=5)
+    expires_at = utc_now() + timedelta(minutes=5)
 
     otp_row = models.AuthOtp(
         phone_number=payload.phone_number,
@@ -648,7 +648,7 @@ def login_user(payload: LoginPayload, db: Session = Depends(get_db)):
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid OTP code. Please request a fresh OTP.",
             )
-        if otp_row.expires_at and otp_row.expires_at < datetime.utcnow():
+        if otp_row.expires_at and otp_row.expires_at < utc_now():
             _record_login_failure(payload.role, lock_identifier)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,

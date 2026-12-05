@@ -10,7 +10,7 @@ Covers:
 7. SQLite caching keyed by (state, language) with TTL for instant offline/repeated access
 """
 import csv
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import hashlib
 import io
 import json
@@ -22,7 +22,7 @@ import httpx
 from fastapi import APIRouter, Body, Depends, Query, HTTPException, UploadFile, File, Form
 from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Session
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from database import get_db, engine
 import models
@@ -240,7 +240,7 @@ def _cache_get(endpoint: str, state: str, language: str) -> Optional[Any]:
                         exp = datetime.fromisoformat(exp)
                     except Exception:
                         exp = None
-                if exp is None or exp > datetime.utcnow():
+                if exp is None or exp > datetime.now(timezone.utc).replace(tzinfo=None):
                     return json.loads(row[0])
     except Exception:
         pass
@@ -250,7 +250,7 @@ def _cache_get(endpoint: str, state: str, language: str) -> Optional[Any]:
 def _cache_set(endpoint: str, state: str, language: str, data: Any, ttl_seconds: int = CACHE_TTL_SECONDS) -> None:
     """Write data to dairy_cache table with TTL."""
     cache_key = f"{endpoint}:{state}:{language}".lower()
-    expires_at = datetime.utcnow() + timedelta(seconds=ttl_seconds)
+    expires_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=ttl_seconds)
     data_json = json.dumps(data)
     try:
         with engine.begin() as conn:
@@ -670,8 +670,7 @@ class VetDoctorOut(BaseModel):
     availability: Optional[str] = None
     emergency_available: bool
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class CattleListingCreate(BaseModel):
@@ -709,8 +708,7 @@ class CattleListingOut(BaseModel):
     description: Optional[str] = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ============================================================================
@@ -3099,7 +3097,7 @@ def issue_milk_yield_certificate(
         authorized_by=payload.authorized_by,
         ledger_digest_hash=ledger_digest_hash,
         status="AUTHORIZED",
-        issued_at=datetime.utcnow(),
+        issued_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db.add(cert)
     db.commit()

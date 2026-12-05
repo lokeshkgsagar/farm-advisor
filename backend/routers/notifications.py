@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 
-from database import get_db
+from database import get_db, utc_now
 import models
 from routers.auth import get_current_user
 
@@ -190,7 +190,7 @@ def toggle_checklist_item(
                 doc_name=doc["doc_name"],
                 doc_name_kannada=doc["doc_name_kannada"],
                 is_completed=False,
-                updated_at=datetime.utcnow(),
+                updated_at=utc_now(),
             ))
         db.flush()
 
@@ -207,12 +207,12 @@ def toggle_checklist_item(
             doc_key=doc_key,
             doc_name=doc_key.replace("_", " ").title(),
             is_completed=req.is_completed,
-            updated_at=datetime.utcnow(),
+            updated_at=utc_now(),
         )
         db.add(item)
     else:
         item.is_completed = req.is_completed
-        item.updated_at = datetime.utcnow()
+        item.updated_at = utc_now()
 
     db.commit()
 

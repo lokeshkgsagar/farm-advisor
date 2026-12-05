@@ -13,7 +13,7 @@ import base64
 import io
 import json
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
@@ -629,7 +629,7 @@ def test_deadline_alert_dispatcher_filtering_and_24h_window(isolated_client):
 
     db = SessionMaker()
     try:
-        old_time = datetime.utcnow() - timedelta(hours=48)
+        old_time = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=48)
         f2 = db.query(models.UserLocation).filter(models.UserLocation.user_id == "919900445566").first()
         f2.updated_at = old_time
         db.commit()

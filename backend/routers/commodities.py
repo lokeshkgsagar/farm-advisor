@@ -6,10 +6,10 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, Query, HTTPException
 import httpx
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 import config
-from database import get_db
+from database import get_db, utc_now
 import models
 from location_service import resolve_state
 from commodity_catalog import (
@@ -174,8 +174,7 @@ class CommodityOut(BaseModel):
     by_products: Optional[List[Dict[str, Any]]] = []
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 def _enrich(c: models.Commodity, lang: Optional[str] = None) -> dict:
@@ -252,7 +251,7 @@ def _build_state_catalog_records(state: str, district: Optional[str]) -> List[Di
 def _fetch_state_mandi_or_cache(state: str, district: Optional[str], db: Session, lang: Optional[str] = None) -> List[dict]:
     """Fetch state mandi prices from SQLite TTL cache, data.gov.in (if configured), or structured fallback."""
     short_lang = to_short_lang(lang, default="en")
-    cutoff = datetime.utcnow() - timedelta(hours=CACHE_TTL_HOURS)
+    cutoff = utc_now() - timedelta(hours=CACHE_TTL_HOURS)
     cached = (
         db.query(models.MandiPriceCache)
         .filter(models.MandiPriceCache.state == state, models.MandiPriceCache.cached_at >= cutoff)
@@ -347,7 +346,7 @@ def _fetch_state_mandi_or_cache(state: str, district: Optional[str], db: Session
         live_records = catalog_records
 
     # Cache in SQLite keyed by (state, commodity)
-    now = datetime.utcnow()
+    now = utc_now()
     out = []
     for item in live_records:
         cid = 10000 + (abs(hash(f"{state}_{item['name']}")) % 90000)
@@ -566,7 +565,7 @@ def simulate_price_tick(commodity_id: int, db: Session = Depends(get_db)):
         c.previous_price = c.current_price
         factor = random.uniform(0.97, 1.03)
         c.current_price = round(c.current_price * factor, 2)
-        c.updated_at = datetime.utcnow()
+        c.updated_at = utc_now()
         db.commit()
         db.refresh(c)
         return _enrich(c)
@@ -580,7 +579,7 @@ def simulate_price_tick(commodity_id: int, db: Session = Depends(get_db)):
         cached.previous_price = cached.modal_price
         factor = random.uniform(0.97, 1.03)
         cached.modal_price = round(cached.modal_price * factor, 2)
-        cached.cached_at = datetime.utcnow()
+        cached.cached_at = utc_now()
         db.commit()
         db.refresh(cached)
         diff = cached.modal_price - cached.previous_price

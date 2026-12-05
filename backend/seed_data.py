@@ -19,12 +19,9 @@ from datetime import datetime, timedelta
 
 sys.path.append(os.path.dirname(__file__))
 
-from database import engine, SessionLocal, ensure_sqlite_columns
+from database import SessionLocal, hash_pin_salted, utc_now
 import models
 from commodity_catalog import PAN_INDIA_COMMODITIES, normalize_category
-
-models.Base.metadata.create_all(bind=engine)
-ensure_sqlite_columns()
 
 KARNATAKA_COMMODITIES = [
     {
@@ -1553,8 +1550,8 @@ def seed_notifications(db):
             "summary": "Urgent renewal & Bharat Pashudhan 12-digit ear-tag verification alert. Un-tagged cattle or lapsed policies forfeit subsidized claim payouts. Book free Panchayat vet tagging & renew policy before deadline.",
             "summary_kannada": "12-ಅಂಕಿಯ ಪಶು ಆಧಾರ್ ಟ್ಯಾಗ್ ಪರಿಶೀಲನೆ ಮತ್ತು ವಿಮೆ ನವೀಕರಣದ ತುರ್ತು ಸೂಚನೆ. ತಪ್ಪದೆ ನವೀಕರಿಸಿ.",
             "benefit_amount": "Free 12-Digit Ear-Tag + 50%–85% Renewal Subsidy Continuity",
-            "deadline_date": (datetime.utcnow() + timedelta(days=4)).strftime("%d %b %Y"),
-            "deadline_timestamp": (datetime.utcnow() + timedelta(days=4)).strftime("%Y-%m-%dT23:59:59"),
+            "deadline_date": (utc_now() + timedelta(days=4)).strftime("%d %b %Y"),
+            "deadline_timestamp": (utc_now() + timedelta(days=4)).strftime("%Y-%m-%dT23:59:59"),
             "urgency": "Urgent",
             "authority": "Bharat Pashudhan (NDDB / INAPH) & Local Veterinary Dispensary",
             "portal_url": "https://bharatpashudhan.nddb.coop/",
@@ -1572,8 +1569,8 @@ def seed_notifications(db):
             "benefit_per_hectare": None,
             "max_subsidy_hectares": 2.0,
             "subsidy_slabs": {"general": 70, "sc": 85, "st": 85, "max_grant_inr": 60000},
-            "application_start_date": (datetime.utcnow() - timedelta(days=10)).strftime("%Y-%m-%d"),
-            "application_end_date": (datetime.utcnow() + timedelta(days=4)).strftime("%Y-%m-%d"),
+            "application_start_date": (utc_now() - timedelta(days=10)).strftime("%Y-%m-%d"),
+            "application_end_date": (utc_now() + timedelta(days=4)).strftime("%Y-%m-%d"),
             "required_documents": [
                 "12-Digit Pashu Aadhaar (Bharat Pashudhan Tag)",
                 "Previous Cattle Insurance Policy",
@@ -2948,7 +2945,7 @@ def seed_catalog_and_success_rates(db):
         db.commit()
 
     if db.query(models.BusinessLedgerEntry).count() == 0:
-        today = datetime.utcnow()
+        today = utc_now()
         d0 = today.strftime("%Y-%m-%d")
         d1 = (today - timedelta(days=1)).strftime("%Y-%m-%d")
         d2 = (today - timedelta(days=2)).strftime("%Y-%m-%d")
@@ -3060,9 +3057,65 @@ def seed_catalog_and_success_rates(db):
         db.commit()
 
 
+def seed_users(db):
+    """Seed default commercial role accounts idempotently."""
+    seeded_users = [
+        {
+            "role": "farmer",
+            "full_name": "Ramesh Gowda",
+            "phone_number": "+919845011223",
+            "pin_hash": hash_pin_salted("1234", "seed_farmer_salt_101"),
+            "village_or_city": "Honnali, Davanagere",
+            "linked_entity_id": "DCS-101",
+            "business_or_license_info": None,
+        },
+        {
+            "role": "amcs_operator",
+            "full_name": "Suresh Naik",
+            "phone_number": "+919845099887",
+            "pin_hash": hash_pin_salted("1234", "seed_amcs_salt_101"),
+            "village_or_city": "Honnali MPCS",
+            "linked_entity_id": "DCS-KA-101",
+            "business_or_license_info": "AMCS Secretary & Quality Officer",
+        },
+        {
+            "role": "agri_shop",
+            "full_name": "Annapurna Agro Kendra",
+            "phone_number": "+919845077665",
+            "pin_hash": hash_pin_salted("1234", "seed_shop_salt_01"),
+            "village_or_city": "Hassan, Karnataka",
+            "linked_entity_id": "SHOP-KA-01",
+            "business_or_license_info": "LIC-KAR-88421",
+        },
+        {
+            "role": "service_provider",
+            "full_name": "Manjunath Borewells & Pumps",
+            "phone_number": "+919845055443",
+            "pin_hash": hash_pin_salted("1234", "seed_service_salt_01"),
+            "village_or_city": "Tumakuru, Karnataka",
+            "linked_entity_id": "SRV-KA-01",
+            "business_or_license_info": "Borewell & Motor Specialist",
+        },
+    ]
+    existing_pairs = {
+        (u.phone_number, u.role)
+        for u in db.query(models.User.phone_number, models.User.role).all()
+    }
+    added = False
+    for su in seeded_users:
+        if (su["phone_number"], su["role"]) in existing_pairs:
+            continue
+        db.add(models.User(**su, is_verified=True))
+        existing_pairs.add((su["phone_number"], su["role"]))
+        added = True
+    if added:
+        db.commit()
+
+
 def seed():
     db = SessionLocal()
     try:
+        seed_users(db)
         seed_commodities(db)
         seed_cross_mandi_prices(db)
         seed_two_week_history(db)
