@@ -2,9 +2,10 @@
 Platform Admin Governance & System Overview Router.
 Strictly restricted to authenticated `role="admin"` JWT sessions.
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, field_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -15,6 +16,39 @@ from routers.alerts import get_current_ist_date
 from routers.auth import mask_phone_number, require_role
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+
+class VetDoctorReviewPayload(BaseModel):
+    action: str
+
+    @field_validator("action")
+    @classmethod
+    def check_action(cls, v: str) -> str:
+        cleaned = (v or "").strip().lower()
+        if cleaned not in ("approve", "reject"):
+            raise ValueError("action must be 'approve' or 'reject'")
+        return cleaned
+
+
+def _serialize_vet_doctor(
+    doctor: models.VetDoctor,
+    submitted_by_name: Optional[str] = None,
+) -> Dict[str, Any]:
+    return {
+        "id": doctor.id,
+        "name": doctor.name,
+        "doctor_type": doctor.doctor_type,
+        "specialization": doctor.specialization,
+        "phone": doctor.phone,
+        "location": doctor.location,
+        "availability": doctor.availability,
+        "emergency_available": bool(doctor.emergency_available),
+        "verification_status": doctor.verification_status,
+        "registration_number": doctor.registration_number,
+        "submitted_by_user_id": doctor.submitted_by_user_id,
+        "submitted_by_name": submitted_by_name,
+        "verified_by_admin": doctor.verified_by_admin,
+    }
 
 
 @router.get("/overview")
@@ -176,6 +210,33 @@ def get_admin_overview(
         for s in sms_rows
     ]
 
+    pending_vet_rows = (
+        db.query(models.VetDoctor)
+        .filter(models.VetDoctor.verification_status == "pending")
+        .order_by(models.VetDoctor.id.desc())
+        .all()
+    )
+    submitter_ids = {
+        row.submitted_by_user_id
+        for row in pending_vet_rows
+        if row.submitted_by_user_id is not None
+    }
+    submitter_names: Dict[int, str] = {}
+    if submitter_ids:
+        submitter_names = {
+            uid: full_name
+            for uid, full_name in db.query(models.User.id, models.User.full_name)
+            .filter(models.User.id.in_(submitter_ids))
+            .all()
+        }
+    pending_vet_doctors = [
+        _serialize_vet_doctor(
+            doc,
+            submitter_names.get(doc.submitted_by_user_id) if doc.submitted_by_user_id else None,
+        )
+        for doc in pending_vet_rows
+    ]
+
     return {
         "admin": {
             "id": current_admin.get("id"),
@@ -200,7 +261,9 @@ def get_admin_overview(
             "farm_ledger_entries": farm_ledger_entries,
             "verified_reviews": verified_reviews,
             "sms_outbox": sms_outbox,
+            "pending_vet_doctors": len(pending_vet_doctors),
         },
+        "pending_vet_doctors": pending_vet_doctors,
         "alerts": {
             "today_ist": today_ist.isoformat(),
             "cron_secret_configured": bool(getattr(config, "CRON_SECRET", "")),
@@ -219,4 +282,36 @@ def get_admin_overview(
             "env": config._effective_env_name(),
             "api_status": config.api_status_pill(),
         },
+    }
+
+
+@router.post("/vet-doctors/{doctor_id}/review")
+def review_vet_doctor(
+    doctor_id: int,
+    payload: VetDoctorReviewPayload,
+    db: Session = Depends(get_db),
+    current_admin: Dict[str, Any] = Depends(require_role("admin")),
+):
+    """Approve or reject a pending Cow & Vet Doctor directory submission (Admin only)."""
+    doctor = db.query(models.VetDoctor).filter(models.VetDoctor.id == doctor_id).first()
+    if not doctor:
+        raise HTTPException(status_code=404, detail=f"Vet doctor #{doctor_id} not found")
+
+    doctor.verification_status = "approved" if payload.action == "approve" else "rejected"
+    doctor.verified_by_admin = current_admin["full_name"]
+    db.commit()
+    db.refresh(doctor)
+
+    submitter_name = None
+    if doctor.submitted_by_user_id is not None:
+        submitter_name = (
+            db.query(models.User.full_name)
+            .filter(models.User.id == doctor.submitted_by_user_id)
+            .scalar()
+        )
+
+    return {
+        "success": True,
+        "action": payload.action,
+        "doctor": _serialize_vet_doctor(doctor, submitter_name),
     }

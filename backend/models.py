@@ -389,6 +389,10 @@ class VetDoctor(Base):
     location = Column(String(150), nullable=False)
     availability = Column(String(150))
     emergency_available = Column(Boolean, default=False)
+    verification_status = Column(String(50), nullable=False, default="approved", index=True)  # "pending", "approved", "rejected"
+    registration_number = Column(String(120), nullable=True)
+    submitted_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    verified_by_admin = Column(String(150), nullable=True)
 
 
 class CattleListing(Base):

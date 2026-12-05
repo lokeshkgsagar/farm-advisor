@@ -110,6 +110,7 @@ app.include_router(finance.router)
 
 # Sprint 5 Routers (Help Directory & Livestock/Pet Marketplace)
 app.include_router(help_directory.router)
+app.include_router(help_directory.vet_directory_router)
 app.include_router(livestock_pets.router)
 app.include_router(schemes.router)
 app.include_router(profile.router)

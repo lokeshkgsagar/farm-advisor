@@ -54,6 +54,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
   const { t, lang } = useI18n()
   const { location } = useLocationContext()
   const { user } = useAuth()
+  const isAdmin = user?.role === 'admin'
   const linkedFarmerId = user?.linked_entity_id || (user?.id != null ? String(user.id) : '') || ''
   const activeState = location?.state || 'Karnataka'
   const activeDistrict = location?.district || location?.name || 'Bengaluru'
@@ -243,6 +244,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
     phone: '',
     location: '',
     availability: '',
+    registration_number: '',
     emergency_available: false,
   })
 
@@ -403,6 +405,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
       ...doctorForm,
       specialization: doctorForm.specialization || null,
       availability: doctorForm.availability || null,
+      registration_number: doctorForm.registration_number?.trim() || null,
     })
       .then(() => {
         setIsDoctorModalOpen(false)
@@ -413,6 +416,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
           phone: '',
           location: '',
           availability: '',
+          registration_number: '',
           emergency_available: false,
         })
         fetchDoctors()
@@ -1493,13 +1497,15 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                     ))}
                   </div>
 
-                  <button
-                    onClick={() => setIsDoctorModalOpen(true)}
-                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors shrink-0"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>{t('add_doctor').replace(/^\+\s*/, '')}</span>
-                  </button>
+                  {isAdmin && (
+                    <button
+                      onClick={() => setIsDoctorModalOpen(true)}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors shrink-0"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Add Verified Doctor</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="relative">
@@ -1530,13 +1536,19 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                     >
                       <div className="space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                            doc.doctor_type === 'Veterinary Doctor'
-                              ? 'bg-blue-50 text-blue-800 border-blue-200'
-                              : 'bg-amber-50 text-amber-800 border-amber-200'
-                          }`}>
-                            {doc.doctor_type === 'Veterinary Doctor' ? t('doctor_type_vet') : t('doctor_type_local')}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                              doc.doctor_type === 'Veterinary Doctor'
+                                ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}>
+                              {doc.doctor_type === 'Veterinary Doctor' ? t('doctor_type_vet') : t('doctor_type_local')}
+                            </span>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              <ShieldCheck className="w-3 h-3" />
+                              <span>Verified</span>
+                            </span>
+                          </div>
                           {doc.emergency_available && (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
                               🚑 {t('emergency_available')}
@@ -1544,7 +1556,14 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                           )}
                         </div>
 
-                        <h4 className="font-bold text-gray-900 text-sm sm:text-base">{doc.name}</h4>
+                        <div>
+                          <h4 className="font-bold text-gray-900 text-sm sm:text-base">{doc.name}</h4>
+                          {doc.registration_number && (
+                            <p className="text-[11px] font-mono text-emerald-800 bg-emerald-50/70 inline-block px-2 py-0.5 rounded-md border border-emerald-100 mt-1">
+                              Reg. No: {doc.registration_number}
+                            </p>
+                          )}
+                        </div>
 
                         {doc.specialization && (
                           <p className="text-xs text-gray-600 bg-gray-50 rounded-xl p-2.5 border border-gray-100 leading-relaxed">
@@ -1745,12 +1764,15 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
         </div>
       )}
 
-      {/* Add Doctor Modal */}
-      {isDoctorModalOpen && (
+      {/* Add Verified Doctor Modal (Admin only) */}
+      {isAdmin && isDoctorModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
           <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-md max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 bg-emerald-50/70 sticky top-0">
-              <h2 className="text-base font-bold text-gray-800">{t('add_doctor_title')}</h2>
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-emerald-600" />
+                <h2 className="text-base font-bold text-gray-800">Add Verified Doctor</h2>
+              </div>
               <button
                 onClick={() => setIsDoctorModalOpen(false)}
                 className="p-1 text-gray-400 hover:text-gray-600 rounded-lg"
@@ -1812,6 +1834,17 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                     className="w-full text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-gray-700 block mb-1">Registration / License No.</label>
+                <input
+                  type="text"
+                  placeholder="e.g. KVC-2024-1842 or AMCS Paravet ID"
+                  value={doctorForm.registration_number}
+                  onChange={(e) => setDoctorForm({ ...doctorForm, registration_number: e.target.value })}
+                  className="w-full text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
               </div>
 
               <div>

@@ -650,6 +650,7 @@ class VetDoctorCreate(BaseModel):
     location: str = Field(..., min_length=1, max_length=150)
     availability: Optional[str] = Field(None, max_length=150)
     emergency_available: bool = False
+    registration_number: Optional[str] = Field(None, max_length=120)
 
     @field_validator("name", "doctor_type", "phone", "location")
     @classmethod
@@ -658,6 +659,14 @@ class VetDoctorCreate(BaseModel):
         if not cleaned:
             raise ValueError("Field cannot be empty or whitespace")
         return cleaned
+
+    @field_validator("registration_number")
+    @classmethod
+    def strip_registration_number(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned or None
 
 
 class VetDoctorOut(BaseModel):
@@ -669,6 +678,10 @@ class VetDoctorOut(BaseModel):
     location: str
     availability: Optional[str] = None
     emergency_available: bool
+    verification_status: str = "approved"
+    registration_number: Optional[str] = None
+    submitted_by_user_id: Optional[int] = None
+    verified_by_admin: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -1237,8 +1250,8 @@ def get_vet_doctors(
     search: Optional[str] = Query(None, description="Search by name, specialization, location, or phone"),
     db: Session = Depends(get_db),
 ):
-    """Return local cow doctors and veterinary doctors, with optional filtering."""
-    q = db.query(models.VetDoctor)
+    """Return approved local cow doctors and veterinary doctors, with optional filtering."""
+    q = db.query(models.VetDoctor).filter(models.VetDoctor.verification_status == "approved")
 
     if doctor_type and doctor_type.strip().lower() != "all":
         q = q.filter(models.VetDoctor.doctor_type.ilike(f"%{doctor_type.strip()}%"))
@@ -1258,8 +1271,12 @@ def get_vet_doctors(
 
 
 @router.post("/doctors", response_model=VetDoctorOut, status_code=201)
-def create_vet_doctor(payload: VetDoctorCreate, db: Session = Depends(get_db)):
-    """Add a new local cow doctor or veterinary doctor."""
+def create_vet_doctor(
+    payload: VetDoctorCreate,
+    db: Session = Depends(get_db),
+    current_admin: Dict[str, Any] = Depends(require_role("admin")),
+):
+    """Create a verified local cow doctor or veterinary doctor (Admin only)."""
     doctor = models.VetDoctor(
         name=payload.name,
         doctor_type=payload.doctor_type,
@@ -1268,11 +1285,56 @@ def create_vet_doctor(payload: VetDoctorCreate, db: Session = Depends(get_db)):
         location=payload.location,
         availability=payload.availability.strip() if payload.availability else None,
         emergency_available=payload.emergency_available,
+        verification_status="approved",
+        registration_number=payload.registration_number,
+        submitted_by_user_id=current_admin.get("id"),
+        verified_by_admin=current_admin["full_name"],
     )
     db.add(doctor)
     db.commit()
     db.refresh(doctor)
     return doctor
+
+
+def submit_vet_doctor_application(
+    payload: VetDoctorCreate,
+    db: Session,
+    current_provider: Dict[str, Any],
+) -> models.VetDoctor:
+    """Shared handler for authenticated service_provider vet directory applications."""
+    if payload.doctor_type.strip().lower() == "veterinary doctor" and not payload.registration_number:
+        raise HTTPException(
+            status_code=422,
+            detail="Registration number is required when applying as a Veterinary Doctor.",
+        )
+
+    doctor = models.VetDoctor(
+        name=payload.name,
+        doctor_type=payload.doctor_type,
+        specialization=payload.specialization.strip() if payload.specialization else None,
+        phone=payload.phone,
+        location=payload.location,
+        availability=payload.availability.strip() if payload.availability else None,
+        emergency_available=payload.emergency_available,
+        verification_status="pending",
+        registration_number=payload.registration_number,
+        submitted_by_user_id=current_provider.get("id"),
+        verified_by_admin=None,
+    )
+    db.add(doctor)
+    db.commit()
+    db.refresh(doctor)
+    return doctor
+
+
+@router.post("/doctors/apply", response_model=VetDoctorOut, status_code=201)
+def apply_vet_doctor(
+    payload: VetDoctorCreate,
+    db: Session = Depends(get_db),
+    current_provider: Dict[str, Any] = Depends(require_role("service_provider")),
+):
+    """Allow an authenticated service_provider to apply for inclusion in the vet directory."""
+    return submit_vet_doctor_application(payload=payload, db=db, current_provider=current_provider)
 
 
 _MULTI_STATE_CATTLE_SEED = [

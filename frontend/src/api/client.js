@@ -55,6 +55,8 @@ export const authApi = {
 
 export const adminApi = {
   getOverview: () => api.get('/admin/overview'),
+  reviewVetDoctor: (doctorId, action) =>
+    api.post(`/admin/vet-doctors/${encodeURIComponent(doctorId)}/review`, { action }),
 }
 
 export const commodityApi = {
