@@ -338,12 +338,14 @@ export const voiceApi = {
 
 export const scanApi = {
   getModes: () => api.get('/scan/modes'),
-  scan: (formData) => api.post('/scan/', formData, {
+  scan: (formData, signal = undefined) => api.post('/scan/', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 60000,
+    ...(signal ? { signal } : {}),
   }),
-  followUp: (payload) => api.post('/scan/follow-up', payload, {
+  followUp: (payload, signal = undefined) => api.post('/scan/follow-up', payload, {
     timeout: 45000,
+    ...(signal ? { signal } : {}),
   }),
 }
 

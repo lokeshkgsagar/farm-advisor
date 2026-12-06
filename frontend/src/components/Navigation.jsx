@@ -117,7 +117,7 @@ export default function Navigation({
   return (
     <div className="min-h-screen flex flex-col">
       {/* Top app bar */}
-      <header className="bg-white border-b border-gray-200 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 shadow-xs sticky top-0 z-30 min-w-0">
+      <header className="bg-white border-b border-gray-200 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 shadow-xs sticky top-0 z-50 min-w-0">
         <div
           className="flex items-center gap-2 cursor-pointer min-w-0 shrink-0"
           onClick={() => {
@@ -206,13 +206,13 @@ export default function Navigation({
             {(locMenuOpen || needsManualPicker) && (
               <>
                 <div
-                  className="fixed inset-0 z-40"
+                  className="fixed inset-0 z-50"
                   onClick={() => {
                     setLocMenuOpen(false)
                     setNeedsManualPicker(false)
                   }}
                 />
-                <div className="absolute right-0 mt-1 w-64 bg-white rounded-xl shadow-xl border border-gray-200 p-2.5 z-50 space-y-2">
+                <div className="absolute right-0 mt-2 w-64 bg-white rounded-xl shadow-xl border border-gray-200 p-2.5 z-[60] space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] uppercase font-bold text-gray-400">
                       Farm Location (Taluk / District)
@@ -283,8 +283,8 @@ export default function Navigation({
 
             {langMenuOpen && (
               <>
-                <div className="fixed inset-0 z-40" onClick={() => setLangMenuOpen(false)} />
-                <div className="absolute right-0 mt-1 w-44 bg-white rounded-xl shadow-xl border border-gray-200 py-1.5 z-50">
+                <div className="fixed inset-0 z-50" onClick={() => setLangMenuOpen(false)} />
+                <div className="absolute right-0 mt-2 w-48 max-h-72 overflow-y-auto overscroll-contain bg-white rounded-xl shadow-xl border border-gray-200 py-1.5 z-[60]">
                   <div className="px-3 py-1 text-[10px] uppercase font-bold text-gray-400">
                     {t('select_language')}
                   </div>
@@ -388,7 +388,7 @@ export default function Navigation({
 
       {/* Side drawer */}
       {drawerOpen && (
-        <div className="fixed inset-0 z-50 flex">
+        <div className="fixed inset-0 z-[70] flex">
           <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setDrawerOpen(false)} />
           <div className="relative ml-auto w-72 bg-white h-full shadow-2xl flex flex-col">
             {/* Drawer header */}

@@ -1,12 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react'
 import {
-  Mic, Send, Volume2, VolumeX, Square, X, Loader2,
+  Mic, Camera, Send, Volume2, VolumeX, Square, X, Loader2,
   MessageCircle, Zap, AlertCircle, RotateCcw, MapPin, PhoneCall, Store, Package
 } from 'lucide-react'
-import { voiceApi } from '../api/client'
+import { voiceApi, scanApi } from '../api/client'
 import { useI18n, LANGUAGES } from '../context/I18nContext'
 import { useLocationContext } from '../context/LocationContext'
 import SuccessRateBadge from './SuccessRateBadge'
+import { compressImage } from '../utils/compressImage'
 import {
   isMobileOrTouchDevice,
   getAudioFileExtension,
@@ -40,6 +41,16 @@ const PLACEHOLDERS = {
   en: 'Ask your farming question…',
 }
 
+const DEFAULT_PHOTO_PROMPTS = {
+  kn: 'ಈ ಫೋಟೋವನ್ನು ಪರಿಶೀಲಿಸಿ, ಬೆಳೆ, ರೋಗ, ಉತ್ಪನ್ನ ಅಥವಾ ಯಂತ್ರವನ್ನು ಗುರುತಿಸಿ ಮತ್ತು ಸ್ಥಳೀಯ ಸಲಹೆ ಹಾಗೂ ಬೆಲೆ ಮಾಹಿತಿ ನೀಡಿ.',
+  hi: 'इस फ़ोटो की जांच करें, फसल, रोग, उत्पाद या मशीन की पहचान करें और स्थानीय सलाह तथा दुकान की कीमत बताएं।',
+  te: 'ఈ ఫోటోను పరిశీలించి, పంట, వ్యాధి, ఉత్పత్తి లేదా యంత్రాన్ని గుర్తించి స్థానిక సలహా మరియు ధర వివరాలు చెప్పండి.',
+  ta: 'இந்தப் புகைப்படத்தை ஆய்வு செய்து, பயிர், நோய், பொருள் அல்லது இயந்திரத்தை அடையாளம் கண்டு உள்ளூர் ஆலோசனை மற்றும் விலை விவரங்களைக் கூறவும்.',
+  mr: 'या फोटोची तपासणी करून पीक, रोग, उत्पादन किंवा यंत्र ओळखा आणि स्थानिक सल्ला व किंमत सांगा.',
+  ml: 'ഈ ഫോട്ടോ പരിശോധിച്ച് വിള, രോഗം, ഉൽപ്പന്നം അല്ലെങ്കിൽ യന്ത്രം തിരിച്ചറിഞ്ഞ് പ്രാദേശിക നിർദ്ദേശവും വിലയും നൽകുക.',
+  en: 'Identify this crop, disease, product, or machine and provide local advice, dosage, or shop prices.',
+}
+
 const LISTEN_LABELS = {
   kn: { listen: 'ಆಲಿಸಿ', stop: 'ನಿಲ್ಲಿಸಿ', loading: 'ಲೋಡ್…' },
   hi: { listen: 'सुनें', stop: 'रोकें', loading: 'लोड…' },
@@ -47,6 +58,46 @@ const LISTEN_LABELS = {
   ta: { listen: 'கேளுங்கள்', stop: 'நிறுத்து', loading: 'ஏற்றுகிறது…' },
   mr: { listen: 'ऐका', stop: 'थांबवा', loading: 'लोड…' },
   en: { listen: 'Listen', stop: 'Stop', loading: 'Loading…' },
+}
+
+function formatScanAnalysisReply(scanData) {
+  const res = scanData?.result || scanData?.analysis || {}
+  if (res.is_blurry_or_unreadable) {
+    return (
+      res.retake_reason ||
+      res.retake_photo_message ||
+      'Photo is unclear. Please capture a sharp, well-lit close-up photo and try again.'
+    )
+  }
+
+  const lines = []
+  if (res.identified_subject) {
+    lines.push(res.identified_subject)
+  }
+  if (res.direct_answer_to_question) {
+    lines.push(res.direct_answer_to_question)
+  }
+  if (res.summary && res.summary !== res.direct_answer_to_question) {
+    lines.push(res.summary)
+  }
+  const dosageParts = []
+  if (res.dosage_per_acre) dosageParts.push(`Per acre: ${res.dosage_per_acre}`)
+  if (res.dosage_per_barrel) dosageParts.push(`Per barrel/tank: ${res.dosage_per_barrel}`)
+  if (dosageParts.length > 0) {
+    lines.push(dosageParts.join(' • '))
+  }
+  if (Array.isArray(res.action_steps) && res.action_steps.length > 0) {
+    lines.push(
+      res.action_steps
+        .slice(0, 4)
+        .map((step, i) => `${i + 1}. ${step}`)
+        .join('\n')
+    )
+  }
+  if (Array.isArray(res.safety_and_weather_notes) && res.safety_and_weather_notes.length > 0) {
+    lines.push(res.safety_and_weather_notes.slice(0, 2).join(' '))
+  }
+  return lines.filter(Boolean).join('\n\n') || 'Photo analyzed successfully.'
 }
 
 const MIN_TTS_AUDIO_BYTES = 2048
@@ -116,6 +167,7 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
   const [recordingSeconds, setRecordingSeconds] = useState(0)
   const [liveTranscript, setLiveTranscript] = useState('')
   const [micLevel, setMicLevel] = useState(0)
+  const [selectedImage, setSelectedImage] = useState(null)
 
   const mediaRecorderRef = useRef(null)
   const mediaStreamRef = useRef(null)
@@ -124,6 +176,8 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
   const cancelledRef = useRef(false)
   const abortControllerRef = useRef(null)
   const ttsAbortControllerRef = useRef(null)
+  const fileInputRef = useRef(null)
+  const imageUrlsRef = useRef(new Set())
   const bottomRef = useRef(null)
   const speechRecognitionRef = useRef(null)
   const audioRef = useRef(null)
@@ -231,6 +285,14 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
         }
       }
       audioCacheRef.current.clear()
+      for (const objUrl of imageUrlsRef.current) {
+        try {
+          URL.revokeObjectURL(objUrl)
+        } catch {
+          // ignore
+        }
+      }
+      imageUrlsRef.current.clear()
       wantRecordingRef.current = false
       if (recordingTimerRef.current) clearInterval(recordingTimerRef.current)
       if (stopDelayTimerRef.current) clearTimeout(stopDelayTimerRef.current)
@@ -883,16 +945,217 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
     }
   }
 
+  const handleImageSelected = (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      showErrorToast('Please select a valid image file.', true)
+      return
+    }
+    if (selectedImage?.previewUrl) {
+      try {
+        URL.revokeObjectURL(selectedImage.previewUrl)
+        imageUrlsRef.current.delete(selectedImage.previewUrl)
+      } catch {
+        // ignore
+      }
+    }
+    const previewUrl = URL.createObjectURL(file)
+    imageUrlsRef.current.add(previewUrl)
+    setErrorToast(null)
+    setSelectedImage({
+      file,
+      previewUrl,
+      name: file.name || 'photo.jpg',
+    })
+  }
+
+  const clearSelectedImage = () => {
+    if (selectedImage?.previewUrl) {
+      try {
+        URL.revokeObjectURL(selectedImage.previewUrl)
+        imageUrlsRef.current.delete(selectedImage.previewUrl)
+      } catch {
+        // ignore
+      }
+    }
+    setSelectedImage(null)
+  }
+
+  const submitImageQuery = async (imageObj, customQuery, currentLang, isRetry = false) => {
+    if (!imageObj?.file) return
+    abortInFlightRequests()
+    const controller = new AbortController()
+    abortControllerRef.current = controller
+
+    const bcpLang = LANG_BCP47[currentLang] || currentLang || 'kn-IN'
+    const shortLang = bcpLang.slice(0, 2)
+    const promptText =
+      (customQuery || '').trim() ||
+      DEFAULT_PHOTO_PROMPTS[shortLang] ||
+      DEFAULT_PHOTO_PROMPTS.en
+
+    setLoading(true)
+    if (!isRetry) {
+      setConversation((prev) => [
+        ...prev,
+        {
+          role: 'user',
+          text: promptText,
+          imageUrl: imageObj.previewUrl,
+        },
+      ])
+    }
+
+    try {
+      const compressedFile = await compressImage(imageObj.file)
+      if (controller.signal.aborted) return
+
+      const fd = new FormData()
+      fd.append('file', compressedFile, imageObj.name || 'farm-photo.jpg')
+      fd.append('mode', 'auto')
+      fd.append('question', promptText)
+      fd.append('language', bcpLang)
+      if (location?.lat != null) fd.append('lat', String(location.lat))
+      if (location?.lon != null) fd.append('lon', String(location.lon))
+      if (location?.location_name) fd.append('location_name', location.location_name)
+
+      const r = await scanApi.scan(fd, controller.signal)
+      if (controller.signal.aborted) return
+
+      const data = r.data || {}
+      const responseText = formatScanAnalysisReply(data)
+      const successRateCards = Array.isArray(data.success_rate_cards)
+        ? data.success_rate_cards
+        : []
+      const targetLang = data.language || bcpLang
+      setApiStatus('live')
+
+      const msgId = conversation.length + (isRetry ? 0 : 1)
+      stopAllAudio()
+      const reqId = ++ttsRequestIdRef.current
+      let audioB64 = null
+      let audioMime = 'audio/mpeg'
+      let speechText = responseText
+
+      const ttsController = new AbortController()
+      ttsAbortControllerRef.current = ttsController
+      try {
+        const ttsRes = await voiceApi.tts(responseText, targetLang, ttsController.signal)
+        if (!ttsController.signal.aborted && ttsRequestIdRef.current === reqId) {
+          audioB64 = ttsRes?.data?.audio_base64 || null
+          audioMime = ttsRes?.data?.audio_mime || 'audio/mpeg'
+          speechText = ttsRes?.data?.speech_text || responseText
+        }
+      } catch (ttsErr) {
+        if (isAbortError(ttsErr) || ttsController.signal.aborted) {
+          return
+        }
+      } finally {
+        if (ttsAbortControllerRef.current === ttsController) {
+          ttsAbortControllerRef.current = null
+        }
+      }
+
+      if (controller.signal.aborted) return
+
+      const cleanedSpeech = (speechText || '').replace(/[*#_`~>|]/g, '').replace(/\s+/g, ' ').trim()
+      const cacheKey = `${msgId}:${targetLang}:${cleanedSpeech}`
+      const entry = createCachedAudioEntry(audioB64, audioMime)
+      if (entry) {
+        audioCacheRef.current.set(cacheKey, entry)
+        const played = await playAudioEntryWithFallback(
+          entry,
+          speechText,
+          targetLang,
+          msgId,
+          reqId,
+          cacheKey
+        )
+        if (!played && ttsRequestIdRef.current === reqId) {
+          const spoke = speakText(speechText, targetLang.slice(0, 2), () => {
+            if (ttsRequestIdRef.current === reqId) {
+              setIsSpeaking(false)
+              setSpeakingMsgId(null)
+            }
+          })
+          setIsSpeaking(spoke)
+          setSpeakingMsgId(spoke ? msgId : null)
+        }
+      } else {
+        const spoke = speakText(speechText, targetLang.slice(0, 2), () => {
+          if (ttsRequestIdRef.current === reqId) {
+            setIsSpeaking(false)
+            setSpeakingMsgId(null)
+          }
+        })
+        setIsSpeaking(spoke)
+        setSpeakingMsgId(spoke ? msgId : null)
+      }
+
+      setConversation((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          text: responseText,
+          speech_text: speechText,
+          audio_b64: audioB64,
+          audio_mime: audioMime,
+          success_rate_cards: successRateCards,
+          status: 'live',
+          detectedLang: targetLang,
+        },
+      ])
+    } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted) {
+        return
+      }
+      setApiStatus('error')
+      const detail =
+        err.response?.data?.detail || err.message || 'Could not analyze the uploaded photo.'
+      setConversation((prev) => [
+        ...prev,
+        {
+          role: 'error',
+          text: `Photo analysis error: ${detail}`,
+          retryType: 'image',
+          retryPayload: { imageObj, customQuery: promptText, currentLang },
+        },
+      ])
+    } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null
+      }
+      setLoading(false)
+    }
+  }
+
   const handleRetry = (errMsg, idx) => {
     setConversation(prev => prev.filter((_, i) => i !== idx))
     if (errMsg.retryType === 'text' && errMsg.retryPayload) {
       submitTextInternal(errMsg.retryPayload.queryText, errMsg.retryPayload.currentLang, true)
     } else if (errMsg.retryType === 'audio' && errMsg.retryPayload) {
       sendAudioBlob(errMsg.retryPayload, true)
+    } else if (errMsg.retryType === 'image' && errMsg.retryPayload) {
+      submitImageQuery(
+        errMsg.retryPayload.imageObj,
+        errMsg.retryPayload.customQuery,
+        errMsg.retryPayload.currentLang,
+        true
+      )
     }
   }
 
   const sendText = async () => {
+    if (selectedImage) {
+      const imageToSend = selectedImage
+      const q = text.trim()
+      setSelectedImage(null)
+      setText('')
+      await submitImageQuery(imageToSend, q, lang)
+      return
+    }
     if (!text.trim()) return
     const q = text.trim()
     setText('')
@@ -1180,6 +1443,13 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
                           Farm Advisor:
                         </div>
                       )}
+                      {msg.imageUrl && (
+                        <img
+                          src={msg.imageUrl}
+                          alt="Uploaded farm photo"
+                          className="mb-1.5 w-full max-h-40 object-cover rounded-xl border border-green-500/40"
+                        />
+                      )}
                       <div className="whitespace-pre-wrap">{msg.text}</div>
                       {msg.role === 'assistant' && msg.success_rate_cards?.length > 0 && (
                         <div className="mt-2 space-y-1.5">
@@ -1395,7 +1665,43 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
 
             {/* Input bar */}
             <div className="px-3 py-3 border-t bg-gray-50 rounded-b-2xl">
-              <div className="flex items-center gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleImageSelected}
+                className="hidden"
+              />
+
+              {selectedImage && (
+                <div className="mb-2 flex items-center gap-2 bg-white border border-emerald-200 rounded-xl p-1.5 shadow-2xs">
+                  <img
+                    src={selectedImage.previewUrl}
+                    alt="Selected farm photo"
+                    className="w-10 h-10 rounded-lg object-cover border border-gray-200 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] font-semibold text-gray-800 truncate">
+                      {selectedImage.name}
+                    </div>
+                    <div className="text-[10px] text-emerald-700 truncate">
+                      Tap Send, or type/speak a question
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={clearSelectedImage}
+                    title="Remove photo"
+                    aria-label="Remove attached photo"
+                    className="w-6 h-6 rounded-full bg-gray-100 hover:bg-red-50 text-gray-500 hover:text-red-600 flex items-center justify-center shrink-0 transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onPointerDown={handleMicPointerDown}
@@ -1409,7 +1715,7 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
                     WebkitUserSelect: 'none',
                     userSelect: 'none',
                   }}
-                  className={`flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center transition-all select-none ${
+                  className={`flex-shrink-0 w-9 h-9 rounded-full flex items-center justify-center transition-all select-none ${
                     isRecording
                       ? 'bg-red-600 hover:bg-red-700 text-white animate-pulse shadow-sm'
                       : 'bg-green-600 text-white hover:bg-green-500'
@@ -1426,21 +1732,33 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
                   )}
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isBusy || isRecording}
+                  title="Capture or upload photo"
+                  aria-label="Capture or upload photo"
+                  className="flex-shrink-0 w-9 h-9 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 flex items-center justify-center transition-colors disabled:opacity-40"
+                >
+                  <Camera className="w-4 h-4" />
+                </button>
+
                 <input
                   type="text"
                   value={text}
                   onChange={e => setText(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && sendText()}
+                  onKeyDown={e => e.key === 'Enter' && !isBusy && !isRecording && sendText()}
                   placeholder={PLACEHOLDERS[lang] || t('voice_placeholder')}
                   disabled={isBusy || isRecording}
-                  className="flex-1 rounded-full border border-gray-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-400"
+                  className="flex-1 min-w-0 rounded-full border border-gray-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-400"
                 />
 
                 <button
                   type="button"
                   onClick={sendText}
-                  disabled={!text.trim() || isBusy}
-                  className="flex-shrink-0 w-10 h-10 rounded-full bg-green-600 text-white flex items-center justify-center hover:bg-green-500 disabled:opacity-40 transition-colors"
+                  disabled={(!text.trim() && !selectedImage) || isBusy || isRecording}
+                  aria-label="Send message"
+                  className="flex-shrink-0 w-9 h-9 rounded-full bg-green-600 text-white flex items-center justify-center hover:bg-green-500 disabled:opacity-40 transition-colors"
                 >
                   <Send className="w-4 h-4" />
                 </button>

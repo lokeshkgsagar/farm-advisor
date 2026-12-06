@@ -249,7 +249,7 @@ export default function CommodityTicker({ onSelectCommodity }) {
 
   if (loading) {
     return (
-      <div className="sticky top-0 z-40 h-9 bg-gray-900 flex items-center px-4 text-gray-400 text-xs animate-pulse">
+      <div className="sticky top-0 z-30 h-9 bg-gray-900 flex items-center px-4 text-gray-400 text-xs animate-pulse">
         {t('markets_loading_ticker', 'Loading {state} APMC market rates…').replace('{state}', localizedState)}
       </div>
     )
@@ -259,7 +259,7 @@ export default function CommodityTicker({ onSelectCommodity }) {
 
   return (
     <>
-      <div className="sticky top-0 z-40 bg-gray-900 border-b border-gray-700 overflow-hidden h-9 flex items-center min-w-0">
+      <div className="sticky top-0 z-30 bg-gray-900 border-b border-gray-700 overflow-hidden h-9 flex items-center min-w-0">
         {/* Scrolling ticker */}
         <div className="flex-1 overflow-hidden min-w-0">
           <div className="ticker-scroll flex items-center h-9">

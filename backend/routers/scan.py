@@ -967,6 +967,30 @@ def process_scan_bytes(
     model_used = result.pop("_model_used", "gemini-3.8-flash")
     weather_ctx = result.pop("_weather_context", None)
 
+    matched_cards: List[Dict[str, Any]] = []
+    if not result.get("is_blurry_or_unreadable"):
+        try:
+            from routers import voice as voice_router
+            lookup_text = " ".join(
+                str(part).strip()
+                for part in (
+                    question,
+                    result.get("identified_subject"),
+                    result.get("product_name"),
+                    result.get("disease_name"),
+                )
+                if part and str(part).strip()
+            )
+            if lookup_text:
+                detected = voice_router._detect_success_rate_query(
+                    lookup_text,
+                    location_name=location_name,
+                )
+                if detected and detected.get("cards"):
+                    matched_cards = detected["cards"]
+        except Exception as exc:
+            logger.warning("[Scan Recommendations] Failed matching shop/provider cards: %s", exc)
+
     return {
         "mode": effective_mode,
         "requested_mode": norm_mode,
@@ -978,6 +1002,7 @@ def process_scan_bytes(
         "file_size_kb": file_size_kb,
         "result": result,
         "analysis": result,
+        "success_rate_cards": matched_cards,
     }
 
 
