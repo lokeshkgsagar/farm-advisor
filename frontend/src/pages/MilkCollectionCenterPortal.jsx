@@ -3,7 +3,6 @@ import {
   Milk,
   Upload,
   Users,
-  Search,
   Plus,
   ShieldAlert,
   ShieldCheck,
@@ -23,6 +22,7 @@ import { dairyApi } from '../api/client'
 import { useAuth } from '../context/AuthContext'
 import { PassbookTable, SmsAlertsBanner } from '../components/DairyPassbookComponents'
 import MilkYieldCertificateModal from '../components/MilkYieldCertificateModal'
+import VoiceSearchInput from '../components/VoiceSearchInput'
 
 const PORTAL_SECTIONS = [
   { id: 'all', label: 'All Console Tools', icon: Layers },
@@ -845,20 +845,16 @@ export default function MilkCollectionCenterPortal({ onOpenCertificateVerifier }
                 <label className="text-[11px] font-bold text-gray-600 block mb-1">
                   Farmer ID / Name / Phone (Auto-fills +91 Number)
                 </label>
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-2.5" />
-                  <input
-                    type="text"
-                    value={memberSearch}
-                    onFocus={() => setShowMemberDropdown(true)}
-                    onChange={(e) => {
-                      setMemberSearch(e.target.value)
-                      setShowMemberDropdown(true)
-                    }}
-                    placeholder="Search DCS-101, name, or +91 phone..."
-                    className="w-full pl-8 pr-3 py-2 rounded-lg border border-gray-200 text-xs"
-                  />
-                </div>
+                <VoiceSearchInput
+                  value={memberSearch}
+                  onFocus={() => setShowMemberDropdown(true)}
+                  onChange={(val) => {
+                    setMemberSearch(val)
+                    setShowMemberDropdown(true)
+                  }}
+                  placeholder="Search DCS-101, name, or +91 phone..."
+                  inputClassName="rounded-lg bg-white text-xs py-2"
+                />
                 {showMemberDropdown && filteredMemberOptions.length > 0 && (
                   <div className="absolute z-20 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-lg max-h-48 overflow-y-auto">
                     {filteredMemberOptions.map((m) => (
@@ -1097,12 +1093,12 @@ export default function MilkCollectionCenterPortal({ onOpenCertificateVerifier }
               </p>
             </div>
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <input
-                type="text"
+              <VoiceSearchInput
                 value={directorySearch}
-                onChange={(e) => setDirectorySearch(e.target.value)}
+                onChange={setDirectorySearch}
                 placeholder="Search ID, name, +91 phone..."
-                className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs w-full sm:w-56"
+                className="w-full sm:w-64"
+                inputClassName="py-1.5 rounded-lg bg-white text-xs"
               />
               <button
                 type="button"

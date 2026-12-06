@@ -4,13 +4,13 @@ import {
   Award,
   CheckCircle2,
   Printer,
-  Search,
   ShieldAlert,
   ShieldCheck,
   Sprout,
 } from 'lucide-react'
 import { dairyApi } from '../api/client'
 import { OfficialCertificateSheet } from '../components/MilkYieldCertificateModal'
+import VoiceSearchInput from '../components/VoiceSearchInput'
 
 export default function VerifyCertificatePage({
   initialCertNumber = '',
@@ -116,16 +116,13 @@ export default function VerifyCertificatePage({
             <span>Enter Certificate Number to Verify Authenticity</span>
           </div>
           <div className="flex flex-col sm:flex-row gap-2.5">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={certInput}
-                onChange={(e) => setCertInput(e.target.value)}
-                placeholder="e.g. MYC-DCS101-2026-001"
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-200 text-sm font-mono bg-gray-50 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              />
-            </div>
+            <VoiceSearchInput
+              value={certInput}
+              onChange={setCertInput}
+              placeholder="e.g. MYC-DCS101-2026-001"
+              className="flex-1"
+              inputClassName="text-sm font-mono focus:ring-emerald-600"
+            />
             <button
               type="submit"
               disabled={loading || !certInput.trim()}

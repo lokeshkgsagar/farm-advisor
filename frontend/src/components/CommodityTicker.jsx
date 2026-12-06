@@ -3,6 +3,7 @@ import { TrendingUp, TrendingDown, Minus, ExternalLink, X, BarChart2 } from 'luc
 import { commodityApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
 import { useLocationContext } from '../context/LocationContext'
+import VoiceSearchInput from './VoiceSearchInput'
 
 const CURRENCY = '₹'
 
@@ -127,12 +128,11 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
               </button>
             ))}
           </div>
-          <input
-            type="text"
+          <VoiceSearchInput
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={setSearchTerm}
             placeholder={t('markets_all_rates_search_placeholder', 'Search crop, mandi, or by-product (e.g. Sugarcane, Jaggery, Mango, Tur)…')}
-            className="w-full px-3 py-1.5 text-xs bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            inputClassName="py-1.5 text-xs bg-white"
           />
         </div>
 

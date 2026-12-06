@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import {
   Newspaper, TrendingUp, Tractor, CloudRain, Tag, Landmark,
-  ShieldCheck, Gauge, Sparkles, SunMedium, Search, Clock,
+  ShieldCheck, Gauge, Sparkles, SunMedium, Clock,
   ArrowRight, CheckCircle2, Filter, Volume2,
   Trophy, MapPin, PhoneCall
 } from 'lucide-react'
@@ -9,6 +9,7 @@ import { newsApi, successRatesApi } from '../api/client'
 import { useLocationContext } from '../context/LocationContext'
 import { useI18n } from '../context/I18nContext'
 import SuccessRateBadge from '../components/SuccessRateBadge'
+import VoiceSearchInput from '../components/VoiceSearchInput'
 
 const CATEGORY_ICONS = {
   TrendingUp: TrendingUp,
@@ -208,16 +209,13 @@ export default function NewsPage({ onAskVoice }) {
         </div>
 
         {/* Search */}
-        <div className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
-          <input
-            type="text"
-            placeholder={t('news_search_placeholder', 'Search news & schemes...')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
-          />
-        </div>
+        <VoiceSearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder={t('news_search_placeholder', 'Search news & schemes...')}
+          className="w-full sm:w-64 sm:shrink-0"
+          inputClassName="py-1.5 focus:ring-purple-500"
+        />
       </div>
 
       {/* STRICT 9 CATEGORY FILTER PILLS */}

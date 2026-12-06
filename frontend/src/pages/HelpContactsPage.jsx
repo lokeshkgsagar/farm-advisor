@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import {
   PhoneCall,
-  Search,
   MapPin,
   Plus,
   X,
@@ -19,6 +18,7 @@ import { useI18n } from '../context/I18nContext'
 import { useAuth } from '../context/AuthContext'
 import SuccessRateBadge from '../components/SuccessRateBadge'
 import RateReviewModal from '../components/RateReviewModal'
+import VoiceSearchInput from '../components/VoiceSearchInput'
 
 export const HELP_CATEGORIES = [
   { value: 'Agronomist', key: 'cat_agronomist', fallback: 'Agronomists & Crop Specialists' },
@@ -209,16 +209,11 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
 
       {/* Search & Category Pills */}
       <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm space-y-3">
-        <div className="relative">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={t('search_contacts_placeholder')}
-            className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          />
-        </div>
+        <VoiceSearchInput
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder={t('search_contacts_placeholder')}
+        />
 
         <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
           <button

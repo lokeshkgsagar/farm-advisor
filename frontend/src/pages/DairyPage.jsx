@@ -19,7 +19,6 @@ import {
   Volume2,
   Plus,
   X,
-  Search,
   MapPin,
   Clock,
   User,
@@ -38,6 +37,7 @@ import { useLocationContext } from '../context/LocationContext'
 import { useAuth } from '../context/AuthContext'
 import { BeneficiaryMemberCard, PassbookTable } from '../components/DairyPassbookComponents'
 import MilkYieldCertificateModal from '../components/MilkYieldCertificateModal'
+import VoiceSearchInput from '../components/VoiceSearchInput'
 
 const CATTLE_BREED_OPTIONS = [
   'Hallikar',
@@ -1351,12 +1351,12 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                     </p>
                   </div>
 
-                  <input
-                    type="text"
-                    placeholder="Search symptom (e.g. fever, mastitis)…"
+                  <VoiceSearchInput
                     value={symptomSearch}
-                    onChange={(e) => setSymptomSearch(e.target.value)}
-                    className="text-xs bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 w-full sm:w-60 focus:ring-2 focus:ring-rose-500"
+                    onChange={setSymptomSearch}
+                    placeholder="Search symptom (e.g. fever, mastitis)…"
+                    className="w-full sm:w-64"
+                    inputClassName="text-xs focus:ring-rose-500"
                   />
                 </div>
 
@@ -1508,16 +1508,12 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                   )}
                 </div>
 
-                <div className="relative">
-                  <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={doctorSearch}
-                    onChange={(e) => setDoctorSearch(e.target.value)}
-                    placeholder={t('search_doctors_placeholder')}
-                    className="w-full pl-9 pr-3 py-2 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
+                <VoiceSearchInput
+                  value={doctorSearch}
+                  onChange={setDoctorSearch}
+                  placeholder={t('search_doctors_placeholder')}
+                  inputClassName="text-xs"
+                />
               </div>
 
               {/* Doctors Cards */}

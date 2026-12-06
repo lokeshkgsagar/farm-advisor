@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import {
   BarChart2, TrendingUp, TrendingDown, Minus, Building2,
-  Calendar, Clock, Sparkles, Filter, Search, ArrowRight, MapPin
+  Calendar, Clock, Sparkles, Filter, ArrowRight, MapPin
 } from 'lucide-react'
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis,
@@ -10,6 +10,7 @@ import {
 import { marketApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
 import { useLocationContext } from '../context/LocationContext'
+import VoiceSearchInput from '../components/VoiceSearchInput'
 
 const CURRENCY = '₹'
 
@@ -150,16 +151,13 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
         </div>
 
         {/* Search */}
-        <div className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
-          <input
-            type="text"
-            placeholder={searchPlaceholderText}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          />
-        </div>
+        <VoiceSearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder={searchPlaceholderText}
+          className="w-full sm:w-64 sm:shrink-0"
+          inputClassName="py-1.5"
+        />
       </div>
 
       {/* Category Filter Pills */}
