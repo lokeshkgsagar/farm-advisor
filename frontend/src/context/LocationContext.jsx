@@ -6,22 +6,23 @@ const LocationContext = createContext()
 const STORAGE_KEY = 'farmAdvisor_live_location'
 
 export const FALLBACK_DISTRICTS = [
-  { id: 'bengaluru', name: 'Bengaluru', district: 'Bengaluru Urban', state: 'Karnataka', lat: 12.9716, lon: 77.5946 },
-  { id: 'shivamogga', name: 'Shivamogga', district: 'Shivamogga', state: 'Karnataka', lat: 13.9299, lon: 75.5681 },
-  { id: 'davanagere', name: 'Davanagere', district: 'Davanagere', state: 'Karnataka', lat: 14.4644, lon: 75.9218 },
-  { id: 'mysuru', name: 'Mysuru', district: 'Mysuru', state: 'Karnataka', lat: 12.2958, lon: 76.6394 },
-  { id: 'hassan', name: 'Hassan', district: 'Hassan', state: 'Karnataka', lat: 13.0072, lon: 76.1031 },
-  { id: 'belagavi', name: 'Belagavi', district: 'Belagavi', state: 'Karnataka', lat: 15.8497, lon: 74.4977 },
-  { id: 'dharwad', name: 'Dharwad', district: 'Dharwad', state: 'Karnataka', lat: 15.4589, lon: 75.0078 },
-  { id: 'kalaburagi', name: 'Kalaburagi', district: 'Kalaburagi', state: 'Karnataka', lat: 17.3297, lon: 76.8343 },
-  { id: 'mangaluru', name: 'Mangaluru', district: 'Dakshina Kannada', state: 'Karnataka', lat: 12.9141, lon: 74.8560 },
-  { id: 'tumakuru', name: 'Tumakuru', district: 'Tumakuru', state: 'Karnataka', lat: 13.3379, lon: 77.1173 },
-  { id: 'mandya', name: 'Mandya', district: 'Mandya', state: 'Karnataka', lat: 12.5218, lon: 76.8951 },
-  { id: 'chikkamagaluru', name: 'Chikkamagaluru', district: 'Chikkamagaluru', state: 'Karnataka', lat: 13.3161, lon: 75.7720 },
-  { id: 'ballari', name: 'Ballari', district: 'Ballari', state: 'Karnataka', lat: 15.1394, lon: 76.9214 },
-  { id: 'raichur', name: 'Raichur', district: 'Raichur', state: 'Karnataka', lat: 16.2120, lon: 77.3439 },
-  { id: 'kolar', name: 'Kolar', district: 'Kolar', state: 'Karnataka', lat: 13.1362, lon: 78.1291 },
-  { id: 'udupi', name: 'Udupi', district: 'Udupi', state: 'Karnataka', lat: 13.3409, lon: 74.7421 },
+  { id: 'bengaluru', name: 'Bengaluru', name_kannada: 'ಬೆಂಗಳೂರು', district: 'Bengaluru Urban', state: 'Karnataka', lat: 12.9716, lon: 77.5946 },
+  { id: 'shivamogga', name: 'Shivamogga', name_kannada: 'ಶಿವಮೊಗ್ಗ', district: 'Shivamogga', state: 'Karnataka', lat: 13.9299, lon: 75.5681 },
+  { id: 'davanagere', name: 'Davanagere', name_kannada: 'ದಾವಣಗೆರೆ', district: 'Davanagere', state: 'Karnataka', lat: 14.4644, lon: 75.9218 },
+  { id: 'mysuru', name: 'Mysuru', name_kannada: 'ಮೈಸೂರು', district: 'Mysuru', state: 'Karnataka', lat: 12.2958, lon: 76.6394 },
+  { id: 'hassan', name: 'Hassan', name_kannada: 'ಹಾಸನ', district: 'Hassan', state: 'Karnataka', lat: 13.0072, lon: 76.1031 },
+  { id: 'belagavi', name: 'Belagavi', name_kannada: 'ಬೆಳಗಾವಿ', district: 'Belagavi', state: 'Karnataka', lat: 15.8497, lon: 74.4977 },
+  { id: 'dharwad', name: 'Dharwad', name_kannada: 'ಧಾರವಾಡ', district: 'Dharwad', state: 'Karnataka', lat: 15.4589, lon: 75.0078 },
+  { id: 'kalaburagi', name: 'Kalaburagi', name_kannada: 'ಕಲಬುರಗಿ', district: 'Kalaburagi', state: 'Karnataka', lat: 17.3297, lon: 76.8343 },
+  { id: 'mangaluru', name: 'Mangaluru', name_kannada: 'ಮಂಗಳೂರು', district: 'Dakshina Kannada', state: 'Karnataka', lat: 12.9141, lon: 74.8560 },
+  { id: 'tumakuru', name: 'Tumakuru', name_kannada: 'ತುಮಕೂರು', district: 'Tumakuru', state: 'Karnataka', lat: 13.3379, lon: 77.1173 },
+  { id: 'mandya', name: 'Mandya', name_kannada: 'ಮಂಡ್ಯ', district: 'Mandya', state: 'Karnataka', lat: 12.5218, lon: 76.8951 },
+  { id: 'chikkamagaluru', name: 'Chikkamagaluru', name_kannada: 'ಚಿಕ್ಕಮಗಳೂರು', district: 'Chikkamagaluru', state: 'Karnataka', lat: 13.3161, lon: 75.7720 },
+  { id: 'uttara_kannada', name: 'Uttara Kannada', name_kannada: 'ಉತ್ತರ ಕನ್ನಡ', district: 'Uttara Kannada', state: 'Karnataka', lat: 14.7937, lon: 74.6869 },
+  { id: 'ballari', name: 'Ballari', name_kannada: 'ಬಳ್ಳಾರಿ', district: 'Ballari', state: 'Karnataka', lat: 15.1394, lon: 76.9214 },
+  { id: 'raichur', name: 'Raichur', name_kannada: 'ರಾಯಚೂರು', district: 'Raichur', state: 'Karnataka', lat: 16.2120, lon: 77.3439 },
+  { id: 'kolar', name: 'Kolar', name_kannada: 'ಕೋಲಾರ', district: 'Kolar', state: 'Karnataka', lat: 13.1362, lon: 78.1291 },
+  { id: 'udupi', name: 'Udupi', name_kannada: 'ಉಡುಪಿ', district: 'Udupi', state: 'Karnataka', lat: 13.3409, lon: 74.7421 },
   { id: 'pune', name: 'Pune', district: 'Pune', state: 'Maharashtra', lat: 18.5204, lon: 73.8567 },
   { id: 'nashik', name: 'Nashik', district: 'Nashik', state: 'Maharashtra', lat: 19.9975, lon: 73.7898 },
   { id: 'coimbatore', name: 'Coimbatore', district: 'Coimbatore', state: 'Tamil Nadu', lat: 11.0168, lon: 76.9558 },
@@ -39,8 +40,170 @@ export const FALLBACK_DISTRICTS = [
   { id: 'cuttack', name: 'Cuttack', district: 'Cuttack', state: 'Odisha', lat: 20.4625, lon: 85.8830 },
 ]
 
+const KANNADA_LOCATION_NAMES = {
+  bengaluru: 'ಬೆಂಗಳೂರು',
+  bangalore: 'ಬೆಂಗಳೂರು',
+  'bengaluru urban': 'ಬೆಂಗಳೂರು',
+  'bengaluru rural': 'ಬೆಂಗಳೂರು ಗ್ರಾಮಾಂತರ',
+  shivamogga: 'ಶಿವಮೊಗ್ಗ',
+  shimoga: 'ಶಿವಮೊಗ್ಗ',
+  davanagere: 'ದಾವಣಗೆರೆ',
+  mysuru: 'ಮೈಸೂರು',
+  mysore: 'ಮೈಸೂರು',
+  hassan: 'ಹಾಸನ',
+  belagavi: 'ಬೆಳಗಾವಿ',
+  belgaum: 'ಬೆಳಗಾವಿ',
+  dharwad: 'ಧಾರವಾಡ',
+  hubballi: 'ಹುಬ್ಬಳ್ಳಿ',
+  kalaburagi: 'ಕಲಬುರಗಿ',
+  gulbarga: 'ಕಲಬುರಗಿ',
+  mangaluru: 'ಮಂಗಳೂರು',
+  mangalore: 'ಮಂಗಳೂರು',
+  'dakshina kannada': 'ದಕ್ಷಿಣ ಕನ್ನಡ',
+  'uttara kannada': 'ಉತ್ತರ ಕನ್ನಡ',
+  karwar: 'ಕಾರವಾರ',
+  tumakuru: 'ತುಮಕೂರು',
+  tumkur: 'ತುಮಕೂರು',
+  mandya: 'ಮಂಡ್ಯ',
+  chikkamagaluru: 'ಚಿಕ್ಕಮಗಳೂರು',
+  chikmagalur: 'ಚಿಕ್ಕಮಗಳೂರು',
+  ballari: 'ಬಳ್ಳಾರಿ',
+  bellary: 'ಬಳ್ಳಾರಿ',
+  raichur: 'ರಾಯಚೂರು',
+  kolar: 'ಕೋಲಾರ',
+  udupi: 'ಉಡುಪಿ',
+  kodagu: 'ಕೊಡಗು',
+  madikeri: 'ಮಡಿಕೇರಿ',
+  vijayapura: 'ವಿಜಯಪುರ',
+  bijapur: 'ವಿಜಯಪುರ',
+  bagalkot: 'ಬಾಗಲಕೋಟೆ',
+  bagalkote: 'ಬಾಗಲಕೋಟೆ',
+  bidar: 'ಬೀದರ್',
+  chitradurga: 'ಚಿತ್ರದುರ್ಗ',
+  gadag: 'ಗದಗ',
+  haveri: 'ಹಾವೇರಿ',
+  koppal: 'ಕೊಪ್ಪಳ',
+  ramanagara: 'ರಾಮನಗರ',
+  chikkaballapura: 'ಚಿಕ್ಕಬಳ್ಳಾಪುರ',
+  chamarajanagara: 'ಚಾಮರಾಜನಗರ',
+  yadgir: 'ಯಾದಗಿರಿ',
+  vijayanagara: 'ವಿಜಯನಗರ',
+  karnataka: 'ಕರ್ನಾಟಕ',
+}
+
+const KANNADA_TO_ENGLISH_NAMES = Object.entries(KANNADA_LOCATION_NAMES).reduce((acc, [enKey, knVal]) => {
+  if (!acc[knVal]) {
+    acc[knVal] = enKey.replace(/\b\w/g, (ch) => ch.toUpperCase())
+  }
+  return acc
+}, {})
+
+const KANNADA_SCRIPT_RE = /[\u0C80-\u0CFF]/
+const LATIN_SCRIPT_RE = /[A-Za-z]/
+
+function stripParentheticalAlias(str) {
+  return String(str || '')
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function extractLatinSegment(raw) {
+  if (!raw) return ''
+  const parts = String(raw)
+    .split(/[,/|·]+/)
+    .map((p) => stripParentheticalAlias(p).replace(/[\u0C80-\u0CFF]+/g, '').trim())
+    .filter((p) => LATIN_SCRIPT_RE.test(p))
+  return parts[0] || ''
+}
+
+function extractKannadaSegment(raw) {
+  if (!raw) return ''
+  const matches = String(raw).match(/[\u0C80-\u0CFF][\u0C80-\u0CFF\s\u200C\u200D-]*/g)
+  if (!matches || !matches.length) return ''
+  return matches[0].replace(/\s+/g, ' ').trim()
+}
+
+function findMatchingDistrict(location, districts = FALLBACK_DISTRICTS) {
+  if (!location || !Array.isArray(districts)) return null
+  const candidates = [
+    location.district,
+    location.taluk,
+    extractLatinSegment(location.location_name),
+    stripParentheticalAlias(location.location_name),
+  ]
+    .filter(Boolean)
+    .map((s) => s.toLowerCase())
+
+  return (
+    districts.find((d) => {
+      const dName = stripParentheticalAlias(d.name).toLowerCase()
+      const dDist = String(d.district || '').toLowerCase()
+      const dKn = String(d.name_kannada || '').trim()
+      return (
+        candidates.includes(dName) ||
+        candidates.includes(dDist) ||
+        (dKn && String(location.location_name || '').includes(dKn))
+      )
+    }) || null
+  )
+}
+
+export function getDisplayLocationName(location, districts = FALLBACK_DISTRICTS, lang = 'en') {
+  if (!location) return ''
+  const shortLang = String(lang || 'en').split('-')[0].toLowerCase()
+  const matchedDistrict = findMatchingDistrict(location, districts)
+  const rawName = String(location.location_name || location.name || '').trim()
+
+  if (shortLang === 'kn') {
+    if (location.name_kannada && KANNADA_SCRIPT_RE.test(location.name_kannada)) {
+      return location.name_kannada.trim()
+    }
+    if (matchedDistrict?.name_kannada) {
+      return matchedDistrict.name_kannada.trim()
+    }
+    const lookupKeys = [
+      location.taluk,
+      location.district,
+      extractLatinSegment(rawName),
+      stripParentheticalAlias(rawName),
+      matchedDistrict?.name ? stripParentheticalAlias(matchedDistrict.name) : '',
+      matchedDistrict?.district,
+    ]
+      .filter(Boolean)
+      .map((s) => s.toLowerCase().trim())
+
+    for (const key of lookupKeys) {
+      if (KANNADA_LOCATION_NAMES[key]) return KANNADA_LOCATION_NAMES[key]
+    }
+    const embeddedKn = extractKannadaSegment(rawName)
+    if (embeddedKn) return embeddedKn
+  }
+
+  // Non-Kannada (e.g. English): return clean single-language name without combined scripts
+  if (matchedDistrict?.name) {
+    const cleanMatched = stripParentheticalAlias(matchedDistrict.name)
+    if (cleanMatched) return cleanMatched
+  }
+  const latinPart = extractLatinSegment(rawName)
+  if (latinPart) return latinPart
+
+  if (location.district && LATIN_SCRIPT_RE.test(location.district)) {
+    return stripParentheticalAlias(location.district)
+  }
+  if (location.taluk && LATIN_SCRIPT_RE.test(location.taluk)) {
+    return stripParentheticalAlias(location.taluk)
+  }
+
+  const embeddedKn = extractKannadaSegment(rawName)
+  if (embeddedKn && KANNADA_TO_ENGLISH_NAMES[embeddedKn]) {
+    return KANNADA_TO_ENGLISH_NAMES[embeddedKn]
+  }
+  return stripParentheticalAlias(rawName)
+}
+
 async function reverseGeocodeCoords(lat, lon) {
-  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&zoom=10&addressdetails=1`
+  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&zoom=10&addressdetails=1&accept-language=en`
   const resp = await fetch(url, { headers: { Accept: 'application/json' } })
   if (!resp.ok) throw new Error(`Nominatim HTTP ${resp.status}`)
   const data = await resp.json()
@@ -49,12 +212,12 @@ async function reverseGeocodeCoords(lat, lon) {
   const rawDistrict = addr.state_district || addr.county || addr.city || taluk || ''
   const district = rawDistrict.replace(/\s*District$/i, '').trim()
   const state = addr.state || 'Karnataka'
-  const parts = []
-  if (taluk && taluk.toLowerCase() !== district.toLowerCase()) parts.push(taluk)
-  if (district) parts.push(district)
-  if (!parts.length && state) parts.push(state)
-  const location_name = parts.join(', ') || `${lat.toFixed(4)}, ${lon.toFixed(4)}`
-  return { taluk, district: district || taluk, state, location_name }
+  const cleanTaluk = taluk.trim()
+  const location_name =
+    cleanTaluk && district && district.toLowerCase().startsWith(cleanTaluk.toLowerCase())
+      ? cleanTaluk
+      : cleanTaluk || district || state || `${lat.toFixed(4)}, ${lon.toFixed(4)}`
+  return { taluk: cleanTaluk, district: district || cleanTaluk, state, location_name }
 }
 
 export function LocationProvider({ children }) {
@@ -134,7 +297,12 @@ export function LocationProvider({ children }) {
     weatherApi.getLocations()
       .then(res => {
         if (Array.isArray(res.data) && res.data.length > 0) {
-          setDistricts(res.data)
+          const seenIds = new Set(res.data.map(d => d.id))
+          const merged = [
+            ...res.data,
+            ...FALLBACK_DISTRICTS.filter(d => !seenIds.has(d.id)),
+          ]
+          setDistricts(merged)
         }
       })
       .catch(() => {})
@@ -150,13 +318,20 @@ export function LocationProvider({ children }) {
       : districtIdOrObj
     if (!found) return
     const distName = found.district || found.name
+    const cleanEnglishName = stripParentheticalAlias(found.name || distName)
+    const knName =
+      found.name_kannada ||
+      KANNADA_LOCATION_NAMES[cleanEnglishName.toLowerCase()] ||
+      KANNADA_LOCATION_NAMES[String(distName).toLowerCase()] ||
+      ''
     persistLocation({
       lat: found.lat,
       lon: found.lon,
       taluk: '',
       district: distName,
       state: found.state || 'Karnataka',
-      location_name: found.name || distName,
+      location_name: cleanEnglishName || distName,
+      ...(knName ? { name_kannada: knName } : {}),
       source: 'manual',
     })
     setNeedsManualPicker(false)

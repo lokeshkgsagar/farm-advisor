@@ -1,7 +1,7 @@
 import React, { Suspense, lazy } from 'react'
 import { Sprout, ArrowRight, MessageSquare } from 'lucide-react'
 import { useI18n } from '../context/I18nContext'
-import { useLocationContext } from '../context/LocationContext'
+import { useLocationContext, getDisplayLocationName } from '../context/LocationContext'
 
 const CameraScanner = lazy(() => import('../components/CameraScanner'))
 
@@ -43,14 +43,14 @@ function SectionHeader({ title, titleKn, icon: Icon, onMore, moreText }) {
 
 export default function HomePage({ onNavigate }) {
   const { lang, t } = useI18n()
-  const { location } = useLocationContext()
+  const { location, districts } = useLocationContext()
   const shortLang = (lang || 'en').split('-')[0].toLowerCase()
   const greeting = GREETINGS[shortLang] || GREETINGS['en']
   const activeState = location?.state || 'Karnataka'
-  const activeLocLabel = location?.location_name || location?.district || activeState
+  const activeLocLabel = getDisplayLocationName(location, districts, lang) || activeState
 
   return (
-    <div className="px-3 sm:px-4 py-4 space-y-4 sm:space-y-5 max-w-2xl mx-auto min-w-0">
+    <div className="w-full px-3 sm:px-4 py-4 space-y-4 sm:space-y-5 max-w-2xl mx-auto min-w-0 overflow-x-hidden">
       {/* Greeting Banner & WhatsApp Simulator CTA */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="min-w-0">

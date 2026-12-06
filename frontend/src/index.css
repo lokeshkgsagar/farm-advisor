@@ -3,12 +3,23 @@
 @tailwind utilities;
 
 @layer base {
+  html,
+  body {
+    overflow-x: clip;
+  }
   body {
     @apply font-sans text-gray-800 antialiased;
   }
 }
 
 @layer utilities {
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
   .ticker-scroll {
     animation: tickerScroll 30s linear infinite;
   }

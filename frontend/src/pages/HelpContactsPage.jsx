@@ -180,18 +180,18 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
   }
 
   return (
-    <div className="px-4 py-4 space-y-4 max-w-4xl mx-auto">
+    <div className="w-full max-w-4xl mx-auto px-3 sm:px-4 py-4 space-y-4 min-w-0 overflow-x-hidden">
       {/* Header Card */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+      <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
+        <div className="flex items-center gap-3 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center text-emerald-700 shrink-0">
             <PhoneCall className="w-5 h-5" />
           </div>
-          <div>
-            <h1 className="text-base sm:text-lg font-bold text-gray-800">
+          <div className="min-w-0">
+            <h1 className="text-base sm:text-lg font-bold text-gray-800 break-words">
               {t('help_directory_title')}
             </h1>
-            <p className="text-xs text-gray-500">
+            <p className="text-xs text-gray-500 break-words">
               {t('help_directory_sub')}
             </p>
           </div>
@@ -208,14 +208,14 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
       </div>
 
       {/* Search & Category Pills */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm space-y-3">
+      <div className="bg-white rounded-2xl border border-gray-200 p-3 sm:p-4 shadow-sm space-y-3 min-w-0 max-w-full overflow-hidden">
         <VoiceSearchInput
           value={searchQuery}
           onChange={setSearchQuery}
           placeholder={t('search_contacts_placeholder')}
         />
 
-        <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+        <div className="flex items-center gap-2 w-full max-w-full overflow-x-auto pb-1 no-scrollbar">
           <button
             onClick={() => setSelectedCategory('All')}
             className={`flex-shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${

@@ -6,7 +6,7 @@ import {
   Store, Wrench, Tractor, Milk, LogOut, ArrowLeftRight, ShieldCheck
 } from 'lucide-react'
 import { useI18n, LANGUAGES } from '../context/I18nContext'
-import { useLocationContext } from '../context/LocationContext'
+import { useLocationContext, getDisplayLocationName } from '../context/LocationContext'
 
 const NAV_ITEMS = [
   { id: 'home',           label: 'Home',             labelKn: 'ಮುಖಪುಟ',                  icon: Home,          active: true  },
@@ -113,13 +113,14 @@ export default function Navigation({
   const bottomItems = NAV_ITEMS.slice(0, 5)  // first 5 in bottom bar
   const roleMeta = ROLE_BADGE_META[portalRole] || ROLE_BADGE_META.farmer
   const RoleIcon = roleMeta.icon
+  const displayLocationName = getDisplayLocationName(location, districts, lang)
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col w-full max-w-full overflow-x-clip">
       {/* Top app bar */}
-      <header className="bg-white border-b border-gray-200 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 shadow-xs sticky top-0 z-50 min-w-0">
+      <header className="bg-white border-b border-gray-200 px-2.5 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 shadow-xs sticky top-0 z-50 w-full max-w-full min-w-0">
         <div
-          className="flex items-center gap-2 cursor-pointer min-w-0 shrink-0"
+          className="flex items-center gap-2 cursor-pointer min-w-0 max-w-full"
           onClick={() => {
             if (portalRole === 'farmer') onTabChange('home')
           }}
@@ -177,20 +178,20 @@ export default function Navigation({
           </div>
         )}
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center justify-end gap-1.5 sm:gap-2 w-full sm:w-auto min-w-0">
           {/* Compact Live Location Pill */}
-          <div className="relative">
+          <div className="relative min-w-0 mr-auto sm:mr-0">
             <button
               onClick={() => {
                 setLocMenuOpen(!locMenuOpen)
                 setNeedsManualPicker(false)
               }}
-              className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold border transition-colors max-w-[140px] sm:max-w-[190px] ${
+              className={`flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors max-w-full ${
                 location
                   ? 'bg-sky-50 hover:bg-sky-100 border-sky-200 text-sky-800'
                   : 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-800'
               }`}
-              title={location ? `Active Location: ${location.location_name}` : 'Set your taluk or district'}
+              title={displayLocationName ? `Active Location: ${displayLocationName}` : 'Set your taluk or district'}
               aria-label="Location selector"
             >
               {gpsStatus === 'detecting' ? (
@@ -198,8 +199,8 @@ export default function Navigation({
               ) : (
                 <MapPin className={`w-3.5 h-3.5 shrink-0 ${location ? 'text-sky-600' : 'text-amber-600'}`} />
               )}
-              <span className="truncate">
-                {location?.location_name || (gpsStatus === 'detecting' ? 'Locating…' : 'Set District')}
+              <span className="max-w-[115px] sm:max-w-[170px] truncate">
+                {displayLocationName || (gpsStatus === 'detecting' ? 'Locating…' : 'Set District')}
               </span>
             </button>
 
@@ -212,7 +213,7 @@ export default function Navigation({
                     setNeedsManualPicker(false)
                   }}
                 />
-                <div className="absolute right-0 mt-2 w-64 bg-white rounded-xl shadow-xl border border-gray-200 p-2.5 z-[60] space-y-2">
+                <div className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] bg-white rounded-xl shadow-xl border border-gray-200 p-2.5 z-[60] space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] uppercase font-bold text-gray-400">
                       Farm Location (Taluk / District)
@@ -235,7 +236,7 @@ export default function Navigation({
 
                   {location && (
                     <div className="text-[11px] bg-sky-50 border border-sky-100 rounded-lg px-2.5 py-1.5 text-sky-900">
-                      <span className="font-semibold">Active:</span> {location.location_name}
+                      <span className="font-semibold">Active:</span> {displayLocationName || location.location_name}
                       {location.source === 'gps' && (
                         <span className="ml-1 text-[10px] text-emerald-700 font-semibold">(Live GPS)</span>
                       )}
@@ -247,7 +248,14 @@ export default function Navigation({
                       Select District Manually
                     </label>
                     <select
-                      value={districts.find(d => d.name === location?.location_name || d.district === location?.district)?.id || ''}
+                      value={
+                        districts.find(
+                          (d) =>
+                            d.name === location?.location_name ||
+                            d.district === location?.district ||
+                            (location?.location_name && d.name.startsWith(location.location_name))
+                        )?.id || ''
+                      }
                       onChange={(e) => {
                         if (e.target.value) {
                           selectDistrict(e.target.value)
@@ -270,21 +278,21 @@ export default function Navigation({
           </div>
 
           {/* Language Selector Dropdown */}
-          <div className="relative">
+          <div className="relative shrink-0">
             <button
               onClick={() => setLangMenuOpen(!langMenuOpen)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-gray-50 hover:bg-gray-100 border border-gray-200 text-gray-700 transition-colors shrink-0"
+              className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-gray-50 hover:bg-gray-100 border border-gray-200 text-gray-700 transition-colors shrink-0"
               title={t('select_language')}
               aria-label="Language selector"
             >
               <Globe className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span className="font-bold">{currentLanguage.name}</span>
+              <span className="font-bold max-w-[68px] sm:max-w-none truncate">{currentLanguage.name}</span>
             </button>
 
             {langMenuOpen && (
               <>
                 <div className="fixed inset-0 z-50" onClick={() => setLangMenuOpen(false)} />
-                <div className="absolute right-0 mt-2 w-48 max-h-72 overflow-y-auto overscroll-contain bg-white rounded-xl shadow-xl border border-gray-200 py-1.5 z-[60]">
+                <div className="absolute right-0 mt-2 w-48 max-w-[calc(100vw-1.5rem)] max-h-72 overflow-y-auto overscroll-contain bg-white rounded-xl shadow-xl border border-gray-200 py-1.5 z-[60]">
                   <div className="px-3 py-1 text-[10px] uppercase font-bold text-gray-400">
                     {t('select_language')}
                   </div>
@@ -318,7 +326,7 @@ export default function Navigation({
           {/* Quick WhatsApp Bot Shortcut Pill */}
           <button
             onClick={() => onTabChange('whatsapp')}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 ${
+            className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 ${
               activeTab === 'whatsapp'
                 ? 'bg-emerald-700 text-white'
                 : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
@@ -326,19 +334,19 @@ export default function Navigation({
             title="Open WhatsApp AI Advisory Simulator"
           >
             <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden xs:inline">{t('whatsapp')}</span>
+            <span className="hidden sm:inline">{t('whatsapp')}</span>
           </button>
 
           {/* Notification Bell Button */}
           <button
             onClick={onOpenNotifications || (() => onTabChange('notifications'))}
-            className="relative p-2 text-gray-600 hover:text-green-700 hover:bg-green-50 rounded-lg transition-colors shrink-0"
+            className="relative p-1.5 sm:p-2 text-gray-600 hover:text-green-700 hover:bg-green-50 rounded-lg transition-colors shrink-0"
             aria-label="Notifications"
             title="Open Scheme & Relief Notifications"
           >
             <Bell className="w-5 h-5" />
             {unreadNotificationsCount > 0 && (
-              <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">
+              <span className="absolute top-0.5 right-0.5 sm:top-1 sm:right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">
                 {unreadNotificationsCount}
               </span>
             )}
@@ -346,7 +354,7 @@ export default function Navigation({
 
           <button
             onClick={() => setDrawerOpen(true)}
-            className="p-2 text-gray-500 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors shrink-0"
+            className="p-1.5 sm:p-2 text-gray-500 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors shrink-0"
             aria-label="Open menu"
           >
             <Menu className="w-5 h-5" />
@@ -355,7 +363,7 @@ export default function Navigation({
       </header>
 
       {/* Main content */}
-      <main className="flex-1 overflow-y-auto pb-20">
+      <main className="flex-1 w-full min-w-0 overflow-y-auto overflow-x-hidden pb-20">
         {children}
       </main>
 
