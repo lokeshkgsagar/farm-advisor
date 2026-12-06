@@ -89,40 +89,42 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
       locName.includes(q) ||
       (c.name_kannada && c.name_kannada.toLowerCase().includes(q)) ||
       (c.name_hindi && c.name_hindi.toLowerCase().includes(q)) ||
-      (c.market && c.market.toLowerCase().includes(q)) ||
-      (Array.isArray(c.by_products) && c.by_products.some(bp =>
-        bp.name?.toLowerCase().includes(q) ||
-        bp.name_en?.toLowerCase().includes(q)
-      ))
+      (c.market && c.market.toLowerCase().includes(q))
     return matchesCat && matchesSearch
   })
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm">
-      <div className="w-full sm:max-w-3xl bg-white rounded-t-2xl sm:rounded-2xl max-h-[90vh] flex flex-col shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm w-full max-w-full overflow-x-hidden box-border">
+      <div className="w-full max-w-full sm:max-w-3xl box-border bg-white rounded-t-2xl sm:rounded-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b bg-emerald-800 text-white rounded-t-2xl sm:rounded-t-2xl">
-          <div>
-            <h2 className="text-white font-bold text-lg flex items-center gap-2">
-              <BarChart2 className="w-5 h-5 text-emerald-300" />
-              {t('markets_all_rates_title', '{state} APMC & FRP Market Rates').replace('{state}', localizedState)}
+        <div className="flex items-start sm:items-center justify-between gap-2 px-3 sm:px-4 py-3 border-b bg-emerald-800 text-white rounded-t-2xl w-full max-w-full min-w-0 box-border">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-white font-bold text-base sm:text-lg flex items-center gap-2 min-w-0 leading-snug">
+              <BarChart2 className="w-5 h-5 text-emerald-300 shrink-0" />
+              <span className="break-words">
+                {t('markets_all_rates_title', '{state} APMC & FRP Market Rates').replace('{state}', localizedState)}
+              </span>
             </h2>
-            <p className="text-emerald-200 text-xs">
+            <p className="text-emerald-200 text-[11px] sm:text-xs leading-snug break-words mt-0.5">
               {t('markets_all_rates_subtitle', 'Click any crop to open 6-Year Analytics, By-Products & Cross-Mandi Comparison')}
             </p>
           </div>
-          <button onClick={onClose} className="text-white/80 hover:text-white p-1 rounded-full hover:bg-white/10">
+          <button
+            onClick={onClose}
+            className="text-white/80 hover:text-white p-1.5 rounded-full hover:bg-white/10 shrink-0"
+            aria-label="Close"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Category filter pills & search */}
-        <div className="px-4 py-2.5 space-y-2 border-b bg-gray-50">
-          <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+        <div className="px-3 sm:px-4 py-2.5 space-y-2 border-b bg-gray-50 w-full max-w-full min-w-0 box-border">
+          <div className="flex gap-1.5 w-full max-w-full overflow-x-auto no-scrollbar">
             {CATEGORY_PILLS.map(cat => (
               <button key={cat.id}
                 onClick={() => setFilterCat(cat.id)}
-                className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors
+                className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors
                   ${filterCat === cat.id ? 'bg-emerald-600 text-white shadow-xs' : 'bg-white text-gray-600 border hover:bg-emerald-50'}`}>
                 {t(cat.key, cat.fallback)}
               </button>
@@ -131,13 +133,14 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
           <VoiceSearchInput
             value={searchTerm}
             onChange={setSearchTerm}
-            placeholder={t('markets_all_rates_search_placeholder', 'Search crop, mandi, or by-product (e.g. Sugarcane, Jaggery, Mango, Tur)…')}
+            placeholder={t('markets_all_rates_search_placeholder', 'Search crop or mandi (e.g. Sugarcane, Mango, Tur)…')}
+            className="w-full min-w-0"
             inputClassName="py-1.5 text-xs bg-white"
           />
         </div>
 
-        {/* Table */}
-        <div className="overflow-y-auto flex-1">
+        {/* List / Table */}
+        <div className="overflow-y-auto overflow-x-hidden flex-1 w-full max-w-full min-w-0 box-border">
           {loading ? (
             <div className="flex items-center justify-center h-32 text-gray-400">
               {t('markets_loading_rates', 'Loading rates…')}
@@ -147,16 +150,9 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
               {t('markets_no_commodities_filter', 'No commodities match your filter.')}
             </div>
           ) : (
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-gray-100 z-10">
-                <tr className="text-left text-xs text-gray-500 uppercase tracking-wide">
-                  <th className="px-4 py-2">{t('markets_col_commodity_click', 'Commodity (Click for Analytics)')}</th>
-                  <th className="px-4 py-2">{t('markets_col_market', 'Market')}</th>
-                  <th className="px-4 py-2 text-right">{t('markets_col_price', 'Price')}</th>
-                  <th className="px-4 py-2 text-right">{t('markets_col_change', 'Change')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
+            <>
+              {/* Mobile single-column card list (< 640px) */}
+              <div className="sm:hidden divide-y divide-gray-100 w-full max-w-full box-border">
                 {filtered.map(c => {
                   const color = c.trend === 'up' ? 'text-emerald-600' : c.trend === 'down' ? 'text-red-500' : 'text-gray-500'
                   const arrow = c.trend === 'up' ? '▲' : c.trend === 'down' ? '▼' : '—'
@@ -164,51 +160,102 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
                   const unitLabel = c.unit_localized || getUnitLabel(rawUnit)
                   const displayName = getCommodityName(c.name) || c.localized_name || c.name
                   return (
-                    <tr
-                      key={c.id || c.name}
+                    <button
+                      key={`m-${c.id || c.name}`}
+                      type="button"
                       onClick={() => {
                         onClose()
                         onSelectCommodity && onSelectCommodity(c.name)
                       }}
-                      className="hover:bg-emerald-50 cursor-pointer transition-colors"
+                      className="w-full text-left px-3 py-3 hover:bg-emerald-50 active:bg-emerald-100 transition-colors box-border flex flex-col gap-1 min-w-0"
                     >
-                      <td className="px-4 py-3">
-                        <div className="font-semibold text-gray-800 flex flex-wrap items-center gap-1.5 hover:text-emerald-700">
-                          <span>{displayName}</span>
-                          <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-medium">
-                            {t('markets_analytics_arrow', 'Analytics →')}
-                          </span>
-                        </div>
-                        {lang !== 'en' && displayName !== c.name && (
-                          <div className="text-xs text-gray-400">{c.name}</div>
-                        )}
-                        {Array.isArray(c.by_products) && c.by_products.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mt-1">
-                            {c.by_products.slice(0, 2).map((bp, i) => (
-                              <span key={i} className="text-[10px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.2 rounded">
-                                {bp.name}
-                              </span>
-                            ))}
+                      <div className="flex items-start justify-between gap-2 w-full min-w-0">
+                        <div className="min-w-0 flex-1">
+                          <div className="font-semibold text-sm text-gray-800 flex flex-wrap items-center gap-1.5 min-w-0">
+                            <span className="break-words">{displayName}</span>
+                            <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-medium shrink-0">
+                              {t('markets_analytics_arrow', 'Analytics →')}
+                            </span>
                           </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-gray-500">{c.market}</td>
-                      <td className={`px-4 py-3 text-right font-bold ${color}`}>
-                        {CURRENCY}{c.current_price.toLocaleString('en-IN')}
-                        <div className="text-[10px] font-normal text-gray-500">₹/{unitLabel}</div>
-                      </td>
-                      <td className={`px-4 py-3 text-right text-xs font-semibold ${color}`}>
-                        {arrow} {Math.abs(c.change_pct)}%
-                      </td>
-                    </tr>
+                          {lang !== 'en' && displayName !== c.name && (
+                            <div className="text-[11px] text-gray-400 truncate mt-0.5">{c.name}</div>
+                          )}
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <div className={`text-sm font-bold leading-tight whitespace-nowrap ${color}`}>
+                            {CURRENCY}{c.current_price.toLocaleString('en-IN')}
+                          </div>
+                          <div className="flex items-center justify-end gap-1.5 mt-0.5 whitespace-nowrap">
+                            <span className="text-[10px] text-gray-500">₹/{unitLabel}</span>
+                            <span className={`text-[11px] font-semibold ${color}`}>
+                              {arrow} {Math.abs(c.change_pct)}%
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-xs text-gray-500 leading-snug break-words w-full">
+                        {c.market}
+                      </div>
+                    </button>
                   )
                 })}
-              </tbody>
-            </table>
+              </div>
+
+              {/* Desktop / tablet 4-column table (>= 640px) */}
+              <table className="hidden sm:table w-full text-sm">
+                <thead className="sticky top-0 bg-gray-100 z-10">
+                  <tr className="text-left text-xs text-gray-500 uppercase tracking-wide">
+                    <th className="px-4 py-2">{t('markets_col_commodity_click', 'Commodity (Click for Analytics)')}</th>
+                    <th className="px-4 py-2">{t('markets_col_market', 'Market')}</th>
+                    <th className="px-4 py-2 text-right">{t('markets_col_price', 'Price')}</th>
+                    <th className="px-4 py-2 text-right">{t('markets_col_change', 'Change')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {filtered.map(c => {
+                    const color = c.trend === 'up' ? 'text-emerald-600' : c.trend === 'down' ? 'text-red-500' : 'text-gray-500'
+                    const arrow = c.trend === 'up' ? '▲' : c.trend === 'down' ? '▼' : '—'
+                    const rawUnit = c.unit === 'tonne' ? 'tonne' : (c.unit || 'quintal')
+                    const unitLabel = c.unit_localized || getUnitLabel(rawUnit)
+                    const displayName = getCommodityName(c.name) || c.localized_name || c.name
+                    return (
+                      <tr
+                        key={c.id || c.name}
+                        onClick={() => {
+                          onClose()
+                          onSelectCommodity && onSelectCommodity(c.name)
+                        }}
+                        className="hover:bg-emerald-50 cursor-pointer transition-colors"
+                      >
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-gray-800 flex flex-wrap items-center gap-1.5 hover:text-emerald-700">
+                            <span>{displayName}</span>
+                            <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-medium">
+                              {t('markets_analytics_arrow', 'Analytics →')}
+                            </span>
+                          </div>
+                          {lang !== 'en' && displayName !== c.name && (
+                            <div className="text-xs text-gray-400">{c.name}</div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-gray-500">{c.market}</td>
+                        <td className={`px-4 py-3 text-right font-bold ${color}`}>
+                          {CURRENCY}{c.current_price.toLocaleString('en-IN')}
+                          <div className="text-[10px] font-normal text-gray-500">₹/{unitLabel}</div>
+                        </td>
+                        <td className={`px-4 py-3 text-right text-xs font-semibold ${color}`}>
+                          {arrow} {Math.abs(c.change_pct)}%
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </>
           )}
         </div>
 
-        <div className="px-4 py-2 text-xs text-gray-400 border-t text-center bg-gray-50">
+        <div className="px-3 sm:px-4 py-2 text-[11px] sm:text-xs text-gray-400 border-t text-center bg-gray-50 w-full max-w-full box-border">
           {t('markets_all_rates_footer', 'Source: APMC {state} (e-NAM / Agmarknet) • Click any commodity for 6-year seasonal charts')
             .replace('{state}', localizedState)}
         </div>
