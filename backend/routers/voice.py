@@ -24,6 +24,7 @@ import language_config
 import location_service
 import models
 import success_rate_service
+from routers import business_portal
 
 logger = logging.getLogger("voice")
 
@@ -266,30 +267,146 @@ def tool_get_upcoming_scheme_deadlines() -> dict:
 
 
 CATEGORY_KEYWORD_MAP = {
-    "water_pump": ("pump", "pumpset", "submersible", "monoblock", "kirloskar", "cri", "texmo", "shakti", "ಪಂಪ್", "पंप"),
-    "machinery": ("tiller", "vst", "tractor", "brush cutter", "honda", "weeder", "kisankraft", "harvester", "john deere", "ಟಿಲ್ಲರ್", "ಟ್ರ್ಯಾಕ್ಟರ್", "ट्रैक्टर"),
-    "tools": ("sprayer", "aspee", "chainsaw", "stihl", "drip", "jain", "ಸ್ಪ್ರೇಯರ್", "स्प्रेयर"),
+    "water_pump": ("pump", "pumps", "pumpset", "submersible", "monoblock", "kirloskar", "cri", "texmo", "shakti", "ಪಂಪ್", "पंप"),
+    "machinery": ("tiller", "tillers", "vst", "tractor", "tractors", "brush cutter", "chaff cutter", "chaff", "weeder", "weeders", "kisankraft", "harvester", "john deere", "machine", "machines", "machinery", "ಟಿಲ್ಲರ್", "ಟ್ರ್ಯಾಕ್ಟರ್", "ट्रैक्टर"),
+    "tools": ("sprayer", "sprayers", "aspee", "neptune", "chainsaw", "stihl", "drip", "jain", "honda", "tool", "tools", "equipment", "ಸ್ಪ್ರೇಯರ್", "स्प्रेयर"),
+    "inputs": ("pipe", "pipes", "hdpe", "column pipe", "ashirvad", "tarpaulin", "silpaulin", "inputs", "agri shop", "agro shop"),
     "borewell": ("borewell", "bore well", "drilling", "digger", "vinayaka", "deccan", "ಬೋರ್", "ಬೋರ್‌ವೆಲ್", "बोरवेल"),
     "mechanic": ("mechanic", "repair", "rewinding", "garage", "ravi", "vijayanagara", "ಮೆಕ್ಯಾನಿಕ್", "ರಿಪೇರಿ", "मैकेनिक"),
     "electrician": ("electrician", "starter", "wiring", "3-phase", "prakash", "mahesh", "ಎಲೆಕ್ಟ್ರಿಷಿಯನ್", "इलेक्ट्रीशियन"),
-    "contract_service": ("contractor", "spraying team", "drone", "labour", "harvesters", "fitter", "pipe"),
+    "contract_service": ("contractor", "spraying team", "drone", "labour", "harvesters", "fitter"),
 }
+
+SHOP_OFFER_CATEGORIES = {"water_pump", "machinery", "tools", "inputs"}
 
 SUCCESS_QUERY_TRIGGERS = (
     "success rate", "success", "rating", "review", "reviews", "feedback",
     "best", "top", "good", "reliable", "recommend", "complaint", "complaints",
     "kirloskar", "cri ", "texmo", "shakti", "vst", "honda", "kisankraft",
-    "aspee", "stihl", "jain drip", "borewell", "digger", "mechanic",
-    "electrician", "submersible", "power tiller", "brush cutter", "weeder",
-    "sprayer", "chainsaw", "pump", "ಪಂಪ್", "ಬೋರ್", "ಮೆಕ್ಯಾನಿಕ್", "ರೇಟಿಂಗ್",
+    "aspee", "neptune", "stihl", "jain drip", "ashirvad", "silpaulin",
+    "borewell", "digger", "mechanic", "electrician", "submersible",
+    "power tiller", "tiller", "brush cutter", "chaff cutter", "chaff",
+    "weeder", "sprayer", "knapsack", "chainsaw", "pump", "pipe", "hdpe",
+    "tarpaulin", "tool", "tools", "machine", "machinery", "inputs", "equipment",
+    "ಪಂಪ್", "ಬೋರ್", "ಮೆಕ್ಯಾನಿಕ್", "ರೇಟಿಂಗ್", "ಟಿಲ್ಲರ್", "ಟ್ರ್ಯಾಕ್ಟರ್", "ಸ್ಪ್ರೇಯರ್",
     "ವಿಮರ್ಶೆ", "ಯಶಸ್ಸು", "ಉತ್ತಮ", "पंप", "बोरवेल", "सफलता", "रेटिंग", "समीक्षा",
+    "ट्रैक्टर", "स्प्रेयर",
 )
+
+_PLURAL_SINGULAR_MAP = {
+    "pumps": "pump",
+    "pumpsets": "pumpset",
+    "sprayers": "sprayer",
+    "tillers": "tiller",
+    "pipes": "pipe",
+    "cutters": "cutter",
+    "tractors": "tractor",
+    "weeders": "weeder",
+    "chainsaws": "chainsaw",
+    "tarpaulins": "tarpaulin",
+    "drips": "drip",
+}
+
+_VOICE_QUERY_STOP_WORDS = {
+    "what", "is", "are", "the", "success", "rate", "of", "for", "best", "top", "good",
+    "nearby", "near", "me", "in", "or", "and", "a", "an", "find", "show", "give",
+    "list", "tell", "about", "reviews", "review", "rating", "ratings", "service",
+    "provider", "providers", "product", "products", "digger", "which", "where",
+    "can", "buy", "purchase", "need", "want", "get", "price", "prices", "cost",
+    "rates", "stock", "available", "availability", "shop", "shops", "store",
+    "seller", "sellers", "sell", "selling", "sells", "how", "much", "with", "from",
+    "please", "recommend", "recommended", "recommendation", "compare", "offer", "offers",
+    "any", "has", "have", "there", "around", "tool", "tools", "machine", "machines",
+    "machinery", "equipment", "agricultural", "agriculture", "agri", "farm", "farming",
+}
+
+
+def _extract_product_tokens(query_text: Optional[str]) -> list[str]:
+    if not query_text:
+        return []
+    raw_tokens = re.findall(r"[a-zA-Z0-9]+", query_text.lower())
+    out: list[str] = []
+    for tok in raw_tokens:
+        if tok in _VOICE_QUERY_STOP_WORDS or len(tok) < 3:
+            continue
+        norm = _PLURAL_SINGULAR_MAP.get(tok, tok)
+        if norm not in out:
+            out.append(norm)
+    return out[:5]
+
+
+def _build_shop_offer_voice_card(db, offer: dict, entity_cache: dict) -> dict:
+    """Build a compact voice recommendation card from a ShopInventoryItem offer without exposing subscription tier."""
+    entity_metrics = None
+    eid = offer.get("catalog_entity_id")
+    if eid is not None:
+        if eid not in entity_cache:
+            entity_cache[eid] = success_rate_service.get_entity_metrics_by_id(db, eid)
+        entity_metrics = entity_cache[eid]
+
+    recent_comment = None
+    if entity_metrics and entity_metrics.get("recent_reviews"):
+        recent_comment = entity_metrics["recent_reviews"][0].get("comment_text")
+
+    return {
+        "id": f"offer-{offer['id']}",
+        "inventory_item_id": offer["id"],
+        "catalog_entity_id": eid,
+        "card_type": "shop_offer",
+        "entity_type": entity_metrics["entity_type"] if entity_metrics else "product",
+        "name": offer["item_name"],
+        "item_name": offer["item_name"],
+        "category": offer["category"],
+        "brand_or_specialty": offer.get("brand_or_model") or (entity_metrics.get("brand_or_specialty") if entity_metrics else None),
+        "brand_or_model": offer.get("brand_or_model"),
+        "unit": offer.get("unit") or "unit",
+        "selling_price_inr": offer["selling_price_inr"],
+        "mrp_inr": offer.get("mrp_inr"),
+        "available_stock": offer["available_stock"],
+        "is_out_of_stock": offer["is_out_of_stock"],
+        "shop_name": offer["shop_name"],
+        "district": offer["district"],
+        "state": entity_metrics["state"] if entity_metrics else "Karnataka",
+        "phone_number": offer["phone_number"],
+        "contact_phone": offer["phone_number"],
+        "success_rate_pct": entity_metrics["success_rate_pct"] if entity_metrics else 0.0,
+        "total_reviews": entity_metrics["total_reviews"] if entity_metrics else 0,
+        "farmer_verified_count": entity_metrics["farmer_verified_count"] if entity_metrics else 0,
+        "complaint_count": entity_metrics["complaint_count"] if entity_metrics else 0,
+        "top_tags": entity_metrics["top_tags"] if entity_metrics else [],
+        "recent_comment": recent_comment,
+    }
+
+
+def _query_shop_offer_cards(
+    db,
+    tokens: Optional[list[str]] = None,
+    category: Optional[str] = None,
+    district: Optional[str] = None,
+    q: Optional[str] = None,
+    limit: int = 4,
+) -> list[dict]:
+    """Query ranked ShopInventoryItem offers (Monthly Pass > Free > Out of Stock) and map to voice cards."""
+    offers = business_portal.query_ranked_shop_offers(
+        db=db,
+        q=q,
+        district=district,
+        category=category,
+        tokens=tokens,
+        limit=limit,
+    )
+    if not offers:
+        return []
+    entity_cache: dict = {}
+    return [_build_shop_offer_voice_card(db, offer, entity_cache) for offer in offers]
 
 
 def _detect_success_rate_query(query_text: Optional[str], location_name: Optional[str] = None) -> Optional[dict]:
     """
-    Detect if a farmer query asks about product/service success rates or best providers.
-    Returns matched cards and search metadata, or None if unrelated.
+    Detect if a farmer query asks about agricultural tools, pumps, sprayers, tillers,
+    pipes, inputs, machines, or product/service success rates and providers.
+    Returns matched cards (prioritizing ShopInventoryItem offers with live prices/stock)
+    and search metadata, or None if unrelated.
     """
     if not query_text:
         return None
@@ -305,43 +422,75 @@ def _detect_success_rate_query(query_text: Optional[str], location_name: Optiona
 
     detected_entity_type = None
     if detected_category in ("borewell", "mechanic", "electrician", "contract_service") or any(
-        w in q_lower for w in ("provider", "service", "digger", "mechanic", "electrician", "contractor", "nearby")
+        w in q_lower for w in ("provider", "service", "digger", "mechanic", "electrician", "contractor")
     ):
         detected_entity_type = "service_provider"
-    elif detected_category in ("water_pump", "machinery", "tools"):
+    elif detected_category in SHOP_OFFER_CATEGORIES:
         detected_entity_type = "product"
 
-    # Extract brand/entity search keywords if present
-    stop_words = {
-        "what", "is", "the", "success", "rate", "of", "for", "best", "top", "good",
-        "nearby", "near", "me", "in", "or", "and", "a", "an", "find", "show",
-        "tell", "about", "reviews", "review", "rating", "ratings", "service",
-        "provider", "providers", "product", "products", "digger", "which",
-    }
-    meaningful_tokens = [
-        tok for tok in re.findall(r"[a-zA-Z0-9]+", q_lower)
-        if tok not in stop_words and len(tok) >= 3
-    ]
+    meaningful_tokens = _extract_product_tokens(q_lower)
     search_q = " ".join(meaningful_tokens[:4]) if meaningful_tokens else None
 
     district_hint = None
     if location_name and location_name not in ("Not specified", "Karnataka, India"):
         district_hint = location_name.split(",")[0].strip()
 
+    prefer_nearby = "nearby" in q_lower or "near " in q_lower or q_lower.endswith(" near")
+
     db = _get_db_session()
     try:
-        # 1. Try specific query (preferring district if "nearby" is mentioned)
-        items = []
-        if "nearby" in q_lower or "near" in q_lower:
-            if district_hint:
-                items = success_rate_service.query_success_rates(
+        cards: list[dict] = []
+
+        # 1. Query ShopInventoryItem joined with verified sellers ahead of CatalogEntity
+        #    for tools, pumps, sprayers, tillers, pipes, inputs, or machines.
+        if detected_entity_type != "service_provider":
+            if prefer_nearby and district_hint:
+                if meaningful_tokens:
+                    cards = _query_shop_offer_cards(
+                        db,
+                        tokens=meaningful_tokens,
+                        district=district_hint,
+                        limit=4,
+                    )
+                elif detected_category in SHOP_OFFER_CATEGORIES:
+                    cards = _query_shop_offer_cards(
+                        db,
+                        category=detected_category,
+                        district=district_hint,
+                        limit=4,
+                    )
+            if not cards and meaningful_tokens:
+                cards = _query_shop_offer_cards(
                     db,
-                    entity_type=detected_entity_type,
-                    category=detected_category,
-                    district=district_hint,
-                    q=None if detected_category else search_q,
+                    tokens=meaningful_tokens,
                     limit=4,
                 )
+            if not cards and detected_category in SHOP_OFFER_CATEGORIES and not meaningful_tokens:
+                cards = _query_shop_offer_cards(
+                    db,
+                    category=detected_category,
+                    limit=4,
+                )
+
+        if cards:
+            return {
+                "matched": True,
+                "category": detected_category,
+                "entity_type": detected_entity_type or "product",
+                "cards": cards,
+            }
+
+        # 2. Fall back to CatalogEntity success rates (service providers or unstocked products)
+        items = []
+        if prefer_nearby and district_hint:
+            items = success_rate_service.query_success_rates(
+                db,
+                entity_type=detected_entity_type,
+                category=detected_category,
+                district=district_hint,
+                q=None if detected_category else search_q,
+                limit=4,
+            )
         if not items and search_q:
             items = success_rate_service.query_success_rates(
                 db,
@@ -405,9 +554,30 @@ def tool_get_product_service_success_rates(
     category: Optional[str] = None,
     district: Optional[str] = None,
 ) -> dict:
-    """Fetch field-verified product and service provider success rates, review counts, and top farmer feedback."""
+    """Fetch live shop prices, stock availability, and field-verified product/service success rates."""
     db = _get_db_session()
     try:
+        if entity_type != "service_provider" and (
+            category in SHOP_OFFER_CATEGORIES or not category or query
+        ):
+            tokens = _extract_product_tokens(query) if query else []
+            shop_cards = _query_shop_offer_cards(
+                db=db,
+                tokens=tokens or None,
+                category=category if category in SHOP_OFFER_CATEGORIES else None,
+                district=district,
+                limit=4,
+            )
+            if not shop_cards and district:
+                shop_cards = _query_shop_offer_cards(
+                    db=db,
+                    tokens=tokens or None,
+                    category=category if category in SHOP_OFFER_CATEGORIES else None,
+                    limit=4,
+                )
+            if shop_cards:
+                return {"results": shop_cards, "total": len(shop_cards)}
+
         items = success_rate_service.query_success_rates(
             db=db,
             entity_type=entity_type,
@@ -492,13 +662,13 @@ GEMINI_TOOLS = [
     },
     {
         "name": "get_product_service_success_rates",
-        "description": "Look up field-verified success rate percentages, review counts, and top farmer feedback for agricultural products (pumps, power tillers, sprayers, brush cutters) and service providers (borewell diggers, pump mechanics, electricians, contractors).",
+        "description": "Look up live shop selling prices, stock availability, shop contacts, and field-verified success rates for agricultural tools, pumps, sprayers, power tillers, pipes, inputs, machines, and service providers (borewell diggers, pump mechanics, electricians, contractors).",
         "parameters": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "Product name, brand, or service type (e.g. 'Kirloskar pump', 'borewell', 'mechanic')"},
+                "query": {"type": "string", "description": "Product name, brand, or service type (e.g. 'Kirloskar pump', 'power tiller', 'sprayer', 'borewell', 'mechanic')"},
                 "entity_type": {"type": "string", "description": "Optional: 'product' or 'service_provider'"},
-                "category": {"type": "string", "description": "Optional: water_pump, machinery, tools, borewell, mechanic, electrician, contract_service"},
+                "category": {"type": "string", "description": "Optional: water_pump, machinery, tools, inputs, borewell, mechanic, electrician, contract_service"},
                 "district": {"type": "string", "description": "Optional district filter"},
             },
             "required": [],
@@ -593,8 +763,8 @@ def _call_gemini_with_tools(
     success_context_block = ""
     if prefetched_success_cards:
         success_context_block = (
-            "\nVerified Product & Service Success Rate Records from Farm Advisor DB "
-            "(cite exact percentages, review counts, and key farmer feedback if the user asks about products/services):\n"
+            "\nVerified Shop Inventory, Live Prices, Stock & Success Rate Records from Farm Advisor DB "
+            "(ALWAYS clearly mention the live shop selling price(s) or price range in INR, stock availability, shop name, and success rate if available; NEVER mention subscription tiers or 'Monthly Pass'):\n"
             + json.dumps(prefetched_success_cards, ensure_ascii=False)
         )
 
@@ -603,7 +773,7 @@ User Location: {loc_label} (Brief weather context, use only if relevant: {weathe
 
 Strict Rule: Answer ONLY the farmer's exact question directly, factually, and practically (with exact crop varieties, chemical/organic dosages per liter/acre, or scheme eligibility where applicable). Never go off-topic.
 Language Rule: Respond strictly in {selected_language} (using natural {selected_language} native script, not transliterated English).{pure_script_block}
-Tools: Use `get_commodity_mandi_prices`, `get_weather_and_irrigation_advice`, `get_dairy_milk_rates`, `get_farm_balance_sheet_summary`, `get_upcoming_scheme_deadlines`, or `get_product_service_success_rates` ONLY when the farmer asks about market prices, weather, milk rates, farm finances, government schemes, or product/service ratings & providers. Even when tool outputs contain English names, numbers with hyphens, or English units, translate and transliterate EVERY word into pure {selected_language} script and write number ranges in words.
+Tools: Use `get_commodity_mandi_prices`, `get_weather_and_irrigation_advice`, `get_dairy_milk_rates`, `get_farm_balance_sheet_summary`, `get_upcoming_scheme_deadlines`, or `get_product_service_success_rates` ONLY when the farmer asks about market prices, weather, milk rates, farm finances, government schemes, or agricultural tools, pumps, sprayers, tillers, pipes, machines, shop prices, or product/service ratings & providers. When shop inventory offers with `selling_price_inr` are available, always mention the live shop price(s) or price range and stock status clearly without ever mentioning paid placement or Monthly Pass. Even when tool outputs contain English names, numbers with hyphens, or English units, translate and transliterate EVERY word into pure {selected_language} script and write number ranges in words.
 Keep answers concise (under 180 words), clear, and actionable."""
 
     tool_declarations = [
@@ -1614,11 +1784,59 @@ def _build_quota_fallback_reply(
     return base
 
 
+def _format_inr_amount(val: Optional[float]) -> str:
+    if val is None:
+        return ""
+    fval = float(val)
+    if fval.is_integer():
+        return f"₹{int(round(fval)):,}"
+    return f"₹{round(fval, 2):,.2f}"
+
+
 def _build_success_rate_fallback_reply(cards: list, language_code: str = "en-IN") -> str:
-    """Build a concise grounded reply directly from Success Rate DB cards when Gemini is unavailable."""
+    """Build a concise grounded reply from shop inventory & Success Rate DB cards when Gemini is unavailable."""
     if not cards:
-        return "No matching product or service provider success records were found."
+        return "No matching product or service provider records were found."
     top = cards[0]
+    if top.get("selling_price_inr") is not None:
+        top_price = _format_inr_amount(top["selling_price_inr"])
+        stock_num = int(top.get("available_stock") or 0)
+        is_oos = bool(top.get("is_out_of_stock") or stock_num <= 0)
+        unit_label = top.get("unit") or "unit"
+        stock_text = "Out of Stock" if is_oos else f"{stock_num} {unit_label}{'' if stock_num == 1 else 's'} in stock"
+        shop_label = top.get("shop_name") or top.get("name")
+        loc_label = top.get("district") or "Karnataka"
+        phone_label = top.get("phone_number") or top.get("contact_phone") or ""
+        phone_part = f", Call {phone_label}" if phone_label else ""
+
+        lines = [
+            f"{top['name']} is available at {shop_label} ({loc_label}) for {top_price} ({stock_text}{phone_part})."
+        ]
+        if top.get("total_reviews", 0) > 0:
+            lines.append(
+                f"Verified success rate: {top['success_rate_pct']}% across {top['total_reviews']} reviews."
+            )
+
+        priced_cards = [c for c in cards if c.get("selling_price_inr") is not None]
+        if len(priced_cards) > 1:
+            prices = [float(c["selling_price_inr"]) for c in priced_cards]
+            min_p = _format_inr_amount(min(prices))
+            max_p = _format_inr_amount(max(prices))
+            if min_p != max_p:
+                lines.append(f"Live shop price range: {min_p} – {max_p}.")
+            others = []
+            for c in priced_cards[1:3]:
+                c_stock = int(c.get("available_stock") or 0)
+                c_oos = bool(c.get("is_out_of_stock") or c_stock <= 0)
+                c_unit = c.get("unit") or "unit"
+                c_stock_str = "Out of Stock" if c_oos else f"{c_stock} {c_unit}{'' if c_stock == 1 else 's'} in stock"
+                others.append(
+                    f"{c.get('shop_name') or c['name']} ({c.get('district') or 'Karnataka'}): "
+                    f"{_format_inr_amount(c['selling_price_inr'])} ({c_stock_str})"
+                )
+            lines.append(f"Other options: {'; '.join(others)}.")
+        return " ".join(lines)
+
     tags_str = ", ".join(top.get("top_tags") or []) or "Field-verified"
     comment = top.get("recent_comment") or ""
     lines = [

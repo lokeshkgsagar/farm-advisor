@@ -323,3 +323,161 @@ def test_alembic_migration_backfills_user_subscription_plan_to_free(tmp_path, mo
             assert plan_val == "free"
     finally:
         eng.dispose()
+
+
+def test_voice_search_machine_recommendations_include_prices_stock_and_rank_monthly_pass_first(
+    inventory_env, monkeypatch
+):
+    client, headers, _, _ = inventory_env
+    from routers import voice
+
+    async def fake_tts(*args, **kwargs):
+        return None, "audio/mpeg", "skipped", ""
+
+    monkeypatch.setattr(voice, "synthesize_tts_audio", fake_tts)
+    monkeypatch.setattr(config, "has_gemini", lambda: False)
+
+    # Both Annapurna (active monthly_pass, ₹1,78,500) and Raitha Mitra (free, ₹1,76,900) sell Power Tiller.
+    # Voice search must return both with live prices/stock and rank Annapurna ahead of Raitha Mitra.
+    res = client.post(
+        "/api/voice/text-query",
+        json={"text": "Where can I buy a Power Tiller?", "language": "en-IN"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    cards = body["success_rate_cards"]
+    assert len(cards) >= 2
+
+    first, second = cards[0], cards[1]
+    assert first["shop_name"] == "Annapurna Agro Kendra"
+    assert first["selling_price_inr"] == 178500.0
+    assert first["mrp_inr"] == 192000.0
+    assert first["unit"] == "unit"
+    assert first["available_stock"] == 4
+    assert first["is_out_of_stock"] is False
+    assert first["district"]
+    assert first["phone_number"]
+
+    assert second["shop_name"] == "Raitha Mitra Agro Centre"
+    assert second["selling_price_inr"] == 176900.0
+    assert second["available_stock"] == 2
+    assert second["is_out_of_stock"] is False
+
+    # Reply must mention live shop prices and stock, and NEVER expose Monthly Pass / Priority Partner
+    reply_lower = (body.get("reply_text") or body.get("response") or "").lower()
+    assert "178,500" in reply_lower
+    assert "in stock" in reply_lower
+    assert "monthly pass" not in reply_lower
+    assert "priority partner" not in reply_lower
+    for card in cards:
+        assert "is_monthly_pass" not in card
+        assert "monthly pass" not in str(card).lower()
+
+    # Marking Annapurna's Power Tiller out of stock pushes it below free-tier in-stock Raitha Mitra
+    inv_res = client.get("/api/shop/inventory", headers=headers["shop_pass"])
+    tiller = next(it for it in inv_res.json()["items"] if "Power Tiller" in it["item_name"])
+    assert (
+        client.patch(
+            f"/api/shop/inventory/{tiller['id']}",
+            json={"available_stock": 0},
+            headers=headers["shop_pass"],
+        ).status_code
+        == 200
+    )
+
+    res_after_oos = client.post(
+        "/api/voice/text-query",
+        json={"text": "Power Tiller price and stock", "language": "en-IN"},
+    )
+    assert res_after_oos.status_code == 200
+    oos_cards = res_after_oos.json()["success_rate_cards"]
+    assert oos_cards[0]["shop_name"] == "Raitha Mitra Agro Centre"
+    assert oos_cards[0]["is_out_of_stock"] is False
+    assert oos_cards[-1]["shop_name"] == "Annapurna Agro Kendra"
+    assert oos_cards[-1]["is_out_of_stock"] is True
+
+
+def test_voice_tool_and_live_gemini_pipeline_include_shop_prices_and_stock(
+    inventory_env, monkeypatch
+):
+    client, _, _, _ = inventory_env
+    import google.genai as genai
+    from routers import voice
+
+    # 1. Direct tool lookup for 5HP Submersible Pump must return ShopInventoryItem offers
+    #    with Annapurna (monthly_pass, ₹26,800) ranked ahead of Manjunath (free, ₹25,900)
+    tool_res = voice.tool_get_product_service_success_rates(query="5HP Submersible Pump")
+    results = tool_res["results"]
+    assert len(results) >= 2
+    assert results[0]["shop_name"] == "Annapurna Agro Kendra"
+    assert results[0]["selling_price_inr"] == 26800.0
+    assert results[0]["available_stock"] == 5
+    assert results[0]["unit"] == "set"
+    assert results[0]["is_out_of_stock"] is False
+    assert results[1]["shop_name"] == "Manjunath Borewells & Pumps"
+    assert results[1]["selling_price_inr"] == 25900.0
+    assert results[1]["available_stock"] == 3
+
+    # 2. Live Gemini text-query path receives shop price/stock context without Monthly Pass tags
+    captured_instructions = []
+
+    class FakePart:
+        def __init__(self, text):
+            self.text = text
+            self.function_call = None
+
+    class FakeContent:
+        def __init__(self, text):
+            self.parts = [FakePart(text)]
+
+    class FakeCandidate:
+        def __init__(self, text):
+            self.content = FakeContent(text)
+
+    class FakeResponse:
+        def __init__(self, text):
+            self.candidates = [FakeCandidate(text)]
+            self.text = text
+
+    class FakeModels:
+        def generate_content(self, model, contents, config=None):
+            if config is not None:
+                captured_instructions.append(getattr(config, "system_instruction", ""))
+            return FakeResponse(
+                "5HP Submersible Pump Set is available at Annapurna Agro Kendra for ₹26,800 (5 sets in stock) "
+                "and Manjunath Borewells & Pumps for ₹25,900 (3 sets in stock)."
+            )
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            self.models = FakeModels()
+
+    async def fake_tts(*args, **kwargs):
+        return None, "audio/mpeg", "skipped", ""
+
+    monkeypatch.setattr(config, "has_gemini", lambda: True)
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(genai, "Client", FakeClient)
+    monkeypatch.setattr(voice, "synthesize_tts_audio", fake_tts)
+
+    res = client.post(
+        "/api/voice/text-query",
+        json={"text": "Show me 5HP submersible pump prices and stock", "language": "en-IN"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    cards = body["success_rate_cards"]
+    assert len(cards) >= 2
+    assert cards[0]["shop_name"] == "Annapurna Agro Kendra"
+    assert cards[0]["selling_price_inr"] == 26800.0
+    assert cards[0]["available_stock"] == 5
+    assert cards[1]["shop_name"] == "Manjunath Borewells & Pumps"
+    assert cards[1]["selling_price_inr"] == 25900.0
+    assert "₹26,800" in body["reply_text"]
+
+    assert captured_instructions
+    prompt_lower = captured_instructions[0].lower()
+    assert "26800" in prompt_lower
+    assert "25900" in prompt_lower
+    assert '"monthly_pass"' not in prompt_lower
+    assert "priority partner" not in prompt_lower

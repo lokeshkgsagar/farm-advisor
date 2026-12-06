@@ -12,7 +12,6 @@ import {
   GraduationCap,
   Sprout,
   Store,
-  Crown,
   Package
 } from 'lucide-react'
 import { helpApi, successRatesApi, catalogOffersApi } from '../api/client'
@@ -279,9 +278,6 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
                 {shopOffers.length} offers
               </span>
             </div>
-            <span className="text-[11px] text-gray-500">
-              In-stock Monthly Pass partners ranked first
-            </span>
           </div>
 
           {offersLoading ? (
@@ -302,22 +298,12 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
                   <div
                     key={`offer-${offer.id}`}
                     className={`bg-white rounded-2xl border p-4 shadow-sm flex flex-col justify-between gap-3 ${
-                      isOos
-                        ? 'border-gray-200 opacity-85'
-                        : offer.is_monthly_pass
-                        ? 'border-amber-300 ring-1 ring-amber-200/80'
-                        : 'border-gray-200'
+                      isOos ? 'border-gray-200 opacity-85' : 'border-gray-200'
                     }`}
                   >
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          {offer.is_monthly_pass && !isOos && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-gradient-to-r from-amber-100 to-emerald-100 text-amber-900 border border-amber-300">
-                              <Crown className="w-3 h-3 text-amber-600 shrink-0" />
-                              <span>Priority Partner (Monthly Pass)</span>
-                            </span>
-                          )}
                           {isOos ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
                               Out of Stock

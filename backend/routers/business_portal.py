@@ -240,16 +240,16 @@ def delete_seller_inventory_item(
     return {"success": True, "deleted_id": item_id}
 
 
-@router.get("/catalog/search-offers")
-def search_catalog_offers(
-    q: Optional[str] = Query(None, description="Search tool, machine, brand, or shop name"),
-    district: Optional[str] = Query(None, description="Filter by seller district/city"),
-    category: Optional[str] = Query(None, description="Filter by category: machinery, tools, water_pump, inputs"),
-    db: Session = Depends(get_db),
-):
+def query_ranked_shop_offers(
+    db: Session,
+    q: Optional[str] = None,
+    district: Optional[str] = None,
+    category: Optional[str] = None,
+    tokens: Optional[List[str]] = None,
+    limit: Optional[int] = None,
+) -> List[Dict[str, Any]]:
     """
-    Search live machine/tool/product pricing & stock across verified Agri-Shops and Service Providers.
-    Sorted strictly by:
+    Query verified Agri-Shop & Service Provider inventory sorted strictly by:
       1. In-stock + Active Monthly Pass
       2. In-stock + Free tier
       3. Out-of-stock (always last)
@@ -263,26 +263,49 @@ def search_catalog_offers(
         )
     )
 
-    if q and q.strip():
-        term = f"%{q.strip()}%"
-        query = query.filter(
-            or_(
-                models.ShopInventoryItem.item_name.ilike(term),
-                models.ShopInventoryItem.brand_or_model.ilike(term),
-                models.ShopInventoryItem.category.ilike(term),
-                models.User.full_name.ilike(term),
-            )
-        )
-
     if district and district.strip() and district.strip().lower() != "all":
         query = query.filter(models.User.village_or_city.ilike(f"%{district.strip()}%"))
 
     if category and category.strip() and category.strip().lower() != "all":
         query = query.filter(models.ShopInventoryItem.category.ilike(category.strip()))
 
-    now = utc_now()
-    rows = query.all()
+    rows = None
+    if q and q.strip():
+        term = f"%{q.strip()}%"
+        rows = query.filter(
+            or_(
+                models.ShopInventoryItem.item_name.ilike(term),
+                models.ShopInventoryItem.brand_or_model.ilike(term),
+                models.ShopInventoryItem.category.ilike(term),
+                models.User.full_name.ilike(term),
+            )
+        ).all()
+    elif tokens:
+        clean_tokens = [t.strip() for t in tokens if t and t.strip()]
+        if clean_tokens:
+            token_filters = []
+            for tok in clean_tokens:
+                term = f"%{tok}%"
+                token_filters.append(
+                    or_(
+                        models.ShopInventoryItem.item_name.ilike(term),
+                        models.ShopInventoryItem.brand_or_model.ilike(term),
+                        models.ShopInventoryItem.category.ilike(term),
+                        models.User.full_name.ilike(term),
+                    )
+                )
+            if len(token_filters) == 1:
+                rows = query.filter(token_filters[0]).all()
+            else:
+                rows = query.filter(*token_filters).all()
+                if not rows:
+                    rows = query.filter(or_(*token_filters)).all()
+        else:
+            rows = query.all()
+    else:
+        rows = query.all()
 
+    now = utc_now()
     scored_offers = []
     for item, seller in rows:
         stock = max(0, int(item.available_stock or 0))
@@ -321,7 +344,31 @@ def search_catalog_offers(
 
     scored_offers.sort(key=lambda entry: (entry[0], entry[1], entry[2], entry[3]))
     offers: List[Dict[str, Any]] = [entry[4] for entry in scored_offers]
+    if limit is not None and limit > 0:
+        return offers[:limit]
+    return offers
 
+
+@router.get("/catalog/search-offers")
+def search_catalog_offers(
+    q: Optional[str] = Query(None, description="Search tool, machine, brand, or shop name"),
+    district: Optional[str] = Query(None, description="Filter by seller district/city"),
+    category: Optional[str] = Query(None, description="Filter by category: machinery, tools, water_pump, inputs"),
+    db: Session = Depends(get_db),
+):
+    """
+    Search live machine/tool/product pricing & stock across verified Agri-Shops and Service Providers.
+    Sorted strictly by:
+      1. In-stock + Active Monthly Pass
+      2. In-stock + Free tier
+      3. Out-of-stock (always last)
+    """
+    offers = query_ranked_shop_offers(
+        db=db,
+        q=q,
+        district=district,
+        category=category,
+    )
     return {
         "total": len(offers),
         "offers": offers,

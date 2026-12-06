@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react'
 import {
   Mic, MicOff, Send, Volume2, VolumeX, Square, X, Loader2,
-  MessageCircle, Zap, AlertCircle, RotateCcw, MapPin, PhoneCall
+  MessageCircle, Zap, AlertCircle, RotateCcw, MapPin, PhoneCall, Store, Package
 } from 'lucide-react'
 import { voiceApi } from '../api/client'
 import { useI18n, LANGUAGES } from '../context/I18nContext'
@@ -1028,46 +1028,106 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
                       <div className="whitespace-pre-wrap">{msg.text}</div>
                       {msg.role === 'assistant' && msg.success_rate_cards?.length > 0 && (
                         <div className="mt-2 space-y-1.5">
-                          {msg.success_rate_cards.map((card, cIdx) => (
-                            <div
-                              key={card.id || cIdx}
-                              className="bg-white border border-emerald-200 rounded-xl p-2 text-xs text-gray-800 shadow-2xs space-y-1"
-                            >
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                  <div className="font-bold text-gray-900 truncate">{card.name}</div>
-                                  <div className="text-[10px] text-gray-500 truncate">
-                                    {card.district || 'India'} · {(card.category || '').replace('_', ' ')}
+                          {msg.success_rate_cards.map((card, cIdx) => {
+                            const hasPrice = card.selling_price_inr !== null && card.selling_price_inr !== undefined
+                            const stockCount = Number(card.available_stock || 0)
+                            const isOos = Boolean(card.is_out_of_stock) || stockCount <= 0
+                            const unitLabel = card.unit || 'unit'
+                            const stockText = isOos
+                              ? 'Out of Stock'
+                              : `${stockCount} ${unitLabel}${stockCount === 1 ? '' : 's'} in stock`
+                            const dialPhone = card.phone_number || card.contact_phone
+
+                            return (
+                              <div
+                                key={card.id || cIdx}
+                                className={`bg-white border rounded-xl p-2.5 text-xs text-gray-800 shadow-2xs space-y-1.5 ${
+                                  hasPrice && isOos ? 'border-gray-200 opacity-85' : 'border-emerald-200'
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="font-bold text-gray-900 truncate">
+                                      {card.item_name || card.name}
+                                    </div>
+                                    {card.brand_or_model && (
+                                      <div className="text-[10px] text-gray-500 truncate">
+                                        {card.brand_or_model}
+                                      </div>
+                                    )}
+                                    <div className="text-[10px] text-gray-500 truncate flex items-center gap-1 mt-0.5">
+                                      {card.shop_name ? (
+                                        <>
+                                          <Store className="w-2.5 h-2.5 text-indigo-600 shrink-0" />
+                                          <span className="font-semibold text-gray-700 truncate">
+                                            {card.shop_name}
+                                          </span>
+                                          <span>·</span>
+                                          <span className="truncate">{card.district || 'India'}</span>
+                                        </>
+                                      ) : (
+                                        <span>
+                                          {card.district || 'India'} · {(card.category || '').replace('_', ' ')}
+                                        </span>
+                                      )}
+                                    </div>
                                   </div>
+                                  <SuccessRateBadge
+                                    rate={card.success_rate_pct}
+                                    totalReviews={card.total_reviews}
+                                    complaintCount={card.complaint_count}
+                                  />
                                 </div>
-                                <SuccessRateBadge
-                                  rate={card.success_rate_pct}
-                                  totalReviews={card.total_reviews}
-                                  complaintCount={card.complaint_count}
-                                />
-                              </div>
-                              {card.top_tags?.length > 0 && (
-                                <div className="flex flex-wrap gap-1">
-                                  {card.top_tags.slice(0, 3).map((tg, tIdx) => (
+
+                                {hasPrice && (
+                                  <div className="flex flex-wrap items-center justify-between gap-1.5 bg-gray-50 border border-gray-100 rounded-lg px-2 py-1">
+                                    <div className="flex items-baseline gap-1.5">
+                                      <span className="text-xs font-extrabold text-emerald-700">
+                                        ₹{Number(card.selling_price_inr).toLocaleString('en-IN')}
+                                      </span>
+                                      {card.mrp_inr && card.mrp_inr > card.selling_price_inr && (
+                                        <span className="text-[10px] text-gray-400 line-through">
+                                          ₹{Number(card.mrp_inr).toLocaleString('en-IN')}
+                                        </span>
+                                      )}
+                                    </div>
                                     <span
-                                      key={tIdx}
-                                      className="px-1.5 py-0.2 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[9px] font-semibold"
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
+                                        isOos
+                                          ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                                          : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                      }`}
                                     >
-                                      {tg}
+                                      {!isOos && <Package className="w-2.5 h-2.5 shrink-0" />}
+                                      <span>{stockText}</span>
                                     </span>
-                                  ))}
-                                </div>
-                              )}
-                              {card.contact_phone && (
-                                <a
-                                  href={`tel:${card.contact_phone.replace(/\s+/g, '')}`}
-                                  className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 hover:underline"
-                                >
-                                  <PhoneCall className="w-3 h-3" /> {card.contact_phone}
-                                </a>
-                              )}
-                            </div>
-                          ))}
+                                  </div>
+                                )}
+
+                                {card.top_tags?.length > 0 && (
+                                  <div className="flex flex-wrap gap-1">
+                                    {card.top_tags.slice(0, 3).map((tg, tIdx) => (
+                                      <span
+                                        key={tIdx}
+                                        className="px-1.5 py-0.2 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[9px] font-semibold"
+                                      >
+                                        {tg}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {dialPhone && (
+                                  <a
+                                    href={`tel:${String(dialPhone).replace(/\s+/g, '')}`}
+                                    className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 hover:underline"
+                                  >
+                                    <PhoneCall className="w-3 h-3" /> {dialPhone}
+                                  </a>
+                                )}
+                              </div>
+                            )
+                          })}
                         </div>
                       )}
                       {msg.role === 'assistant' && (() => {
