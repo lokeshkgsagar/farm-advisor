@@ -22,6 +22,7 @@ sys.path.append(os.path.dirname(__file__))
 from database import SessionLocal, hash_pin_salted, utc_now
 import models
 from commodity_catalog import PAN_INDIA_COMMODITIES, normalize_category
+from services import agmarknet
 
 KARNATAKA_COMMODITIES = [
     {
@@ -3393,6 +3394,10 @@ def seed_shop_inventory(db):
     db.commit()
 
 
+def seed_market_price_history(db):
+    agmarknet.ensure_market_price_history_seeded(db)
+
+
 def seed():
     db = SessionLocal()
     try:
@@ -3401,6 +3406,7 @@ def seed():
         seed_cross_mandi_prices(db)
         seed_two_week_history(db)
         seed_seasonal_prices(db)
+        seed_market_price_history(db)
         seed_news_articles(db)
         seed_dairy_module(db)
         seed_dairy_members(db)

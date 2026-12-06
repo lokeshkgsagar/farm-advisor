@@ -128,6 +128,18 @@ export const marketApi = {
         ...(language ? { language } : {}),
       },
     }),
+  getHistory: (commodityName, state, district, locationName, lat, lon, years = 6) =>
+    api.get('/markets/history', {
+      params: {
+        commodity: commodityName,
+        ...(state ? { state } : {}),
+        ...(district ? { district } : {}),
+        ...(locationName ? { location_name: locationName } : {}),
+        ...(lat != null ? { lat } : {}),
+        ...(lon != null ? { lon } : {}),
+        years,
+      },
+    }),
 }
 
 export const newsApi = {

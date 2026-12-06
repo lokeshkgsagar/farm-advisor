@@ -30,6 +30,7 @@ import models
 import scheme_service
 import whatsapp_bot
 from routers import voice
+from services import agmarknet
 
 try:
     from zoneinfo import ZoneInfo
@@ -1235,7 +1236,13 @@ async def dispatch_daily_alerts(
     dry_run: bool = False,
     now_override: Optional[datetime] = None,
 ) -> Dict[str, Any]:
-    """Run both daily scheme deadline alerts and daily mandi rate alerts for today's IST date."""
+    """Run Agmarknet daily price sync + scheme deadline alerts + daily mandi rate alerts for today's IST date."""
+    try:
+        agmarknet_sync_res = agmarknet.fetch_and_sync_agmarknet_prices(db=db, state="Karnataka", limit=40)
+    except Exception as exc:
+        logger.warning("[Daily Dispatch] Agmarknet live sync failed gracefully: %s", exc)
+        agmarknet_sync_res = {"live": False, "synced_count": 0, "reason": str(exc), "commodities": []}
+
     scheme_res = await dispatch_whatsapp_alerts(
         db=db,
         target_date=target_date,
@@ -1253,6 +1260,7 @@ async def dispatch_daily_alerts(
     return {
         "status": "dispatched",
         "date_ist": scheme_res["target_date"],
+        "agmarknet_sync": agmarknet_sync_res,
         "scheme_alerts": scheme_res,
         "mandi_alerts": mandi_res,
     }

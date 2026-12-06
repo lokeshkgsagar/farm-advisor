@@ -1,16 +1,13 @@
 import React, { useState, useEffect } from 'react'
 import {
   BarChart2, TrendingUp, TrendingDown, Minus, Building2,
-  Calendar, Clock, Sparkles, Filter, ArrowRight, MapPin
+  Clock, Filter, ArrowRight, MapPin
 } from 'lucide-react'
-import {
-  ResponsiveContainer, LineChart, Line, XAxis, YAxis,
-  Tooltip, CartesianGrid, Area, ComposedChart
-} from 'recharts'
 import { marketApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
 import { useLocationContext } from '../context/LocationContext'
 import VoiceSearchInput from '../components/VoiceSearchInput'
+import SeasonalPriceChart from '../components/SeasonalPriceChart'
 
 const CURRENCY = '₹'
 
@@ -133,7 +130,7 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
   }
 
   return (
-    <div className="px-4 py-4 space-y-5 max-w-4xl mx-auto">
+    <div className="px-2.5 sm:px-6 py-4 space-y-5 max-w-4xl mx-auto">
       {/* Page Header */}
       <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -295,115 +292,17 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
           </div>
 
           {/* PANEL 1: 5-to-6 Year Seasonal Price Chart */}
-          <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-gray-100">
-              <div>
-                <h3 className="font-bold text-gray-800 flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-emerald-600" />
-                  {t('markets_seasonal_chart_title', '5-to-6 Year Seasonal Price History (2021 – 2026)')}
-                </h3>
-                <p className="text-xs text-gray-500">
-                  {t('markets_seasonal_chart_subtitle', 'Agmarknet monthly modal prices. Notice predictable seasonal peak and post-harvest glut drop months.')}
-                </p>
-              </div>
-
-              {/* View Switcher */}
-              <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-xl text-xs self-start sm:self-auto">
-                <button
-                  onClick={() => setChartView('seasonal_pattern')}
-                  className={`px-3 py-1 rounded-lg transition-colors font-medium ${
-                    chartView === 'seasonal_pattern' ? 'bg-white shadow-sm text-emerald-800 font-bold' : 'text-gray-600'
-                  }`}
-                >
-                  {t('markets_12m_curve', '12-Month Curve')}
-                </button>
-                <button
-                  onClick={() => setChartView('six_year_trend')}
-                  className={`px-3 py-1 rounded-lg transition-colors font-medium ${
-                    chartView === 'six_year_trend' ? 'bg-white shadow-sm text-emerald-800 font-bold' : 'text-gray-600'
-                  }`}
-                >
-                  {t('markets_6y_trend', 'Full 6-Year Trend')}
-                </button>
-              </div>
-            </div>
-
-            {/* Recharts Component */}
-            <div className="w-full h-64 sm:h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                {chartView === 'seasonal_pattern' ? (
-                  <ComposedChart data={analytics.monthly_pattern} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                    <XAxis dataKey="month" tick={{ fontSize: 11 }} tickFormatter={(m) => getMonthLabel(m)} />
-                    <YAxis tick={{ fontSize: 11 }} domain={['dataMin - 100', 'dataMax + 100']} />
-                    <Tooltip
-                      formatter={(val) => [`${CURRENCY}${Number(val).toLocaleString('en-IN')}`, t('markets_6y_avg_modal', '6-Year Average Modal')]}
-                      labelFormatter={(l) => `${t('markets_month_label', 'Month')}: ${getMonthLabel(l)}`}
-                      contentStyle={{ borderRadius: '0.75rem', borderColor: '#cbd5e1', fontSize: '12px' }}
-                    />
-                    <Area type="monotone" dataKey="six_year_avg" fill="#ecfdf5" stroke="#10b981" strokeWidth={2} />
-                    <Line type="monotone" dataKey="six_year_avg" stroke="#047857" strokeWidth={3} dot={{ r: 4, fill: '#047857' }} />
-                  </ComposedChart>
-                ) : (
-                  <LineChart data={analytics.six_year_seasonal} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                    <XAxis dataKey="label" tick={{ fontSize: 10 }} interval={5} tickFormatter={formatSeasonalLabel} />
-                    <YAxis tick={{ fontSize: 11 }} domain={['dataMin - 150', 'dataMax + 150']} />
-                    <Tooltip
-                      formatter={(val, name, item) => [
-                        `${CURRENCY}${Number(val).toLocaleString('en-IN')}`,
-                        item.payload.is_peak
-                          ? t('markets_peak_price_month', '🌟 Peak Price Month')
-                          : item.payload.is_drop
-                          ? t('markets_harvest_drop_month', '🔻 Harvest Drop Month')
-                          : t('markets_modal_price_label', 'Modal Price')
-                      ]}
-                      labelFormatter={(l) => `${t('markets_date_label', 'Date')}: ${formatSeasonalLabel(l)}`}
-                      contentStyle={{ borderRadius: '0.75rem', borderColor: '#cbd5e1', fontSize: '12px' }}
-                    />
-                    <Line type="monotone" dataKey="avg_price" stroke="#059669" strokeWidth={2.5} dot={false} />
-                  </LineChart>
-                )}
-              </ResponsiveContainer>
-            </div>
-
-            {/* Peak & Drop Season Badges */}
-            <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-              <span className="font-semibold text-gray-700">{t('markets_seasonal_peak_months', 'Seasonal Peak Months:')}</span>
-              {analytics.peak_months?.map(m => (
-                <span key={m} className="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold">
-                  ▲ {getMonthLabel(m)} ({t('markets_sell_window', 'Sell Window')})
-                </span>
-              ))}
-              <span className="font-semibold text-gray-700 ml-2">{t('markets_seasonal_drop_months', 'Seasonal Drop Months:')}</span>
-              {analytics.drop_months?.map(m => (
-                <span key={m} className="bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-medium">
-                  ▼ {getMonthLabel(m)} ({t('markets_harvest_glut', 'Harvest Glut')})
-                </span>
-              ))}
-            </div>
-
-            {/* Actionable Advice Banner */}
-            {analytics.selling_advisory && (
-              <div className="bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-xl p-4">
-                <div className="flex items-start gap-2.5">
-                  <Sparkles className="w-5 h-5 text-emerald-600 flex-shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-xs font-bold text-emerald-800 uppercase tracking-wide">
-                      {t('markets_farmer_selling_advisory', 'Farmer Selling Advisory')}: {analytics.selling_advisory.headline}
-                    </p>
-                    <p className="text-xs text-gray-700 mt-2 leading-relaxed">
-                      {analytics.selling_advisory.advice}
-                    </p>
-                    <div className="mt-2.5 flex flex-wrap gap-4 text-xs text-emerald-900 font-medium">
-                      <span>📅 {t('markets_best_window', 'Best Window')}: <strong>{analytics.selling_advisory.best_selling_window}</strong></span>
-                      <span>🏛️ {t('markets_storage_viability', 'Storage Viability')}: <strong>{analytics.selling_advisory.storage_feasibility}</strong></span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
+          <SeasonalPriceChart
+            chartView={chartView}
+            onChartViewChange={setChartView}
+            monthlyPattern={analytics.monthly_pattern}
+            sixYearSeasonal={analytics.six_year_seasonal}
+            peakMonths={analytics.peak_months}
+            dropMonths={analytics.drop_months}
+            sellingAdvisory={analytics.selling_advisory}
+            dataSource={analytics.data_source}
+            hasLiveSync={analytics.has_live_sync}
+          />
 
           {/* PANEL 2: Cross-Mandi Selling Price Comparison */}
           <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 shadow-sm space-y-3">

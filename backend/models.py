@@ -87,6 +87,34 @@ class SeasonalHistoricalPrice(Base):
     season_note = Column(Text)
 
 
+class MarketPriceHistory(Base):
+    __tablename__ = "market_price_history"
+    __table_args__ = (
+        UniqueConstraint(
+            "commodity",
+            "state",
+            "market_name",
+            "year",
+            "month",
+            name="uq_market_price_history_comm_state_mkt_ym",
+        ),
+        Index("ix_market_price_history_comm_ym", "commodity", "year", "month"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    commodity = Column(String(150), nullable=False, index=True)
+    market_name = Column(String(150), nullable=False, default="APMC Yeshwanthpur")
+    district = Column(String(150), nullable=False, default="Bengaluru Urban", index=True)
+    state = Column(String(150), nullable=False, default="Karnataka", index=True)
+    year = Column(Integer, nullable=False, index=True)
+    month = Column(Integer, nullable=False, index=True)
+    modal_price_inr = Column(Float, nullable=False)
+    min_price_inr = Column(Float, nullable=False)
+    max_price_inr = Column(Float, nullable=False)
+    source = Column(String(100), nullable=False, default="APMC Historical Dataset")
+    recorded_at = Column(DateTime, nullable=False, default=utc_now)
+
+
 class NewsArticle(Base):
     __tablename__ = "news_articles"
 

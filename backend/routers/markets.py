@@ -32,6 +32,7 @@ from commodity_catalog import (
     find_catalog_entry,
     normalize_category,
 )
+from services import agmarknet
 
 logger = logging.getLogger("markets")
 router = APIRouter(prefix="/api/markets", tags=["markets"])
@@ -131,20 +132,10 @@ STATE_REGIONAL_MANDIS: Dict[str, List[Dict[str, str]]] = {
 
 def _fetch_agmarknet_prices(commodity_name: str, state: str = "Karnataka", db: Optional[Session] = None) -> bool:
     """
-    Fetch live prices from data.gov.in Agmarknet API and upsert into MandiPrice table.
+    Fetch live prices from data.gov.in Agmarknet API and upsert into MandiPrice and MarketPriceHistory.
     """
     if not config.has_data_gov():
         return False
-
-    agmarknet_query = commodity_name.split(" ")[0].replace("(", "").strip()
-    url = (
-        f"https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070"
-        f"?api-key={config.DATA_GOV_API_KEY}"
-        f"&format=json"
-        f"&filters[commodity]={agmarknet_query}"
-        f"&filters[state]={state}"
-        f"&limit=10"
-    )
 
     is_main_thread = (threading.current_thread() is threading.main_thread())
     created_local_db = False
@@ -154,47 +145,13 @@ def _fetch_agmarknet_prices(commodity_name: str, state: str = "Karnataka", db: O
         created_local_db = True
 
     try:
-        timeout = httpx.Timeout(connect=2.5, read=4.0, write=4.0, pool=5.0)
-        with httpx.Client(timeout=timeout) as client:
-            resp = client.get(url)
-            if resp.status_code != 200:
-                return False
-            data = resp.json()
-            records = data.get("records", [])
-            if not records:
-                return False
-
-            for rec in records:
-                market = rec.get("market", f"{state} APMC")
-                district = rec.get("district", "")
-                min_p = float(rec.get("min_price", 0) or 0)
-                max_p = float(rec.get("max_price", 0) or 0)
-                modal_p = float(rec.get("modal_price", 0) or 0)
-                if modal_p <= 0:
-                    continue
-
-                existing = session.query(models.MandiPrice).filter(
-                    models.MandiPrice.commodity_name == commodity_name,
-                    models.MandiPrice.market_name == market,
-                    models.MandiPrice.state == state,
-                ).first()
-                if existing:
-                    existing.min_price = min_p
-                    existing.max_price = max_p
-                    existing.modal_price = modal_p
-                else:
-                    session.add(models.MandiPrice(
-                        commodity_name=commodity_name,
-                        market_name=market,
-                        district=district,
-                        state=state,
-                        min_price=min_p,
-                        max_price=max_p,
-                        modal_price=modal_p,
-                        arrivals_tonnes=0.0,
-                    ))
-            session.commit()
-            return True
+        sync_res = agmarknet.fetch_and_sync_agmarknet_prices(
+            db=session,
+            commodity_name=commodity_name,
+            state=state,
+            limit=10,
+        )
+        return bool(sync_res.get("live"))
     except Exception as e:
         logger.warning("[Agmarknet] Error fetching prices for %s in %s: %s", commodity_name, state, e)
         if session:
@@ -209,6 +166,34 @@ def _fetch_agmarknet_prices(commodity_name: str, state: str = "Karnataka", db: O
                 session.close()
             except Exception:
                 pass
+
+
+@router.get("/history")
+def get_market_history(
+    commodity: str = Query(..., description="Commodity name or alias"),
+    state: Optional[str] = Query("Karnataka", description="Indian state name"),
+    district: Optional[str] = Query(None, description="District name"),
+    location_name: Optional[str] = Query(None, description="Location name"),
+    lat: Optional[float] = Query(None),
+    lon: Optional[float] = Query(None),
+    years: int = Query(6, ge=1, le=10),
+    sync_live: Optional[bool] = Query(None, description="Attempt live Agmarknet sync before reading"),
+    db: Session = Depends(get_db),
+):
+    """
+    Return database-backed 2021-2026 APMC monthly price history and 12-month seasonal averages
+    from MarketPriceHistory, synced with data.gov.in Agmarknet when configured.
+    """
+    canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
+    canonical_name = _resolve_commodity_name(commodity)
+    should_sync = sync_live if sync_live is not None else config.has_data_gov()
+    return agmarknet.get_market_price_history_series(
+        db=db,
+        commodity_name=canonical_name,
+        state=canonical_state,
+        years=years,
+        sync_live=bool(should_sync),
+    )
 
 
 @router.get("/commodities/list")
@@ -549,93 +534,19 @@ def get_commodity_analytics(
         if m["market_name"] == best_market:
             m["is_highest"] = True
 
-    # 4. Fetch 6-Year Seasonal Price Trends (2021–2026)
-    seasonal_records = (
-        db.query(models.SeasonalHistoricalPrice)
-        .filter(
-            models.SeasonalHistoricalPrice.commodity_name == active_crop_name,
-            models.SeasonalHistoricalPrice.state == canonical_state,
-        )
-        .order_by(models.SeasonalHistoricalPrice.year.asc(), models.SeasonalHistoricalPrice.month.asc())
-        .all()
+    # 4. Fetch DB-backed 6-Year Seasonal Price Trends (2021-2026) from MarketPriceHistory
+    history_bundle = agmarknet.get_market_price_history_series(
+        db=db,
+        commodity_name=active_crop_name,
+        state=canonical_state,
+        years=6,
+        sync_live=False,
     )
-
-    if not seasonal_records:
-        seasonal_records = (
-            db.query(models.SeasonalHistoricalPrice)
-            .filter(models.SeasonalHistoricalPrice.commodity_name == active_crop_name)
-            .order_by(models.SeasonalHistoricalPrice.year.asc(), models.SeasonalHistoricalPrice.month.asc())
-            .all()
-        )
-
-    seasonal_data = []
-    monthly_aggregates: Dict[str, List[float]] = {}
-    peak_months = set()
-    drop_months = set()
-
-    month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
-    if seasonal_records:
-        for s in seasonal_records:
-            seasonal_data.append({
-                "year": s.year,
-                "month": s.month,
-                "month_name": s.month_name,
-                "label": f"{s.month_name[:3]} '{str(s.year)[2:]}",
-                "avg_price": s.avg_price,
-                "is_peak": s.is_peak,
-                "is_drop": s.is_drop,
-                "season_note": s.season_note,
-            })
-            if s.is_peak:
-                peak_months.add(s.month_name)
-            if s.is_drop:
-                drop_months.add(s.month_name)
-            if s.month_name not in monthly_aggregates:
-                monthly_aggregates[s.month_name] = []
-            monthly_aggregates[s.month_name].append(s.avg_price)
-    else:
-        cfg = cat_entry.get("seasonal") if cat_entry else None
-        multipliers = cfg["multipliers"] if cfg else [0.94, 0.96, 1.02, 1.07, 1.10, 1.08, 1.04, 1.00, 0.97, 0.93, 0.91, 0.92]
-        pk_set = set(cfg["peak_months"]) if cfg else {4, 5, 6}
-        dp_set = set(cfg["drop_months"]) if cfg else {10, 11, 12}
-        for yr in range(2021, 2027):
-            yr_inflation = 0.82 + (yr - 2021) * 0.036
-            for m_idx, m_name in enumerate(month_names, start=1):
-                mult = multipliers[m_idx - 1] * yr_inflation
-                val = round(base_price * mult, 1)
-                is_p = (m_idx in pk_set)
-                is_d = (m_idx in dp_set)
-                seasonal_data.append({
-                    "year": yr,
-                    "month": m_idx,
-                    "month_name": m_name,
-                    "label": f"{m_name[:3]} '{str(yr)[2:]}",
-                    "avg_price": val,
-                    "is_peak": is_p,
-                    "is_drop": is_d,
-                    "season_note": (cfg["peak_note"] if cfg else "Lean arrival peak") if is_p else ((cfg["drop_note"] if cfg else "Post-harvest glut") if is_d else "Normal trading"),
-                })
-                if is_p:
-                    peak_months.add(m_name)
-                if is_d:
-                    drop_months.add(m_name)
-                if m_name not in monthly_aggregates:
-                    monthly_aggregates[m_name] = []
-                monthly_aggregates[m_name].append(val)
-
-    # 12-Month seasonal pattern
-    monthly_pattern = []
-    for m in month_names:
-        vals = monthly_aggregates.get(m, [])
-        if vals:
-            avg_val = round(sum(vals) / len(vals), 1)
-            monthly_pattern.append({
-                "month": m,
-                "six_year_avg": avg_val,
-                "is_peak": m in peak_months,
-                "is_drop": m in drop_months,
-            })
+    seasonal_data = history_bundle["history"]
+    monthly_pattern = history_bundle["monthly_pattern"]
+    peak_months = set(history_bundle["peak_months"])
+    drop_months = set(history_bundle["drop_months"])
+    has_live_sync = bool(history_bundle.get("has_live_sync") or agmarknet_live)
 
     # 5. Farmer Selling Timing Recommendations localized in requested language
     timing_recommendations = _generate_timing_advice(
@@ -661,8 +572,10 @@ def get_commodity_analytics(
         "peak_months": list(peak_months),
         "drop_months": list(drop_months),
         "selling_advisory": timing_recommendations,
-        "data_source": "Agmarknet Live (data.gov.in)" if agmarknet_live else "SQLite Cache",
-        "api_status": {"data_gov": "live" if agmarknet_live else "demo"},
+        "data_source": agmarknet.LIVE_SOURCE_LABEL if has_live_sync else agmarknet.HISTORICAL_SOURCE_LABEL,
+        "has_live_sync": has_live_sync,
+        "last_synced_at": history_bundle.get("last_synced_at"),
+        "api_status": {"data_gov": "live" if has_live_sync else "demo"},
     }
 
 
