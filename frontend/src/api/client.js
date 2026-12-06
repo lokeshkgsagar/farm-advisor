@@ -309,7 +309,7 @@ export const livestockPetsApi = {
 
 export const voiceApi = {
   getLanguages: () => api.get('/voice/languages'),
-  textQuery: (text, language, keyterms, location = null) => api.post('/voice/text-query', {
+  textQuery: (text, language, keyterms, location = null, signal = undefined) => api.post('/voice/text-query', {
     text,
     language,
     keyterms: keyterms || [
@@ -319,17 +319,20 @@ export const voiceApi = {
     ...(location?.lat != null ? { lat: location.lat } : {}),
     ...(location?.lon != null ? { lon: location.lon } : {}),
     ...(location?.location_name ? { location_name: location.location_name } : {}),
-  }, { timeout: 60000 }),
-  voiceQuery: (formData) => api.post('/voice/query', formData, {
+  }, { timeout: 60000, ...(signal ? { signal } : {}) }),
+  voiceQuery: (formData, signal = undefined) => api.post('/voice/query', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 60000,
+    ...(signal ? { signal } : {}),
   }),
-  stt: (formData) => api.post('/voice/stt', formData, {
+  stt: (formData, signal = undefined) => api.post('/voice/stt', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 60000,
+    ...(signal ? { signal } : {}),
   }),
-  tts: (text, language = 'kn-IN') => api.post('/voice/tts', { text, language }, {
+  tts: (text, language = 'kn-IN', signal = undefined) => api.post('/voice/tts', { text, language }, {
     timeout: 30000,
+    ...(signal ? { signal } : {}),
   }),
 }
 

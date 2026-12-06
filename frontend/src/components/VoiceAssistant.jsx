@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react'
 import {
-  Mic, MicOff, Send, Volume2, VolumeX, Square, X, Loader2,
+  Mic, Send, Volume2, VolumeX, Square, X, Loader2,
   MessageCircle, Zap, AlertCircle, RotateCcw, MapPin, PhoneCall, Store, Package
 } from 'lucide-react'
 import { voiceApi } from '../api/client'
@@ -50,6 +50,14 @@ const LISTEN_LABELS = {
 }
 
 const MIN_TTS_AUDIO_BYTES = 2048
+
+const isAbortError = (err) =>
+  Boolean(
+    err &&
+    (err.name === 'CanceledError' ||
+      err.name === 'AbortError' ||
+      err.code === 'ERR_CANCELED')
+  )
 
 /** Decode base64 WAV/MP3 audio into a Blob + object URL when >= 2048 bytes */
 function createCachedAudioEntry(b64, mimeType = 'audio/mpeg') {
@@ -110,8 +118,12 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
   const [micLevel, setMicLevel] = useState(0)
 
   const mediaRecorderRef = useRef(null)
+  const mediaStreamRef = useRef(null)
   const chunksRef = useRef([])
   const wantRecordingRef = useRef(false)
+  const cancelledRef = useRef(false)
+  const abortControllerRef = useRef(null)
+  const ttsAbortControllerRef = useRef(null)
   const bottomRef = useRef(null)
   const speechRecognitionRef = useRef(null)
   const audioRef = useRef(null)
@@ -162,6 +174,14 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
 
   const stopAllAudio = () => {
     ttsRequestIdRef.current += 1
+    if (ttsAbortControllerRef.current) {
+      try {
+        ttsAbortControllerRef.current.abort()
+      } catch {
+        // ignore
+      }
+      ttsAbortControllerRef.current = null
+    }
     if (audioRef.current) {
       try {
         audioRef.current.pause()
@@ -179,6 +199,17 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
     setTtsLoadingMsgId(null)
   }
 
+  const abortInFlightRequests = () => {
+    if (abortControllerRef.current) {
+      try {
+        abortControllerRef.current.abort()
+      } catch {
+        // ignore
+      }
+      abortControllerRef.current = null
+    }
+  }
+
   useEffect(() => {
     if (!expanded) {
       stopAllAudio()
@@ -187,6 +218,8 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
 
   useEffect(() => {
     return () => {
+      cancelledRef.current = true
+      abortInFlightRequests()
       stopAllAudio()
       for (const entry of audioCacheRef.current.values()) {
         if (entry?.url) {
@@ -204,7 +237,7 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
       if (errorToastTimerRef.current) clearTimeout(errorToastTimerRef.current)
       stopAudioMeter()
       try {
-        speechRecognitionRef.current?.stop()
+        speechRecognitionRef.current?.abort?.() || speechRecognitionRef.current?.stop?.()
       } catch {
         // ignore
       }
@@ -214,6 +247,14 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
         } catch {
           // ignore
         }
+      }
+      if (mediaStreamRef.current) {
+        try {
+          mediaStreamRef.current.getTracks().forEach(tr => tr.stop())
+        } catch {
+          // ignore
+        }
+        mediaStreamRef.current = null
       }
     }
   }, [])
@@ -225,13 +266,17 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
   // ─── Core: submit text query ────────────────────────────────────────────────
   const submitTextInternal = async (queryText, currentLang, isRetry = false) => {
     if (!queryText.trim()) return
+    abortInFlightRequests()
+    const controller = new AbortController()
+    abortControllerRef.current = controller
     setLoading(true)
     if (!isRetry) {
       setConversation(prev => [...prev, { role: 'user', text: queryText }])
     }
     try {
       const bcpLang = LANG_BCP47[currentLang] || currentLang || 'kn-IN'
-      const r = await voiceApi.textQuery(queryText, bcpLang, AGRICULTURAL_KEYTERMS, location)
+      const r = await voiceApi.textQuery(queryText, bcpLang, AGRICULTURAL_KEYTERMS, location, controller.signal)
+      if (controller.signal.aborted) return
       const data = r.data
       const responseText = data.reply_text || data.response || data.response_text
       if (!responseText) {
@@ -310,6 +355,9 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
         }
       ])
     } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted) {
+        return
+      }
       setApiStatus('error')
       const detail = err.response?.data?.detail || err.message || 'Live Gemini service is temporarily unavailable.'
       setConversation(prev => [
@@ -322,6 +370,9 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
         }
       ])
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null
+      }
       setLoading(false)
     }
   }
@@ -417,6 +468,7 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
     stopAllAudio()
     flushPendingStop()
     setErrorToast(null)
+    cancelledRef.current = false
     wantRecordingRef.current = true
     setIsRecording(true)
     setRecordingSeconds(0)
@@ -447,21 +499,27 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
 
     try {
       const stream = await requestMicrophoneStream(isMobile)
-      if (!wantRecordingRef.current) {
+      if (!wantRecordingRef.current || cancelledRef.current) {
         stream.getTracks().forEach(tr => tr.stop())
         return
       }
+      mediaStreamRef.current = stream
       if (!isMobile) {
         startAudioMeter(stream)
       }
       const { recorder, preferredMimeType } = createAudioMediaRecorder(stream)
       mediaRecorderRef.current = recorder
       recorder.ondataavailable = e => {
-        if (e.data && e.data.size > 0) chunksRef.current.push(e.data)
+        if (e.data && e.data.size > 0 && !cancelledRef.current) {
+          chunksRef.current.push(e.data)
+        }
       }
       recorder.onerror = (ev) => {
         stopAudioMeter()
         stream.getTracks().forEach(tr => tr.stop())
+        if (mediaStreamRef.current === stream) {
+          mediaStreamRef.current = null
+        }
         if (mediaRecorderRef.current === recorder) {
           mediaRecorderRef.current = null
         }
@@ -472,13 +530,25 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
           clearInterval(recordingTimerRef.current)
           recordingTimerRef.current = null
         }
-        showErrorToast(formatMicError(ev?.error, 'Audio recording error.'))
+        if (!cancelledRef.current) {
+          showErrorToast(formatMicError(ev?.error, 'Audio recording error.'))
+        }
       }
       recorder.onstop = async () => {
         stopAudioMeter()
         stream.getTracks().forEach(tr => tr.stop())
+        if (mediaStreamRef.current === stream) {
+          mediaStreamRef.current = null
+        }
         if (mediaRecorderRef.current === recorder) {
           mediaRecorderRef.current = null
+        }
+        if (cancelledRef.current) {
+          chunksRef.current = []
+          liveTranscriptRef.current = ''
+          setLiveTranscript('')
+          setRecordingSeconds(0)
+          return
         }
         const activeStart = recordingActiveStartTimeRef.current
         const durationMs = activeStart > 0 ? Date.now() - activeStart : 0
@@ -493,7 +563,7 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
         if (durationMs < 600 && !capturedBrowserTranscript) {
           setLiveTranscript('')
           setText('')
-          const shortMsg = 'Recording too short (< 0.6s). Tap mic, speak your question, and tap again to stop.'
+          const shortMsg = 'Recording too short (< 0.6s). Tap mic, speak your question, and tap Stop to send.'
           showErrorToast(shortMsg)
           return
         }
@@ -506,13 +576,16 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
           setText(capturedBrowserTranscript)
         } else {
           setLiveTranscript('')
-          showErrorToast('No audio captured. Please tap the mic, speak clearly, and tap again to stop.')
+          showErrorToast('No audio captured. Please tap the mic, speak clearly, and tap Stop to send.')
         }
       }
       recorder.start()
       recordingActiveStartTimeRef.current = Date.now()
       return
     } catch (err) {
+      if (cancelledRef.current) {
+        return
+      }
       if (!isMobile && speechRecognitionRef.current) {
         recordingActiveStartTimeRef.current = Date.now()
         return
@@ -532,6 +605,7 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
 
   const stopRecording = () => {
     if (!wantRecordingRef.current) return
+    cancelledRef.current = false
     wantRecordingRef.current = false
     if (recordingTimerRef.current) {
       clearInterval(recordingTimerRef.current)
@@ -539,11 +613,64 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
     }
     setIsRecording(false)
     setRecordingSeconds(0)
+    flushPendingStop()
+  }
 
-    // 350ms delay before stopping MediaRecorder so the last word is never clipped
-    stopDelayTimerRef.current = setTimeout(() => {
-      flushPendingStop()
-    }, 350)
+  const cancelRecording = () => {
+    cancelledRef.current = true
+    wantRecordingRef.current = false
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current)
+      recordingTimerRef.current = null
+    }
+    if (stopDelayTimerRef.current) {
+      clearTimeout(stopDelayTimerRef.current)
+      stopDelayTimerRef.current = null
+    }
+    stopAudioMeter()
+    try {
+      speechRecognitionRef.current?.abort?.() || speechRecognitionRef.current?.stop?.()
+    } catch {
+      // ignore
+    }
+    speechRecognitionRef.current = null
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop()
+      } catch {
+        // ignore
+      }
+    }
+    mediaRecorderRef.current = null
+    if (mediaStreamRef.current) {
+      try {
+        mediaStreamRef.current.getTracks().forEach(t => t.stop())
+      } catch {
+        // ignore
+      }
+      mediaStreamRef.current = null
+    }
+    chunksRef.current = []
+    liveTranscriptRef.current = ''
+    recordingActiveStartTimeRef.current = 0
+    setLiveTranscript('')
+    setRecordingSeconds(0)
+    setIsRecording(false)
+  }
+
+  const cancelInFlight = () => {
+    abortInFlightRequests()
+    stopAllAudio()
+    setTranscribing(false)
+    setLoading(false)
+  }
+
+  const handleCloseDrawer = () => {
+    if (wantRecordingRef.current || isRecording) {
+      cancelRecording()
+    }
+    cancelInFlight()
+    setExpanded(false)
   }
 
   const handleMicPointerDown = (e) => {
@@ -591,6 +718,9 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
   }
 
   const transcribeAudioBlob = async (blob, browserTranscript = '') => {
+    abortInFlightRequests()
+    const controller = new AbortController()
+    abortControllerRef.current = controller
     setTranscribing(true)
     const ext = getAudioFileExtension(blob.type)
     const fd = new FormData()
@@ -601,7 +731,8 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
     }
 
     try {
-      const r = await voiceApi.stt(fd)
+      const r = await voiceApi.stt(fd, controller.signal)
+      if (controller.signal.aborted) return
       const transcript = (r?.data?.transcript || r?.data?.transcription || browserTranscript || '').trim()
       if (transcript) {
         setText(transcript)
@@ -609,17 +740,26 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
         showErrorToast('Could not transcribe audio. Please speak closer to the mic and try again.')
       }
     } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted) {
+        return
+      }
       const msg = formatMicError(err, 'Voice transcription failed (/api/voice/stt). Please try again.')
       showErrorToast(msg)
       if (browserTranscript) {
         setText(browserTranscript)
       }
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null
+      }
       setTranscribing(false)
     }
   }
 
   const sendAudioBlob = async (blob, isRetry = false, browserTranscript = '') => {
+    abortInFlightRequests()
+    const controller = new AbortController()
+    abortControllerRef.current = controller
     setLoading(true)
     const ext = getAudioFileExtension(blob.type)
     const fd = new FormData()
@@ -634,7 +774,8 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
     if (location?.location_name) fd.append('location_name', location.location_name)
 
     try {
-      const r = await voiceApi.voiceQuery(fd)
+      const r = await voiceApi.voiceQuery(fd, controller.signal)
+      if (controller.signal.aborted) return
       const data = r.data
       const transcript = data.transcript || data.transcription || browserTranscript
       const responseText = data.reply_text || data.response || data.response_text
@@ -720,6 +861,9 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
         }
       ])
     } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted) {
+        return
+      }
       setApiStatus('error')
       const detail = err.response?.data?.detail || err.message || 'Could not transcribe or answer audio.'
       setConversation(prev => [
@@ -732,6 +876,9 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
         }
       ])
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null
+      }
       setLoading(false)
     }
   }
@@ -833,10 +980,12 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
     }
 
     setTtsLoadingMsgId(idx)
+    const ttsController = new AbortController()
+    ttsAbortControllerRef.current = ttsController
     let fallbackNeeded = false
     try {
-      const res = await voiceApi.tts(cleanedText, targetLang)
-      if (ttsRequestIdRef.current !== reqId) return
+      const res = await voiceApi.tts(cleanedText, targetLang, ttsController.signal)
+      if (ttsRequestIdRef.current !== reqId || ttsController.signal.aborted) return
       const b64 = res?.data?.audio_base64
       const mime = res?.data?.audio_mime || 'audio/mpeg'
       entry = createCachedAudioEntry(b64, mime)
@@ -851,11 +1000,17 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
         }
       }
     } catch (err) {
+      if (isAbortError(err) || ttsController.signal.aborted) {
+        return
+      }
       console.error('[VoiceAssistant TTS] /api/voice/tts request failed:', err)
       if (ttsRequestIdRef.current === reqId) {
         fallbackNeeded = true
       }
     } finally {
+      if (ttsAbortControllerRef.current === ttsController) {
+        ttsAbortControllerRef.current = null
+      }
       if (ttsRequestIdRef.current === reqId) {
         setTtsLoadingMsgId(null)
       }
@@ -937,11 +1092,11 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
                   {apiStatus === 'error' ? 'Error' : 'Live AI'}
                 </span>
                 <button
-                  onClick={() => {
-                    stopAllAudio()
-                    setExpanded(false)
-                  }}
+                  type="button"
+                  onClick={handleCloseDrawer}
                   className="text-white/70 hover:text-white p-1"
+                  title="Close"
+                  aria-label="Close voice assistant"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1202,9 +1357,18 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
               )}
               {(loading || transcribing) && (
                 <div className="flex justify-start">
-                  <div className="bg-gray-100 rounded-2xl rounded-bl-sm px-4 py-2 flex items-center gap-2 text-xs text-gray-500">
-                    <Loader2 className="w-4 h-4 animate-spin text-green-600" />
-                    <span>{transcribing ? 'Transcribing audio…' : 'Querying live Gemini…'}</span>
+                  <div className="bg-gray-100 rounded-2xl rounded-bl-sm px-3.5 py-2 flex items-center gap-2.5 text-xs text-gray-600">
+                    <Loader2 className="w-4 h-4 animate-spin text-green-600 shrink-0" />
+                    <span>{transcribing ? 'Transcribing audio...' : 'Thinking...'}</span>
+                    <button
+                      type="button"
+                      onClick={cancelInFlight}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white hover:bg-red-50 text-gray-700 hover:text-red-700 border border-gray-300 hover:border-red-300 text-[11px] font-semibold transition-colors"
+                      aria-label="Cancel request"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>Cancel</span>
+                    </button>
                   </div>
                 </div>
               )}
@@ -1247,16 +1411,16 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
                   }}
                   className={`flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center transition-all select-none ${
                     isRecording
-                      ? 'bg-red-500 text-white animate-pulse'
+                      ? 'bg-red-600 hover:bg-red-700 text-white animate-pulse shadow-sm'
                       : 'bg-green-600 text-white hover:bg-green-500'
                   } disabled:opacity-50`}
-                  title={isRecording ? 'Listening... Tap to stop' : 'Tap or hold to record voice'}
-                  aria-label={isRecording ? 'Listening... Tap to stop' : 'Tap or hold to record voice'}
+                  title={isRecording ? 'Stop' : 'Tap or hold to record voice'}
+                  aria-label={isRecording ? 'Stop' : 'Tap or hold to record voice'}
                 >
                   {transcribing ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : isRecording ? (
-                    <MicOff className="w-4 h-4" />
+                    <Square className="w-4 h-4 fill-current" />
                   ) : (
                     <Mic className="w-4 h-4" />
                   )}
@@ -1281,13 +1445,42 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
                   <Send className="w-4 h-4" />
                 </button>
               </div>
-              <p className={`text-center text-xs mt-1.5 ${isRecording ? 'text-red-600 font-medium' : 'text-gray-400'}`}>
-                {isRecording
-                  ? `🔴 Listening... Tap to stop (${recordingSeconds}s / ${RECORDING_CAP_SECONDS}s)`
-                  : transcribing
+              {isRecording ? (
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-red-50 border border-red-200 px-2.5 py-1.5 text-xs">
+                  <div className="flex items-center gap-1.5 text-red-700 font-semibold min-w-0">
+                    <span className="inline-block w-2 h-2 rounded-full bg-red-600 animate-ping shrink-0" />
+                    <span className="truncate">
+                      Recording... ({recordingSeconds}s / {RECORDING_CAP_SECONDS}s)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={stopRecording}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold shadow-2xs transition-colors"
+                      aria-label="Stop"
+                    >
+                      <Square className="w-2.5 h-2.5 fill-current" />
+                      <span>Stop &amp; Send</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={cancelRecording}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white hover:bg-gray-100 text-gray-700 border border-gray-300 text-[11px] font-semibold transition-colors"
+                      aria-label="Cancel recording"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>Cancel</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-center text-xs mt-1.5 text-gray-400">
+                  {transcribing
                     ? 'Transcribing audio via Sarvam saaras:v4…'
                     : 'Tap or hold mic, or type · Sarvam saaras:v4 + Live Gemini'}
-              </p>
+                </p>
+              )}
             </div>
           </div>
         </div>
