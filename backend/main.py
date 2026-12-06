@@ -15,6 +15,7 @@ from database import engine
 from routers import (
     admin,
     auth,
+    business_portal,
     commodities,
     voice,
     scan,
@@ -116,6 +117,7 @@ app.include_router(schemes.router)
 app.include_router(profile.router)
 app.include_router(alerts.router)
 app.include_router(success_rates.router)
+app.include_router(business_portal.router)
 
 
 # WhatsApp Cloud API Webhook & Local Simulation

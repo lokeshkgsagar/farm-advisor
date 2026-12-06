@@ -10,9 +10,12 @@ import {
   Star,
   ShieldCheck,
   GraduationCap,
-  Sprout
+  Sprout,
+  Store,
+  Crown,
+  Package
 } from 'lucide-react'
-import { helpApi, successRatesApi } from '../api/client'
+import { helpApi, successRatesApi, catalogOffersApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
 import { useAuth } from '../context/AuthContext'
 import SuccessRateBadge from '../components/SuccessRateBadge'
@@ -42,6 +45,8 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
   const isAdmin = role === 'admin'
   const [contacts, setContacts] = useState([])
   const [loading, setLoading] = useState(true)
+  const [shopOffers, setShopOffers] = useState([])
+  const [offersLoading, setOffersLoading] = useState(false)
   const [selectedCategory, setSelectedCategory] = useState(initialCategory || 'All')
   const [searchQuery, setSearchQuery] = useState('')
 
@@ -74,6 +79,11 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
   }
 
   const fetchContacts = () => {
+    if (selectedCategory === 'ShopOffers') {
+      setContacts([])
+      setLoading(false)
+      return
+    }
     setLoading(true)
     const catParam = selectedCategory === 'All' ? null : selectedCategory
     const searchParam = searchQuery.trim() || null
@@ -86,8 +96,26 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
       .catch(() => setLoading(false))
   }
 
+  const fetchShopOffers = () => {
+    const shouldFetch = selectedCategory === 'ShopOffers' || searchQuery.trim().length > 0
+    if (!shouldFetch) {
+      setShopOffers([])
+      setOffersLoading(false)
+      return
+    }
+    setOffersLoading(true)
+    catalogOffersApi
+      .searchOffers({ q: searchQuery.trim() || undefined })
+      .then((res) => {
+        setShopOffers(res.data?.offers || [])
+        setOffersLoading(false)
+      })
+      .catch(() => setOffersLoading(false))
+  }
+
   useEffect(() => {
     fetchContacts()
+    fetchShopOffers()
     fetchSuccessRates()
   }, [selectedCategory, searchQuery])
 
@@ -204,6 +232,17 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
           >
             {t('all')}
           </button>
+          <button
+            onClick={() => setSelectedCategory('ShopOffers')}
+            className={`flex-shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+              selectedCategory === 'ShopOffers'
+                ? 'bg-indigo-600 text-white border-indigo-700 shadow-sm'
+                : 'bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+            }`}
+          >
+            <Store className="w-3.5 h-3.5 shrink-0" />
+            <span>Tools &amp; Machine Prices</span>
+          </button>
           {HELP_CATEGORIES.map((cat) => {
             const isActive = selectedCategory === cat.value
             const isAgronomistPill = cat.value === 'Agronomist'
@@ -227,8 +266,136 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
         </div>
       </div>
 
+      {/* Live Shop Machine / Tool Pricing & Stock Offers */}
+      {(selectedCategory === 'ShopOffers' || searchQuery.trim().length > 0) && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-2">
+              <Store className="w-4 h-4 text-indigo-600" />
+              <h2 className="text-sm font-bold text-gray-900">
+                Live Shop Tool, Pump &amp; Machine Prices
+              </h2>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                {shopOffers.length} offers
+              </span>
+            </div>
+            <span className="text-[11px] text-gray-500">
+              In-stock Monthly Pass partners ranked first
+            </span>
+          </div>
+
+          {offersLoading ? (
+            <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center text-xs text-gray-400">
+              Checking live shop inventory &amp; prices…
+            </div>
+          ) : shopOffers.length === 0 ? (
+            selectedCategory === 'ShopOffers' && (
+              <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center text-xs text-gray-500">
+                No matching tools or machines found in registered shops.
+              </div>
+            )
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {shopOffers.map((offer) => {
+                const isOos = offer.is_out_of_stock || offer.available_stock <= 0
+                return (
+                  <div
+                    key={`offer-${offer.id}`}
+                    className={`bg-white rounded-2xl border p-4 shadow-sm flex flex-col justify-between gap-3 ${
+                      isOos
+                        ? 'border-gray-200 opacity-85'
+                        : offer.is_monthly_pass
+                        ? 'border-amber-300 ring-1 ring-amber-200/80'
+                        : 'border-gray-200'
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {offer.is_monthly_pass && !isOos && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-gradient-to-r from-amber-100 to-emerald-100 text-amber-900 border border-amber-300">
+                              <Crown className="w-3 h-3 text-amber-600 shrink-0" />
+                              <span>Priority Partner (Monthly Pass)</span>
+                            </span>
+                          )}
+                          {isOos ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                              Out of Stock
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                              <Package className="w-3 h-3 shrink-0" />
+                              <span>
+                                {offer.available_stock} {offer.unit}
+                                {offer.available_stock === 1 ? '' : 's'} in stock
+                              </span>
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">
+                          {offer.category.replace('_', ' ')}
+                        </span>
+                      </div>
+
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="font-bold text-gray-900 text-sm sm:text-base leading-snug">
+                            {offer.item_name}
+                          </h3>
+                          {offer.brand_or_model && (
+                            <p className="text-xs text-gray-500 mt-0.5">{offer.brand_or_model}</p>
+                          )}
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-base sm:text-lg font-extrabold text-emerald-700">
+                            ₹{Number(offer.selling_price_inr).toLocaleString('en-IN')}
+                          </div>
+                          {offer.mrp_inr && offer.mrp_inr > offer.selling_price_inr && (
+                            <div className="text-[11px] text-gray-400 line-through">
+                              ₹{Number(offer.mrp_inr).toLocaleString('en-IN')}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600 bg-gray-50 rounded-xl px-3 py-2 border border-gray-100">
+                        <span className="inline-flex items-center gap-1 font-semibold text-gray-800">
+                          <Store className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                          <span>{offer.shop_name}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span>{offer.district}</span>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-gray-800 tracking-wide">
+                        {offer.phone_number}
+                      </span>
+                      <a
+                        href={`tel:${String(offer.phone_number || '').replace(/\s+/g, '')}`}
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-white text-xs font-bold rounded-xl shadow-sm transition-colors ${
+                          isOos
+                            ? 'bg-gray-500 hover:bg-gray-600'
+                            : 'bg-emerald-600 hover:bg-emerald-700'
+                        }`}
+                      >
+                        <PhoneCall className="w-3.5 h-3.5" />
+                        <span>{t('call_now')}</span>
+                      </a>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Contacts Grid */}
-      {loading ? (
+      {selectedCategory !== 'ShopOffers' && (loading ? (
         <div className="p-10 text-center text-sm text-gray-400">{t('loading')}</div>
       ) : contacts.length === 0 ? (
         <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center text-sm text-gray-500">
@@ -344,7 +511,7 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
             )
           })}
         </div>
-      )}
+      ))}
 
       {/* Add Contact Modal (Admin Only) */}
       {isAdmin && isModalOpen && (

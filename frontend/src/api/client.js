@@ -59,6 +59,8 @@ export const adminApi = {
     api.post(`/admin/vet-doctors/${encodeURIComponent(doctorId)}/review`, { action }),
   reviewServiceContact: (contactId, action) =>
     api.post(`/admin/service-contacts/${encodeURIComponent(contactId)}/review`, { action }),
+  updateUserSubscription: (userId, plan, days = 30) =>
+    api.post(`/admin/users/${encodeURIComponent(userId)}/subscription`, { plan, days }),
 }
 
 export const commodityApi = {
@@ -268,6 +270,27 @@ export const helpApi = {
   createContact: (data) => api.post('/help-directory/contacts', data),
   applyContact: (data) => api.post('/help-directory/contacts/apply', data),
   deleteContact: (id) => api.delete(`/help-directory/contacts/${id}`),
+}
+
+export const shopInventoryApi = {
+  list: (sellerUserId) =>
+    api.get('/shop/inventory', {
+      params: sellerUserId ? { seller_user_id: sellerUserId } : {},
+    }),
+  create: (data) => api.post('/shop/inventory', data),
+  update: (itemId, data) => api.patch(`/shop/inventory/${encodeURIComponent(itemId)}`, data),
+  remove: (itemId) => api.delete(`/shop/inventory/${encodeURIComponent(itemId)}`),
+}
+
+export const catalogOffersApi = {
+  searchOffers: ({ q, district, category } = {}) =>
+    api.get('/catalog/search-offers', {
+      params: {
+        ...(q ? { q } : {}),
+        ...(district ? { district } : {}),
+        ...(category ? { category } : {}),
+      },
+    }),
 }
 
 export const livestockPetsApi = {

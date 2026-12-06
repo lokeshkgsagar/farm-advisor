@@ -571,6 +571,23 @@ class BusinessLedgerEntry(Base):
     created_at = Column(DateTime, default=utc_now)
 
 
+class ShopInventoryItem(Base):
+    __tablename__ = "shop_inventory_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    seller_user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    catalog_entity_id = Column(Integer, ForeignKey("catalog_entities.id"), nullable=True, index=True)
+    item_name = Column(String(200), nullable=False, index=True)
+    category = Column(String(100), nullable=False, index=True)  # "machinery", "tools", "water_pump", "inputs"
+    brand_or_model = Column(String(150), nullable=True)
+    unit = Column(String(50), nullable=False, default="unit")
+    selling_price_inr = Column(Float, nullable=False)
+    mrp_inr = Column(Float, nullable=True)
+    available_stock = Column(Integer, nullable=False, default=0)
+    is_out_of_stock = Column(Boolean, nullable=False, default=False, index=True)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
 class DairyCollectionLog(Base):
     __tablename__ = "dairy_collection_logs"
 
@@ -701,6 +718,8 @@ class User(Base):
     linked_entity_id = Column(String(150), nullable=True, index=True)
     business_or_license_info = Column(String(200), nullable=True)
     is_verified = Column(Boolean, nullable=False, default=True)
+    subscription_plan = Column(String(50), nullable=False, default="free")  # "free" | "monthly_pass"
+    subscription_expires_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=utc_now)
 
 

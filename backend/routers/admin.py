@@ -2,18 +2,20 @@
 Platform Admin Governance & System Overview Router.
 Strictly restricted to authenticated `role="admin"` JWT sessions.
 """
+from datetime import timedelta
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import config
-from database import get_db
+from database import get_db, utc_now
 import models
 from routers.alerts import get_current_ist_date
-from routers.auth import mask_phone_number, require_role
+from routers.auth import mask_phone_number, require_role, serialize_user
+from routers.business_portal import is_monthly_pass_active
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -27,6 +29,19 @@ class VetDoctorReviewPayload(BaseModel):
         cleaned = (v or "").strip().lower()
         if cleaned not in ("approve", "reject"):
             raise ValueError("action must be 'approve' or 'reject'")
+        return cleaned
+
+
+class UserSubscriptionPayload(BaseModel):
+    plan: str
+    days: int = Field(30, ge=1, le=365)
+
+    @field_validator("plan")
+    @classmethod
+    def check_plan(cls, v: str) -> str:
+        cleaned = (v or "").strip().lower()
+        if cleaned not in ("free", "monthly_pass"):
+            raise ValueError("plan must be 'free' or 'monthly_pass'")
         return cleaned
 
 
@@ -123,6 +138,13 @@ def get_admin_overview(
             "village_or_city": u.village_or_city,
             "business_or_license_info": u.business_or_license_info,
             "is_verified": bool(u.is_verified),
+            "subscription_plan": getattr(u, "subscription_plan", "free") or "free",
+            "subscription_expires_at": (
+                u.subscription_expires_at.isoformat()
+                if getattr(u, "subscription_expires_at", None)
+                else None
+            ),
+            "is_monthly_pass": is_monthly_pass_active(u),
             "created_at": u.created_at.isoformat() if u.created_at else None,
         }
         for u in recent_users_rows
@@ -382,4 +404,31 @@ def review_service_contact(
         "success": True,
         "action": payload.action,
         "contact": _serialize_service_contact(contact, submitter_name),
+    }
+
+
+@router.post("/users/{user_id}/subscription")
+def update_user_subscription(
+    user_id: int,
+    payload: UserSubscriptionPayload,
+    db: Session = Depends(get_db),
+    _current_admin: Dict[str, Any] = Depends(require_role("admin")),
+):
+    """Activate or revoke a Monthly Pass for an Agri-Shop or Service Provider (Admin only)."""
+    user = db.query(models.User).filter(models.User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail=f"User #{user_id} not found")
+
+    if payload.plan == "monthly_pass":
+        user.subscription_plan = "monthly_pass"
+        user.subscription_expires_at = utc_now() + timedelta(days=payload.days)
+    else:
+        user.subscription_plan = "free"
+        user.subscription_expires_at = None
+
+    db.commit()
+    db.refresh(user)
+    return {
+        "success": True,
+        "user": serialize_user(user),
     }

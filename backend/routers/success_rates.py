@@ -271,9 +271,9 @@ def get_business_ledger(
 def create_business_ledger_entry(
     payload: BusinessLedgerCreate,
     db: Session = Depends(get_db),
-    _user: Dict[str, Any] = Depends(require_role("agri_shop", "service_provider")),
+    current_user: Dict[str, Any] = Depends(require_role("agri_shop", "service_provider")),
 ):
-    """Save a daily shop sale or service job entry and recalculate linked entity success rate."""
+    """Save a daily shop sale or service job entry, update inventory stock if matched, and recalculate success rate."""
     resolved_entity_id = payload.entity_id
     if resolved_entity_id is None:
         # Auto-match catalog entity by business_name (for service providers) or item_or_service_name (for shop products)
@@ -301,8 +301,30 @@ def create_business_ledger_entry(
         notes=payload.notes.strip() if payload.notes else None,
     )
     db.add(entry)
+
+    # Optionally decrement matching ShopInventoryItem stock for the logged-in seller
+    updated_inventory_item = None
+    inv_q = db.query(models.ShopInventoryItem).filter(
+        models.ShopInventoryItem.seller_user_id == current_user["id"]
+    )
+    clean_item_name = payload.item_or_service_name.strip()
+    inv_item = inv_q.filter(models.ShopInventoryItem.item_name.ilike(clean_item_name)).first()
+    if inv_item is None and resolved_entity_id is not None:
+        inv_item = inv_q.filter(
+            models.ShopInventoryItem.catalog_entity_id == resolved_entity_id
+        ).first()
+    if inv_item is not None and payload.business_role == "shop_owner":
+        units_sold = max(1, int(round(float(payload.quantity_or_units or 1))))
+        new_stock = max(0, int(inv_item.available_stock or 0) - units_sold)
+        inv_item.available_stock = new_stock
+        inv_item.is_out_of_stock = new_stock <= 0
+        inv_item.updated_at = utc_now()
+        updated_inventory_item = inv_item
+
     db.commit()
     db.refresh(entry)
+    if updated_inventory_item is not None:
+        db.refresh(updated_inventory_item)
 
     updated_entity = (
         success_rate_service.get_entity_metrics_by_id(db, resolved_entity_id)
@@ -329,6 +351,16 @@ def create_business_ledger_entry(
             "notes": entry.notes,
         },
         "updated_entity": updated_entity,
+        "updated_inventory_item": (
+            {
+                "id": updated_inventory_item.id,
+                "item_name": updated_inventory_item.item_name,
+                "available_stock": updated_inventory_item.available_stock,
+                "is_out_of_stock": updated_inventory_item.is_out_of_stock,
+            }
+            if updated_inventory_item is not None
+            else None
+        ),
     }
 
 

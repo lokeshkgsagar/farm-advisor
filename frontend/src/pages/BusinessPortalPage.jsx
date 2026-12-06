@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react'
 import {
   Store, Wrench, Plus, Trash2, ThumbsUp, MinusCircle, AlertTriangle,
-  IndianRupee, TrendingUp, Package, CheckCircle2, Star, Clock, RefreshCw
+  IndianRupee, TrendingUp, Package, CheckCircle2, Star, Clock, RefreshCw,
+  Crown, Minus, XCircle
 } from 'lucide-react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts'
-import { successRatesApi } from '../api/client'
+import { successRatesApi, shopInventoryApi } from '../api/client'
 import { useLocationContext } from '../context/LocationContext'
 import { useAuth } from '../context/AuthContext'
 import SuccessRateBadge from '../components/SuccessRateBadge'
@@ -21,6 +22,25 @@ export default function BusinessPortalPage({ portalRole = 'shop_owner' }) {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [statusBanner, setStatusBanner] = useState(null)
+  const [portalTab, setPortalTab] = useState('ledger') // 'ledger' | 'inventory'
+  const [inventoryItems, setInventoryItems] = useState([])
+  const [inventoryLoading, setInventoryLoading] = useState(false)
+  const [subscriptionInfo, setSubscriptionInfo] = useState({
+    subscription_plan: user?.subscription_plan || 'free',
+    subscription_expires_at: user?.subscription_expires_at || null,
+    is_monthly_pass: Boolean(user?.is_monthly_pass),
+  })
+  const [invSaving, setInvSaving] = useState(false)
+  const [invNotice, setInvNotice] = useState(null)
+  const [invForm, setInvForm] = useState({
+    item_name: '',
+    category: 'machinery',
+    brand_or_model: '',
+    unit: 'unit',
+    selling_price_inr: '',
+    mrp_inr: '',
+    available_stock: '1',
+  })
 
   const defaultBusinessName =
     user?.full_name &&
@@ -116,9 +136,83 @@ export default function BusinessPortalPage({ portalRole = 'shop_owner' }) {
       .catch(() => setLoading(false))
   }
 
+  const fetchInventory = () => {
+    setInventoryLoading(true)
+    shopInventoryApi
+      .list()
+      .then((res) => {
+        setInventoryItems(res.data?.items || [])
+        if (res.data?.subscription) {
+          setSubscriptionInfo(res.data.subscription)
+        }
+        setInventoryLoading(false)
+      })
+      .catch(() => setInventoryLoading(false))
+  }
+
   useEffect(() => {
     fetchLedger()
+    fetchInventory()
   }, [portalRole, selectedBusinessFilter])
+
+  const handleAddInventoryItem = async (e) => {
+    e.preventDefault()
+    if (!invForm.item_name.trim() || invForm.selling_price_inr === '') return
+    setInvSaving(true)
+    setInvNotice(null)
+    try {
+      await shopInventoryApi.create({
+        item_name: invForm.item_name.trim(),
+        category: invForm.category,
+        brand_or_model: invForm.brand_or_model.trim() || null,
+        unit: invForm.unit.trim() || 'unit',
+        selling_price_inr: parseFloat(invForm.selling_price_inr),
+        mrp_inr: invForm.mrp_inr !== '' ? parseFloat(invForm.mrp_inr) : null,
+        available_stock: parseInt(invForm.available_stock, 10) || 0,
+      })
+      setInvNotice({ type: 'success', text: `Added "${invForm.item_name.trim()}" to live shop stock & prices.` })
+      setInvForm({
+        item_name: '',
+        category: 'machinery',
+        brand_or_model: '',
+        unit: 'unit',
+        selling_price_inr: '',
+        mrp_inr: '',
+        available_stock: '1',
+      })
+      fetchInventory()
+    } catch (err) {
+      setInvNotice({
+        type: 'error',
+        text: err?.response?.data?.detail || 'Only signed-in Agri-Shop or Service Provider accounts can manage stock.',
+      })
+    } finally {
+      setInvSaving(false)
+    }
+  }
+
+  const handlePatchInventory = async (itemId, patchPayload) => {
+    setInvNotice(null)
+    try {
+      await shopInventoryApi.update(itemId, patchPayload)
+      fetchInventory()
+    } catch (err) {
+      setInvNotice({
+        type: 'error',
+        text: err?.response?.data?.detail || 'Failed to update inventory item.',
+      })
+    }
+  }
+
+  const handleDeleteInventory = async (itemId) => {
+    if (!window.confirm('Remove this item from your stock & price list?')) return
+    try {
+      await shopInventoryApi.remove(itemId)
+      fetchInventory()
+    } catch {
+      // ignore
+    }
+  }
 
   const handleEntitySelect = (eid) => {
     const found = catalogEntities.find((e) => String(e.id) === String(eid))
@@ -174,6 +268,7 @@ export default function BusinessPortalPage({ portalRole = 'shop_owner' }) {
       } else {
         fetchLedger()
       }
+      fetchInventory()
       setForm((prev) => ({
         ...prev,
         revenue_amount: '',
@@ -287,6 +382,335 @@ export default function BusinessPortalPage({ portalRole = 'shop_owner' }) {
         </div>
       </div>
 
+      {/* Portal Sub-Tab Switcher + Pass Status Pill */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl border border-gray-200 p-2 shadow-xs">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setPortalTab('ledger')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
+              portalTab === 'ledger'
+                ? isShop
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'bg-amber-600 text-white shadow-xs'
+                : 'text-gray-600 hover:bg-gray-100'
+            }`}
+          >
+            Daily Ledger &amp; Balance Sheet
+          </button>
+          <button
+            type="button"
+            onClick={() => setPortalTab('inventory')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
+              portalTab === 'inventory'
+                ? isShop
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'bg-amber-600 text-white shadow-xs'
+                : 'text-gray-600 hover:bg-gray-100'
+            }`}
+          >
+            <Package className="w-3.5 h-3.5" />
+            <span>My Stock &amp; Price List ({inventoryItems.length})</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 px-2">
+          {subscriptionInfo?.is_monthly_pass ? (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-gradient-to-r from-amber-100 to-emerald-100 text-amber-900 border border-amber-300">
+              <Crown className="w-3.5 h-3.5 text-amber-600" />
+              <span>
+                Monthly Pass Active until{' '}
+                {subscriptionInfo.subscription_expires_at
+                  ? String(subscriptionInfo.subscription_expires_at).slice(0, 10)
+                  : '30 days'}
+              </span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-700 border border-gray-200">
+              <span>Free Tier · Request Monthly Pass from Admin for Top Search Ranking</span>
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* My Stock & Price List Tab */}
+      {portalTab === 'inventory' && (
+        <div className="space-y-4">
+          <div className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${
+            subscriptionInfo?.is_monthly_pass
+              ? 'bg-gradient-to-r from-amber-50 to-emerald-50 border-amber-200'
+              : 'bg-slate-50 border-gray-200'
+          }`}>
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                <Crown className={`w-4 h-4 ${subscriptionInfo?.is_monthly_pass ? 'text-amber-600' : 'text-gray-400'}`} />
+                <h2 className="text-sm font-bold text-gray-900">
+                  {subscriptionInfo?.is_monthly_pass
+                    ? `Priority Partner · Monthly Pass Active until ${String(subscriptionInfo.subscription_expires_at || '').slice(0, 10)}`
+                    : 'Free Tier Listing · Standard Search Placement'}
+                </h2>
+              </div>
+              <p className="text-xs text-gray-600">
+                {subscriptionInfo?.is_monthly_pass
+                  ? 'Your in-stock machines and tools appear first in Farmer searches with a Priority Partner badge.'
+                  : 'Ask Platform Admin to activate your 30-day Monthly Pass so your in-stock items rank above Free Tier shops.'}
+              </p>
+            </div>
+          </div>
+
+          {invNotice && (
+            <div className={`p-3 rounded-xl border text-xs font-semibold ${
+              invNotice.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-rose-50 border-rose-200 text-rose-700'
+            }`}>
+              {invNotice.text}
+            </div>
+          )}
+
+          <form
+            onSubmit={handleAddInventoryItem}
+            className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm space-y-3 text-xs"
+          >
+            <h3 className="font-bold text-gray-900 text-sm flex items-center gap-1.5">
+              <Plus className="w-4 h-4 text-emerald-600" />
+              <span>Add Machine / Tool / Product to Live Stock</span>
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="sm:col-span-2">
+                <label className="font-bold text-gray-700 block mb-1">Machine / Product Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. VST Shakti 13HP Power Tiller"
+                  value={invForm.item_name}
+                  onChange={(e) => setInvForm({ ...invForm, item_name: e.target.value })}
+                  className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-gray-700 block mb-1">Category *</label>
+                <select
+                  value={invForm.category}
+                  onChange={(e) => setInvForm({ ...invForm, category: e.target.value })}
+                  className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl font-semibold"
+                >
+                  <option value="machinery">Machinery</option>
+                  <option value="tools">Tools &amp; Sprayers</option>
+                  <option value="water_pump">Water Pumps</option>
+                  <option value="inputs">Agri Inputs / Pipes</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-bold text-gray-700 block mb-1">Brand / Model</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Kirloskar KS4P-0512"
+                  value={invForm.brand_or_model}
+                  onChange={(e) => setInvForm({ ...invForm, brand_or_model: e.target.value })}
+                  className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-gray-700 block mb-1">Selling Price (₹) *</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  required
+                  placeholder="26800"
+                  value={invForm.selling_price_inr}
+                  onChange={(e) => setInvForm({ ...invForm, selling_price_inr: e.target.value })}
+                  className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl font-bold text-emerald-700"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-gray-700 block mb-1">MRP (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  placeholder="29500"
+                  value={invForm.mrp_inr}
+                  onChange={(e) => setInvForm({ ...invForm, mrp_inr: e.target.value })}
+                  className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-gray-700 block mb-1">Available Stock *</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  required
+                  value={invForm.available_stock}
+                  onChange={(e) => setInvForm({ ...invForm, available_stock: e.target.value })}
+                  className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl font-bold"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-gray-700 block mb-1">Unit *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="unit / set / bag"
+                  value={invForm.unit}
+                  onChange={(e) => setInvForm({ ...invForm, unit: e.target.value })}
+                  className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={invSaving}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs disabled:opacity-60"
+              >
+                {invSaving ? 'Saving...' : 'Add to Live Inventory'}
+              </button>
+            </div>
+          </form>
+
+          <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-gray-900 text-sm">
+                Live Shop Stock &amp; Pricing ({inventoryItems.length})
+              </h3>
+              <button
+                type="button"
+                onClick={fetchInventory}
+                className="text-xs font-semibold text-emerald-700 hover:underline"
+              >
+                Refresh Stock
+              </button>
+            </div>
+
+            {inventoryLoading ? (
+              <div className="py-8 text-center text-xs text-gray-400">Loading inventory…</div>
+            ) : inventoryItems.length === 0 ? (
+              <div className="py-8 text-center text-xs text-gray-500 bg-slate-50 rounded-xl border border-dashed border-gray-200">
+                No inventory items yet. Add your first machine or product above.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {inventoryItems.map((item) => {
+                  const isOos = item.is_out_of_stock || item.available_stock <= 0
+                  return (
+                    <div
+                      key={item.id}
+                      className={`rounded-xl border p-3.5 space-y-2.5 ${
+                        isOos ? 'border-rose-200 bg-rose-50/20' : 'border-gray-200 bg-white'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">
+                              {item.category.replace('_', ' ')}
+                            </span>
+                            {isOos ? (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
+                                Out of Stock
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                {item.available_stock} {item.unit}
+                                {item.available_stock === 1 ? '' : 's'} in stock
+                              </span>
+                            )}
+                          </div>
+                          <h4 className="font-bold text-gray-900 text-sm">{item.item_name}</h4>
+                          {item.brand_or_model && (
+                            <p className="text-xs text-gray-500">{item.brand_or_model}</p>
+                          )}
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-base font-extrabold text-emerald-700">
+                            ₹{Number(item.selling_price_inr).toLocaleString('en-IN')}
+                          </div>
+                          {item.mrp_inr && item.mrp_inr > item.selling_price_inr && (
+                            <div className="text-[10px] text-gray-400 line-through">
+                              MRP ₹{Number(item.mrp_inr).toLocaleString('en-IN')}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handlePatchInventory(item.id, {
+                                available_stock: Math.max(0, (item.available_stock || 0) - 1),
+                              })
+                            }
+                            disabled={item.available_stock <= 0}
+                            className="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center justify-center disabled:opacity-40"
+                            title="Decrease stock by 1"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="text-xs font-bold text-gray-800 min-w-[2.5rem] text-center">
+                            {item.available_stock} {item.unit}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handlePatchInventory(item.id, {
+                                available_stock: (item.available_stock || 0) + 1,
+                              })
+                            }
+                            className="w-7 h-7 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 flex items-center justify-center"
+                            title="Increase stock by 1"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          {isOos ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handlePatchInventory(item.id, { is_out_of_stock: false, available_stock: 1 })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Restock (+1)</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handlePatchInventory(item.id, { is_out_of_stock: true })}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              <span>Mark Out of Stock</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteInventory(item.id)}
+                            className="p-1.5 text-gray-400 hover:text-rose-600 rounded-lg"
+                            title="Remove item"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {portalTab === 'ledger' && (
+      <>
       {/* Live Public Success Rate Card for Service Provider Portal */}
       {!isShop && publicProviderProfile && (
         <div className="bg-white rounded-2xl border border-amber-200 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -768,6 +1192,8 @@ export default function BusinessPortalPage({ portalRole = 'shop_owner' }) {
           </div>
         )}
       </div>
+      </>
+      )}
     </div>
   )
 }

@@ -85,6 +85,9 @@ export default function HomePage({ onNavigate }) {
             onConsultAgronomist={() =>
               onNavigate && onNavigate('help_contacts', { category: 'Agronomist' })
             }
+            onBrowseShopOffers={() =>
+              onNavigate && onNavigate('help_contacts', { category: 'ShopOffers' })
+            }
           />
         </Suspense>
       </div>

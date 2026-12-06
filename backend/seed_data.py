@@ -3177,6 +3177,19 @@ def seed_users(db):
             "village_or_city": "Hassan, Karnataka",
             "linked_entity_id": "SHOP-KA-01",
             "business_or_license_info": "LIC-KAR-88421",
+            "subscription_plan": "monthly_pass",
+            "subscription_expires_at": utc_now() + timedelta(days=30),
+        },
+        {
+            "role": "agri_shop",
+            "full_name": "Raitha Mitra Agro Centre",
+            "phone_number": "+919845077666",
+            "pin_hash": hash_pin_salted("1234", "seed_shop_salt_02"),
+            "village_or_city": "Shivamogga, Karnataka",
+            "linked_entity_id": "SHOP-KA-02",
+            "business_or_license_info": "LIC-KAR-88495",
+            "subscription_plan": "free",
+            "subscription_expires_at": None,
         },
         {
             "role": "service_provider",
@@ -3186,6 +3199,8 @@ def seed_users(db):
             "village_or_city": "Tumakuru, Karnataka",
             "linked_entity_id": "SRV-KA-01",
             "business_or_license_info": "Borewell & Motor Specialist",
+            "subscription_plan": "free",
+            "subscription_expires_at": None,
         },
     ]
     existing_pairs = {
@@ -3218,6 +3233,166 @@ def seed_users(db):
         db.commit()
 
 
+def seed_shop_inventory(db):
+    """Seed realistic shop & service-provider inventory items and ensure demo Monthly Pass."""
+    if db.query(models.ShopInventoryItem).count() > 0:
+        return
+
+    annapurna = (
+        db.query(models.User)
+        .filter(models.User.role == "agri_shop", models.User.linked_entity_id == "SHOP-KA-01")
+        .first()
+    )
+    raitha_mitra = (
+        db.query(models.User)
+        .filter(models.User.role == "agri_shop", models.User.linked_entity_id == "SHOP-KA-02")
+        .first()
+    )
+    manjunath = (
+        db.query(models.User)
+        .filter(models.User.role == "service_provider", models.User.linked_entity_id == "SRV-KA-01")
+        .first()
+    )
+
+    # Ensure primary demo shop has an active 30-day Monthly Pass for priority ranking demo
+    if annapurna is not None:
+        annapurna.subscription_plan = "monthly_pass"
+        annapurna.subscription_expires_at = utc_now() + timedelta(days=30)
+
+    def _find_catalog_id(name_part: str):
+        ent = (
+            db.query(models.CatalogEntity)
+            .filter(models.CatalogEntity.name.ilike(f"%{name_part}%"))
+            .first()
+        )
+        return ent.id if ent else None
+
+    items = []
+    if annapurna is not None:
+        items.extend([
+            {
+                "seller_user_id": annapurna.id,
+                "catalog_entity_id": _find_catalog_id("VST"),
+                "item_name": "VST Shakti 13HP Power Tiller",
+                "category": "machinery",
+                "brand_or_model": "VST Shakti 130DI",
+                "unit": "unit",
+                "selling_price_inr": 178500.0,
+                "mrp_inr": 192000.0,
+                "available_stock": 4,
+                "is_out_of_stock": False,
+            },
+            {
+                "seller_user_id": annapurna.id,
+                "catalog_entity_id": _find_catalog_id("Brush Cutter"),
+                "item_name": "Honda 4-Stroke Brush Cutter",
+                "category": "tools",
+                "brand_or_model": "Honda UMK435T",
+                "unit": "unit",
+                "selling_price_inr": 23500.0,
+                "mrp_inr": 26500.0,
+                "available_stock": 7,
+                "is_out_of_stock": False,
+            },
+            {
+                "seller_user_id": annapurna.id,
+                "catalog_entity_id": _find_catalog_id("Sprayer"),
+                "item_name": "Knapsack Battery Sprayer 16L",
+                "category": "tools",
+                "brand_or_model": "Neptune Dual-Motor 12V",
+                "unit": "unit",
+                "selling_price_inr": 3450.0,
+                "mrp_inr": 4200.0,
+                "available_stock": 14,
+                "is_out_of_stock": False,
+            },
+            {
+                "seller_user_id": annapurna.id,
+                "catalog_entity_id": _find_catalog_id("5HP"),
+                "item_name": "5HP Submersible Pump Set",
+                "category": "water_pump",
+                "brand_or_model": "Kirloskar KS4P-0512",
+                "unit": "set",
+                "selling_price_inr": 26800.0,
+                "mrp_inr": 29500.0,
+                "available_stock": 5,
+                "is_out_of_stock": False,
+            },
+            {
+                "seller_user_id": annapurna.id,
+                "catalog_entity_id": None,
+                "item_name": "2HP Electric Chaff Cutter",
+                "category": "machinery",
+                "brand_or_model": "KisanKraft Heavy Duty 3-Blade",
+                "unit": "unit",
+                "selling_price_inr": 19200.0,
+                "mrp_inr": 21500.0,
+                "available_stock": 0,
+                "is_out_of_stock": True,
+            },
+        ])
+
+    if raitha_mitra is not None:
+        items.extend([
+            {
+                "seller_user_id": raitha_mitra.id,
+                "catalog_entity_id": _find_catalog_id("VST"),
+                "item_name": "VST Shakti 13HP Power Tiller",
+                "category": "machinery",
+                "brand_or_model": "VST Shakti 130DI",
+                "unit": "unit",
+                "selling_price_inr": 176900.0,
+                "mrp_inr": 192000.0,
+                "available_stock": 2,
+                "is_out_of_stock": False,
+            },
+            {
+                "seller_user_id": raitha_mitra.id,
+                "catalog_entity_id": _find_catalog_id("Sprayer"),
+                "item_name": "Knapsack Battery Sprayer 16L",
+                "category": "tools",
+                "brand_or_model": "Aspee Electro 16L",
+                "unit": "unit",
+                "selling_price_inr": 3300.0,
+                "mrp_inr": 4000.0,
+                "available_stock": 6,
+                "is_out_of_stock": False,
+            },
+        ])
+
+    if manjunath is not None:
+        items.extend([
+            {
+                "seller_user_id": manjunath.id,
+                "catalog_entity_id": _find_catalog_id("5HP"),
+                "item_name": "5HP Submersible Pump Set",
+                "category": "water_pump",
+                "brand_or_model": "Texmo Taro 5HP 10-Stage",
+                "unit": "set",
+                "selling_price_inr": 25900.0,
+                "mrp_inr": 28800.0,
+                "available_stock": 3,
+                "is_out_of_stock": False,
+            },
+            {
+                "seller_user_id": manjunath.id,
+                "catalog_entity_id": None,
+                "item_name": "HDPE Borewell Column Pipe (1.5 inch)",
+                "category": "inputs",
+                "brand_or_model": "Ashirvad Heavy Gauge (10ft)",
+                "unit": "pipe",
+                "selling_price_inr": 1150.0,
+                "mrp_inr": 1320.0,
+                "available_stock": 28,
+                "is_out_of_stock": False,
+            },
+        ])
+
+    for item in items:
+        db.add(models.ShopInventoryItem(**item))
+    db.commit()
+
+
 def seed():
     db = SessionLocal()
     try:
@@ -3238,6 +3413,7 @@ def seed():
         seed_livestock_pet_listings(db)
         seed_wealth_plan_profile(db)
         seed_catalog_and_success_rates(db)
+        seed_shop_inventory(db)
         print("✅ Farm Advisor Sprint 1, 2, 3 & 5 database successfully seeded!")
     finally:
         db.close()

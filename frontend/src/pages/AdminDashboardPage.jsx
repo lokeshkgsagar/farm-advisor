@@ -25,6 +25,7 @@ import {
   Sprout,
   Plus,
   GraduationCap,
+  Crown,
 } from 'lucide-react'
 import { adminApi, helpApi } from '../api/client'
 import { useAuth } from '../context/AuthContext'
@@ -85,6 +86,8 @@ export default function AdminDashboardPage({ onSwitchPortal }) {
   const [specialistNotice, setSpecialistNotice] = useState(null)
   const [showAddSpecialistForm, setShowAddSpecialistForm] = useState(false)
   const [savingSpecialist, setSavingSpecialist] = useState(false)
+  const [updatingPassUserId, setUpdatingPassUserId] = useState(null)
+  const [passNotice, setPassNotice] = useState(null)
   const [specialistForm, setSpecialistForm] = useState({
     category: 'Agronomist',
     name: '',
@@ -180,6 +183,31 @@ export default function AdminDashboardPage({ onSwitchPortal }) {
       })
     } finally {
       setSavingSpecialist(false)
+    }
+  }
+
+  const handleToggleMonthlyPass = async (targetUser) => {
+    const nextPlan = targetUser.is_monthly_pass ? 'free' : 'monthly_pass'
+    setUpdatingPassUserId(targetUser.id)
+    setPassNotice(null)
+    try {
+      const res = await adminApi.updateUserSubscription(targetUser.id, nextPlan, 30)
+      const updatedUser = res?.data?.user
+      setPassNotice({
+        type: nextPlan === 'monthly_pass' ? 'success' : 'warning',
+        text:
+          nextPlan === 'monthly_pass'
+            ? `Activated 30-day Monthly Pass for "${updatedUser?.full_name || targetUser.full_name}".`
+            : `Revoked Monthly Pass for "${updatedUser?.full_name || targetUser.full_name}" (reverted to Free Tier).`,
+      })
+      await loadOverview()
+    } catch (err) {
+      setPassNotice({
+        type: 'error',
+        text: err?.response?.data?.detail || 'Failed to update subscription pass.',
+      })
+    } finally {
+      setUpdatingPassUserId(null)
     }
   }
 
@@ -754,6 +782,27 @@ export default function AdminDashboardPage({ onSwitchPortal }) {
             </div>
           </div>
 
+          {passNotice && (
+            <div
+              className={`mx-4 mt-3 rounded-xl px-3.5 py-2 text-xs font-semibold border flex items-center justify-between gap-2 ${
+                passNotice.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : passNotice.type === 'warning'
+                    ? 'bg-amber-50 border-amber-200 text-amber-800'
+                    : 'bg-red-50 border-red-200 text-red-800'
+              }`}
+            >
+              <span>{passNotice.text}</span>
+              <button
+                type="button"
+                onClick={() => setPassNotice(null)}
+                className="text-[11px] underline opacity-80 hover:opacity-100"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
           <div className="overflow-x-auto max-h-72 overflow-y-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="bg-slate-50 text-[10px] uppercase text-gray-500 sticky top-0">
@@ -762,11 +811,14 @@ export default function AdminDashboardPage({ onSwitchPortal }) {
                   <th className="px-3 py-2 font-bold">Role</th>
                   <th className="px-3 py-2 font-bold">Entity ID</th>
                   <th className="px-3 py-2 font-bold">Location</th>
+                  <th className="px-3 py-2 font-bold">Monthly Pass</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {(users.recent || []).map((u) => {
                   const meta = ROLE_LABELS[u.role] || { label: u.role, cls: 'bg-gray-100 text-gray-700' }
+                  const isSeller = u.role === 'agri_shop' || u.role === 'service_provider'
+                  const isBusy = updatingPassUserId === u.id
                   return (
                     <tr key={u.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-2.5">
@@ -784,12 +836,44 @@ export default function AdminDashboardPage({ onSwitchPortal }) {
                       <td className="px-3 py-2.5 text-[11px] text-gray-600">
                         {u.village_or_city || '—'}
                       </td>
+                      <td className="px-3 py-2.5">
+                        {isSeller ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {u.is_monthly_pass ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap">
+                                <Crown className="w-3 h-3 text-amber-600" />
+                                <span>
+                                  Active{u.subscription_expires_at ? ` · ${String(u.subscription_expires_at).slice(0, 10)}` : ''}
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">
+                                Free Tier
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleToggleMonthlyPass(u)}
+                              className={`text-[10px] font-bold px-2 py-1 rounded-lg border transition-colors whitespace-nowrap disabled:opacity-50 ${
+                                u.is_monthly_pass
+                                  ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                                  : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700'
+                              }`}
+                            >
+                              {isBusy ? 'Saving...' : u.is_monthly_pass ? 'Revoke Pass' : 'Activate 30d Pass'}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[10px] text-gray-400">—</span>
+                        )}
+                      </td>
                     </tr>
                   )
                 })}
                 {(!users.recent || users.recent.length === 0) && (
                   <tr>
-                    <td colSpan={4} className="px-4 py-6 text-center text-gray-400">
+                    <td colSpan={5} className="px-4 py-6 text-center text-gray-400">
                       {loading ? 'Loading users...' : 'No registered users found.'}
                     </td>
                   </tr>

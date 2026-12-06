@@ -277,7 +277,19 @@ def decode_access_token(token: str) -> Dict[str, Any]:
     return payload
 
 
+def _is_monthly_pass_active(user: models.User) -> bool:
+    if getattr(user, "subscription_plan", "free") != "monthly_pass":
+        return False
+    exp = getattr(user, "subscription_expires_at", None)
+    if exp is None:
+        return False
+    now_naive = utc_now().replace(tzinfo=None)
+    exp_naive = exp.replace(tzinfo=None) if getattr(exp, "tzinfo", None) is not None else exp
+    return exp_naive > now_naive
+
+
 def serialize_user(user: models.User) -> Dict[str, Any]:
+    is_monthly_pass = _is_monthly_pass_active(user)
     return {
         "id": user.id,
         "role": user.role,
@@ -288,6 +300,13 @@ def serialize_user(user: models.User) -> Dict[str, Any]:
         "linked_entity_id": user.linked_entity_id,
         "business_or_license_info": user.business_or_license_info,
         "is_verified": bool(user.is_verified),
+        "subscription_plan": getattr(user, "subscription_plan", "free") or "free",
+        "subscription_expires_at": (
+            user.subscription_expires_at.isoformat()
+            if getattr(user, "subscription_expires_at", None)
+            else None
+        ),
+        "is_monthly_pass": is_monthly_pass,
         "permissions": ROLE_PERMISSIONS.get(user.role, []),
         "created_at": user.created_at.isoformat() if user.created_at else None,
     }

@@ -858,7 +858,7 @@ function saveRecentScanToStorage(scanResponse) {
   }
 }
 
-export default function CameraScanner({ onConsultAgronomist = null }) {
+export default function CameraScanner({ onConsultAgronomist = null, onBrowseShopOffers = null }) {
   const { lang, t } = useI18n()
   const { location } = useLocationContext()
   const isOnline = useOnlineStatus()
@@ -1774,14 +1774,26 @@ export default function CameraScanner({ onConsultAgronomist = null }) {
                       Need field-specific verification?
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onConsultAgronomist()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-bold transition-colors shrink-0"
-                  >
-                    <span>Consult Verified Agronomist</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {onBrowseShopOffers && (
+                      <button
+                        type="button"
+                        onClick={() => onBrowseShopOffers()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold transition-colors shrink-0"
+                      >
+                        <span>Check Shop Stock &amp; Prices</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onConsultAgronomist()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-bold transition-colors shrink-0"
+                    >
+                      <span>Consult Verified Agronomist</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               )}
 
