@@ -132,7 +132,8 @@ STATE_REGIONAL_MANDIS: Dict[str, List[Dict[str, str]]] = {
 
 def _fetch_agmarknet_prices(commodity_name: str, state: str = "Karnataka", db: Optional[Session] = None) -> bool:
     """
-    Fetch live prices from data.gov.in Agmarknet API and upsert into MandiPrice and MarketPriceHistory.
+    Sync state APMC prices from data.gov.in Agmarknet API (6h TTL batch sync) and upsert into
+    MandiPrice, Commodity ticker, and MarketPriceHistory.
     """
     if not config.has_data_gov():
         return False
@@ -145,15 +146,10 @@ def _fetch_agmarknet_prices(commodity_name: str, state: str = "Karnataka", db: O
         created_local_db = True
 
     try:
-        sync_res = agmarknet.fetch_and_sync_agmarknet_prices(
-            db=session,
-            commodity_name=commodity_name,
-            state=state,
-            limit=10,
-        )
+        sync_res = agmarknet.sync_if_stale(db=session, state=state)
         return bool(sync_res.get("live"))
     except Exception as e:
-        logger.warning("[Agmarknet] Error fetching prices for %s in %s: %s", commodity_name, state, e)
+        logger.warning("[Agmarknet] Error syncing prices for %s in %s: %s", commodity_name, state, e)
         if session:
             try:
                 session.rollback()
@@ -168,6 +164,29 @@ def _fetch_agmarknet_prices(commodity_name: str, state: str = "Karnataka", db: O
                 pass
 
 
+@router.post("/sync-live")
+def sync_live_agmarknet(
+    state: Optional[str] = Query("Karnataka", description="Indian state name"),
+    district: Optional[str] = Query(None, description="District name"),
+    location_name: Optional[str] = Query(None, description="Location name"),
+    lat: Optional[float] = Query(None),
+    lon: Optional[float] = Query(None),
+    limit: int = Query(500, ge=1, le=1000, description="Max Agmarknet records to fetch in batch"),
+    db: Session = Depends(get_db),
+):
+    """
+    Trigger a live batch sync from data.gov.in Agmarknet API (filters[state]=<state>&limit=500),
+    upsert matched Karnataka/state crops into MarketPriceHistory (source='agmarknet_live') and
+    the live ticker cache, and return clear sync diagnostics.
+    """
+    canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
+    return agmarknet.fetch_and_sync_agmarknet_prices(
+        db=db,
+        state=canonical_state,
+        limit=limit,
+    )
+
+
 @router.get("/history")
 def get_market_history(
     commodity: str = Query(..., description="Commodity name or alias"),
@@ -177,22 +196,21 @@ def get_market_history(
     lat: Optional[float] = Query(None),
     lon: Optional[float] = Query(None),
     years: int = Query(6, ge=1, le=10),
-    sync_live: Optional[bool] = Query(None, description="Attempt live Agmarknet sync before reading"),
+    sync_live: Optional[bool] = Query(None, description="Force live Agmarknet sync (True), skip (False), or auto 6h TTL (None)"),
     db: Session = Depends(get_db),
 ):
     """
     Return database-backed 2021-2026 APMC monthly price history and 12-month seasonal averages
-    from MarketPriceHistory, synced with data.gov.in Agmarknet when configured.
+    from MarketPriceHistory, auto-syncing with data.gov.in Agmarknet if stale (>6h) when configured.
     """
     canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
     canonical_name = _resolve_commodity_name(commodity)
-    should_sync = sync_live if sync_live is not None else config.has_data_gov()
     return agmarknet.get_market_price_history_series(
         db=db,
         commodity_name=canonical_name,
         state=canonical_state,
         years=years,
-        sync_live=bool(should_sync),
+        sync_live=sync_live,
     )
 
 

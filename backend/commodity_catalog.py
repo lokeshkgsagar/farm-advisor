@@ -1333,6 +1333,7 @@ EXPANDED_ALIASES: Dict[str, str] = {
     "wheat": "Wheat",
     "wheat (sharbati)": "Wheat",
     "maize": "Corn / Maize",
+    "maize (corn)": "Corn / Maize",
     "corn": "Corn / Maize",
     "corn / maize": "Corn / Maize",
     "ragi": "Ragi (Finger Millet)",

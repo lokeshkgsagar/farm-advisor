@@ -10,8 +10,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 import os
 import json
+import threading
 
-from database import engine
+from database import engine, SessionLocal
+from services import agmarknet
 from routers import (
     admin,
     auth,
@@ -39,12 +41,24 @@ from seed_data import seed
 seed()
 
 
+def _run_startup_agmarknet_sync() -> None:
+    db = SessionLocal()
+    try:
+        agmarknet.sync_if_stale(db=db, state="Karnataka")
+    except Exception:
+        pass
+    finally:
+        db.close()
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     config.validate_security_config()
     # Daily WhatsApp alerts are dispatched solely via POST /api/alerts/dispatch-daily (9:00 AM IST cron).
     # Never trigger WhatsApp alerts on startup or /health pings.
     dairy.run_month_end_dairy_settlement_if_due()
+    if config.has_data_gov() and not os.getenv("PYTEST_CURRENT_TEST"):
+        threading.Thread(target=_run_startup_agmarknet_sync, daemon=True).start()
     yield
 
 

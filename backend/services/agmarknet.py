@@ -1,14 +1,17 @@
 """
 Agmarknet Live Sync & Non-Repeating Historical APMC Market Trajectory Service.
 - Seeds realistic, non-repeating 2021-2026 monthly modal price trajectories into MarketPriceHistory.
-- Fetches live daily Karnataka/Pan-India APMC prices from data.gov.in Agmarknet API when DATA_GOV_API_KEY is set.
-- Upserts live modal prices into MarketPriceHistory and exposes database-backed time-series queries.
+- Fetches live daily Karnataka/Pan-India APMC prices from data.gov.in Agmarknet API in a single batch
+  (filters[state]=Karnataka&limit=500) when DATA_GOV_API_KEY is set.
+- Maps official Agmarknet commodity strings (e.g. "Arecanut(Betelnut/Supari)", "Paddy(Dhan)(Common)")
+  to Farm Advisor catalog names and upserts into MarketPriceHistory (source="agmarknet_live") + ticker cache.
 """
 from __future__ import annotations
 
 import hashlib
 import logging
-from datetime import datetime
+import re
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
@@ -16,14 +19,16 @@ from sqlalchemy.orm import Session
 
 import config
 import models
-from commodity_catalog import EXPANDED_ALIASES, PAN_INDIA_COMMODITIES, find_catalog_entry
+from commodity_catalog import EXPANDED_ALIASES, PAN_INDIA_COMMODITIES, find_catalog_entry, normalize_category
 from database import utc_now
 
 logger = logging.getLogger("agmarknet")
 
 DATA_GOV_RESOURCE_ID = "9ef84268-d588-465a-a308-a864a43d0070"
 HISTORICAL_SOURCE_LABEL = "APMC Historical Dataset"
+LIVE_SOURCE_DB_VALUE = "agmarknet_live"
 LIVE_SOURCE_LABEL = "Live Agmarknet Synced"
+LIVE_SYNC_FRESH_HOURS = 6
 
 MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -134,8 +139,66 @@ REAL_MULTIYEAR_TRAJECTORIES: Dict[str, Dict[int, List[float]]] = {
     },
 }
 
-# Agmarknet API commodity name fragments -> canonical catalog commodity names
+# Exact normalized Agmarknet commodity strings -> canonical Farm Advisor catalog names
+AGMARKNET_EXACT_ALIASES: Dict[str, str] = {
+    "arecanut": "Areca Nut (Chali)",
+    "arecanut(betelnut/supari)": "Areca Nut (Chali)",
+    "betelnut": "Areca Nut (Chali)",
+    "supari": "Areca Nut (Chali)",
+    "paddy(dhan)": "Paddy (Fine)",
+    "paddy(dhan)(common)": "Paddy (Fine)",
+    "paddy(dhan)(basmati)": "Paddy (Fine)",
+    "paddy": "Paddy (Fine)",
+    "maize": "Corn / Maize",
+    "maize (corn)": "Corn / Maize",
+    "corn": "Corn / Maize",
+    "ginger(green)": "Ginger (Fresh)",
+    "ginger(dry)": "Ginger (Fresh)",
+    "ginger": "Ginger (Fresh)",
+    "mango": "Mango (Alphonso/Totapuri)",
+    "mango (raw-ripe)": "Mango (Alphonso/Totapuri)",
+    "banana": "Banana (Yelakki/Robusta)",
+    "banana - green": "Banana (Yelakki/Robusta)",
+    "tomato": "Tomato",
+    "onion": "Onion",
+    "potato": "Potato",
+    "pomegranate": "Pomegranate",
+    "grapes": "Grapes",
+    "papaya": "Papaya",
+    "coconut": "Coconut (Copra)",
+    "tender coconut": "Coconut (Copra)",
+    "copra": "Coconut (Copra)",
+    "turmeric": "Turmeric",
+    "pepper garbled": "Black Pepper",
+    "pepper ungarbled": "Black Pepper",
+    "black pepper": "Black Pepper",
+    "cotton": "Cotton (Kapas)",
+    "groundnut": "Groundnut",
+    "groundnut (split)": "Groundnut",
+    "arhar (tur/red gram)(whole)": "Tur (Arhar)",
+    "bengal gram(gram)(whole)": "Chana (Bengal Gram)",
+    "soyabean": "Soybean",
+    "soybean": "Soybean",
+    "ragi (finger millet)": "Ragi (Finger Millet)",
+    "jowar(sorghum)": "Jowar",
+    "dry chillies": "Green/Dry Chilli",
+    "green chilli": "Green/Dry Chilli",
+    "bhindi(ladies finger)": "Okra (Bhindi)",
+    "brinjal": "Brinjal",
+    "cabbage": "Cabbage",
+    "cauliflower": "Cauliflower",
+    "sweet orange": "Sweet Orange (Mosambi)",
+    "mosambi": "Sweet Orange (Mosambi)",
+    "apple": "Apple",
+    "wheat": "Wheat",
+    "mustard": "Mustard",
+    "coffee": "Coffee (Arabica/Robusta)",
+    "sugarcane": "Sugarcane",
+}
+
+# Fallback fragment matching -> canonical catalog commodity names
 AGMARKNET_COMMODITY_MAP: List[Tuple[str, str]] = [
+    ("arecanut", "Areca Nut (Chali)"),
     ("areca", "Areca Nut (Chali)"),
     ("betelnut", "Areca Nut (Chali)"),
     ("paddy", "Paddy (Fine)"),
@@ -145,11 +208,18 @@ AGMARKNET_COMMODITY_MAP: List[Tuple[str, str]] = [
     ("ginger", "Ginger (Fresh)"),
     ("tomato", "Tomato"),
     ("onion", "Onion"),
+    ("potato", "Potato"),
+    ("pomegranate", "Pomegranate"),
+    ("grape", "Grapes"),
+    ("papaya", "Papaya"),
     ("banana", "Banana (Yelakki/Robusta)"),
     ("mango", "Mango (Alphonso/Totapuri)"),
     ("pepper", "Black Pepper"),
     ("coconut", "Coconut (Copra)"),
     ("copra", "Coconut (Copra)"),
+    ("turmeric", "Turmeric"),
+    ("cotton", "Cotton (Kapas)"),
+    ("groundnut", "Groundnut"),
     ("coffee", "Coffee (Arabica/Robusta)"),
     ("ragi", "Ragi (Finger Millet)"),
     ("jowar", "Jowar"),
@@ -157,15 +227,18 @@ AGMARKNET_COMMODITY_MAP: List[Tuple[str, str]] = [
     ("arhar", "Tur (Arhar)"),
     ("bengal gram", "Chana (Bengal Gram)"),
     ("chana", "Chana (Bengal Gram)"),
-    ("cotton", "Cotton (Kapas)"),
     ("sugarcane", "Sugarcane"),
-    ("groundnut", "Groundnut"),
     ("soybean", "Soybean"),
-    ("turmeric", "Turmeric"),
+    ("soyabean", "Soybean"),
     ("chilli", "Green/Dry Chilli"),
-    ("potato", "Potato"),
-    ("pomegranate", "Pomegranate"),
-    ("grape", "Grapes"),
+    ("bhindi", "Okra (Bhindi)"),
+    ("ladies finger", "Okra (Bhindi)"),
+    ("okra", "Okra (Bhindi)"),
+    ("brinjal", "Brinjal"),
+    ("cabbage", "Cabbage"),
+    ("cauliflower", "Cauliflower"),
+    ("mosambi", "Sweet Orange (Mosambi)"),
+    ("apple", "Apple"),
     ("wheat", "Wheat"),
     ("mustard", "Mustard"),
 ]
@@ -181,8 +254,16 @@ _MACRO_YEAR_SHIFTS: Dict[int, float] = {
 }
 
 
+def is_live_source(source: Optional[str]) -> bool:
+    return source in (LIVE_SOURCE_DB_VALUE, LIVE_SOURCE_LABEL)
+
+
 def resolve_canonical_commodity(raw_name: str) -> str:
-    cleaned = (raw_name or "").strip().lower()
+    cleaned = re.sub(r"\s+", " ", (raw_name or "").strip().lower())
+    if not cleaned:
+        return ""
+    if cleaned in AGMARKNET_EXACT_ALIASES:
+        return AGMARKNET_EXACT_ALIASES[cleaned]
     if cleaned in EXPANDED_ALIASES:
         return EXPANDED_ALIASES[cleaned]
     cat_entry = find_catalog_entry(raw_name)
@@ -318,7 +399,8 @@ def upsert_market_price_record(
     state: str = "Karnataka",
     year: Optional[int] = None,
     month: Optional[int] = None,
-    source: str = LIVE_SOURCE_LABEL,
+    source: str = LIVE_SOURCE_DB_VALUE,
+    commit: bool = True,
 ) -> models.MarketPriceHistory:
     """Upsert a monthly market price record into MarketPriceHistory."""
     canonical = resolve_canonical_commodity(commodity)
@@ -330,8 +412,8 @@ def upsert_market_price_record(
     yr = int(year or now.year)
     mo = int(month or now.month)
     modal_val = round(float(modal_price_inr), 1)
-    min_val = round(float(min_price_inr if min_price_inr is not None else modal_val * 0.94), 1)
-    max_val = round(float(max_price_inr if max_price_inr is not None else modal_val * 1.06), 1)
+    min_val = round(float(min_price_inr if min_price_inr is not None and min_price_inr > 0 else modal_val * 0.94), 1)
+    max_val = round(float(max_price_inr if max_price_inr is not None and max_price_inr > 0 else modal_val * 1.06), 1)
 
     existing = (
         db.query(models.MarketPriceHistory)
@@ -368,37 +450,143 @@ def upsert_market_price_record(
         )
         db.add(row)
 
-    db.commit()
-    db.refresh(row)
+    if commit:
+        db.commit()
+        db.refresh(row)
     return row
 
 
-def _parse_arrival_year_month(raw_date: Optional[str]) -> Tuple[int, int]:
-    now = utc_now()
-    if not raw_date:
-        return now.year, now.month
-    text = str(raw_date).strip()
-    for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
-        try:
-            dt = datetime.strptime(text[:10], fmt)
-            return dt.year, dt.month
-        except ValueError:
-            continue
-    return now.year, now.month
+def _latest_live_sync_at(db: Session, state: Optional[str] = None) -> Optional[datetime]:
+    query = db.query(models.MarketPriceHistory.recorded_at).filter(
+        models.MarketPriceHistory.source.in_([LIVE_SOURCE_DB_VALUE, LIVE_SOURCE_LABEL])
+    )
+    if state:
+        query = query.filter(models.MarketPriceHistory.state == state)
+    row = query.order_by(models.MarketPriceHistory.recorded_at.desc()).first()
+    return row[0] if row else None
+
+
+def _update_ticker_and_cache(
+    db: Session,
+    state: str,
+    aggregated_live: Dict[str, List[Dict[str, Any]]],
+    now: datetime,
+) -> None:
+    """Update MandiPrice, Commodity (Karnataka ticker), and MandiPriceCache from synced batch."""
+    for canonical, entries in aggregated_live.items():
+        avg_modal = round(sum(e["modal"] for e in entries) / len(entries), 1)
+        avg_min = round(sum(e["min"] for e in entries) / len(entries), 1)
+        avg_max = round(sum(e["max"] for e in entries) / len(entries), 1)
+        rep = entries[0]
+        cat_entry = find_catalog_entry(canonical)
+        norm_cat = normalize_category(cat_entry.get("category") if cat_entry else None, canonical)
+        unit_val = cat_entry.get("unit", "quintal") if cat_entry else "quintal"
+        by_prods = cat_entry.get("by_products", []) if cat_entry else []
+
+        for e in entries:
+            existing_mandi = (
+                db.query(models.MandiPrice)
+                .filter(
+                    models.MandiPrice.commodity_name == canonical,
+                    models.MandiPrice.market_name == e["market"],
+                    models.MandiPrice.state == state,
+                )
+                .first()
+            )
+            if existing_mandi:
+                existing_mandi.district = e["district"]
+                existing_mandi.min_price = e["min"]
+                existing_mandi.max_price = e["max"]
+                existing_mandi.modal_price = e["modal"]
+            else:
+                db.add(
+                    models.MandiPrice(
+                        commodity_name=canonical,
+                        market_name=e["market"],
+                        district=e["district"],
+                        state=state,
+                        min_price=e["min"],
+                        max_price=e["max"],
+                        modal_price=e["modal"],
+                        arrivals_tonnes=0.0,
+                    )
+                )
+
+        if state == "Karnataka":
+            comm_row = db.query(models.Commodity).filter(models.Commodity.name == canonical).first()
+            if comm_row:
+                if abs(comm_row.current_price - avg_modal) > 0.01:
+                    comm_row.previous_price = comm_row.current_price
+                comm_row.current_price = avg_modal
+                comm_row.min_price = avg_min
+                comm_row.max_price = avg_max
+                comm_row.market = rep["market"]
+
+        cache_row = (
+            db.query(models.MandiPriceCache)
+            .filter(models.MandiPriceCache.state == state, models.MandiPriceCache.commodity == canonical)
+            .first()
+        )
+        if cache_row:
+            if abs(cache_row.modal_price - avg_modal) > 0.01:
+                cache_row.previous_price = cache_row.modal_price
+            cache_row.min_price = avg_min
+            cache_row.max_price = avg_max
+            cache_row.modal_price = avg_modal
+            cache_row.market = rep["market"]
+            cache_row.district = rep["district"]
+            cache_row.source = "data_gov"
+            cache_row.cached_at = now
+        else:
+            cid = 10000 + (abs(hash(f"{state}_{canonical}")) % 90000)
+            db.add(
+                models.MandiPriceCache(
+                    state=state,
+                    commodity=canonical,
+                    commodity_id=cid,
+                    category=norm_cat,
+                    unit=unit_val,
+                    district=rep["district"],
+                    market=rep["market"],
+                    min_price=avg_min,
+                    max_price=avg_max,
+                    modal_price=avg_modal,
+                    previous_price=avg_modal,
+                    by_products=by_prods,
+                    source="data_gov",
+                    cached_at=now,
+                )
+            )
 
 
 def fetch_and_sync_agmarknet_prices(
     db: Session,
     commodity_name: Optional[str] = None,
     state: str = "Karnataka",
-    limit: int = 30,
+    limit: int = 500,
 ) -> Dict[str, Any]:
     """
-    Fetch live APMC mandi prices from data.gov.in Agmarknet API when DATA_GOV_API_KEY is configured,
-    and upsert into MarketPriceHistory (+ MandiPrice / Commodity).
+    Fetch recent state APMC mandi prices from data.gov.in Agmarknet API in a single batch
+    (filters[state]=<state>&limit=500), map official commodity names to Farm Advisor catalog items,
+    and upsert current year/month rows into MarketPriceHistory (source="agmarknet_live") + ticker cache.
     """
-    if not config.has_data_gov():
-        return {"live": False, "synced_count": 0, "reason": "DATA_GOV_API_KEY not configured", "commodities": []}
+    key_configured = config.has_data_gov()
+    existing_last_sync = _latest_live_sync_at(db, state=state)
+
+    if not key_configured:
+        return {
+            "live": False,
+            "key_configured": False,
+            "state": state,
+            "records_fetched": 0,
+            "commodities_updated": 0,
+            "synced_count": 0,
+            "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
+            "data_source": LIVE_SOURCE_LABEL if existing_last_sync else HISTORICAL_SOURCE_LABEL,
+            "error": "DATA_GOV_API_KEY not configured",
+            "reason": "DATA_GOV_API_KEY not configured",
+            "commodities": [],
+        }
 
     params: Dict[str, Any] = {
         "api-key": config.DATA_GOV_API_KEY,
@@ -406,43 +594,116 @@ def fetch_and_sync_agmarknet_prices(
         "filters[state]": state,
         "limit": limit,
     }
-    if commodity_name:
-        canonical = resolve_canonical_commodity(commodity_name)
-        agmarknet_query = canonical.split(" ")[0].replace("(", "").strip()
-        params["filters[commodity]"] = agmarknet_query
-
     url = f"https://api.data.gov.in/resource/{DATA_GOV_RESOURCE_ID}"
 
     try:
-        timeout = httpx.Timeout(connect=2.5, read=5.0, write=4.0, pool=5.0)
+        timeout = httpx.Timeout(connect=3.0, read=8.0, write=4.0, pool=5.0)
         with httpx.Client(timeout=timeout) as client:
             resp = client.get(url, params=params)
             if resp.status_code != 200:
-                return {"live": False, "synced_count": 0, "reason": f"HTTP {resp.status_code}", "commodities": []}
+                err_msg = f"data.gov.in HTTP {resp.status_code}"
+                try:
+                    err_body = resp.json()
+                    if isinstance(err_body, dict) and (err_body.get("message") or err_body.get("error")):
+                        err_msg = f"{err_msg}: {err_body.get('message') or err_body.get('error')}"
+                except Exception:
+                    pass
+                logger.warning("[Agmarknet Sync] Upstream error for state=%s: %s", state, err_msg)
+                return {
+                    "live": False,
+                    "key_configured": True,
+                    "state": state,
+                    "records_fetched": 0,
+                    "commodities_updated": 0,
+                    "synced_count": 0,
+                    "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
+                    "data_source": LIVE_SOURCE_LABEL if existing_last_sync else HISTORICAL_SOURCE_LABEL,
+                    "error": err_msg,
+                    "reason": err_msg,
+                    "commodities": [],
+                }
             payload = resp.json()
     except Exception as exc:
-        logger.warning("[Agmarknet Sync] Fetch failed for state=%s commodity=%s: %s", state, commodity_name, exc)
-        return {"live": False, "synced_count": 0, "reason": str(exc), "commodities": []}
+        logger.warning("[Agmarknet Sync] Fetch failed for state=%s: %s", state, exc)
+        return {
+            "live": False,
+            "key_configured": True,
+            "state": state,
+            "records_fetched": 0,
+            "commodities_updated": 0,
+            "synced_count": 0,
+            "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
+            "data_source": LIVE_SOURCE_LABEL if existing_last_sync else HISTORICAL_SOURCE_LABEL,
+            "error": str(exc),
+            "reason": str(exc),
+            "commodities": [],
+        }
 
-    records = payload.get("records") or []
+    if isinstance(payload, dict) and (payload.get("status") == "error" or payload.get("error")):
+        err_msg = str(payload.get("message") or payload.get("error") or "Upstream Agmarknet error")
+        return {
+            "live": False,
+            "key_configured": True,
+            "state": state,
+            "records_fetched": 0,
+            "commodities_updated": 0,
+            "synced_count": 0,
+            "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
+            "data_source": LIVE_SOURCE_LABEL if existing_last_sync else HISTORICAL_SOURCE_LABEL,
+            "error": err_msg,
+            "reason": err_msg,
+            "commodities": [],
+        }
+
+    records = (payload.get("records") or []) if isinstance(payload, dict) else []
+    records_fetched = len(records)
     if not records:
-        return {"live": False, "synced_count": 0, "reason": "empty_records", "commodities": []}
+        err_msg = str(payload.get("message") or "No records returned by data.gov.in (key may be activating or market closed)") if isinstance(payload, dict) else "No records returned"
+        return {
+            "live": False,
+            "key_configured": True,
+            "state": state,
+            "records_fetched": 0,
+            "commodities_updated": 0,
+            "synced_count": 0,
+            "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
+            "data_source": LIVE_SOURCE_LABEL if existing_last_sync else HISTORICAL_SOURCE_LABEL,
+            "error": err_msg,
+            "reason": "empty_records",
+            "commodities": [],
+        }
 
-    synced_comms: List[str] = []
+    now = utc_now()
+    cur_year, cur_month = now.year, now.month
     synced_count = 0
+    aggregated_live: Dict[str, List[Dict[str, Any]]] = {}
+
     for rec in records:
-        raw_comm = str(rec.get("commodity") or commodity_name or "").strip()
+        raw_comm = str(rec.get("commodity") or "").strip()
         if not raw_comm:
             continue
         canonical = resolve_canonical_commodity(raw_comm)
-        modal_p = float(rec.get("modal_price") or 0)
+        if not find_catalog_entry(canonical):
+            continue
+
+        try:
+            modal_p = float(rec.get("modal_price") or 0)
+        except (TypeError, ValueError):
+            continue
         if modal_p <= 0:
             continue
-        min_p = float(rec.get("min_price") or modal_p * 0.94)
-        max_p = float(rec.get("max_price") or modal_p * 1.06)
+
+        try:
+            min_p = float(rec.get("min_price") or 0) or round(modal_p * 0.94, 1)
+        except (TypeError, ValueError):
+            min_p = round(modal_p * 0.94, 1)
+        try:
+            max_p = float(rec.get("max_price") or 0) or round(modal_p * 1.06, 1)
+        except (TypeError, ValueError):
+            max_p = round(modal_p * 1.06, 1)
+
         market = str(rec.get("market") or f"{state} APMC").strip()
         district = str(rec.get("district") or "").strip() or "Bengaluru Urban"
-        yr, mo = _parse_arrival_year_month(rec.get("arrival_date"))
 
         upsert_market_price_record(
             db=db,
@@ -453,57 +714,61 @@ def fetch_and_sync_agmarknet_prices(
             market_name=market,
             district=district,
             state=state,
-            year=yr,
-            month=mo,
-            source=LIVE_SOURCE_LABEL,
+            year=cur_year,
+            month=cur_month,
+            source=LIVE_SOURCE_DB_VALUE,
+            commit=False,
         )
-
-        # Keep cross-mandi MandiPrice in sync as well
-        existing_mandi = (
-            db.query(models.MandiPrice)
-            .filter(
-                models.MandiPrice.commodity_name == canonical,
-                models.MandiPrice.market_name == market,
-                models.MandiPrice.state == state,
-            )
-            .first()
-        )
-        if existing_mandi:
-            existing_mandi.min_price = min_p
-            existing_mandi.max_price = max_p
-            existing_mandi.modal_price = modal_p
-        else:
-            db.add(
-                models.MandiPrice(
-                    commodity_name=canonical,
-                    market_name=market,
-                    district=district,
-                    state=state,
-                    min_price=min_p,
-                    max_price=max_p,
-                    modal_price=modal_p,
-                    arrivals_tonnes=0.0,
-                )
-            )
-
-        if state == "Karnataka":
-            comm_row = db.query(models.Commodity).filter(models.Commodity.name == canonical).first()
-            if comm_row:
-                comm_row.previous_price = comm_row.current_price
-                comm_row.current_price = modal_p
-                comm_row.min_price = min_p
-                comm_row.max_price = max_p
-
-        db.commit()
+        aggregated_live.setdefault(canonical, []).append({
+            "market": market,
+            "district": district,
+            "modal": modal_p,
+            "min": min_p,
+            "max": max_p,
+        })
         synced_count += 1
-        if canonical not in synced_comms:
-            synced_comms.append(canonical)
+
+    if aggregated_live:
+        _update_ticker_and_cache(db=db, state=state, aggregated_live=aggregated_live, now=now)
+        db.commit()
+
+    synced_comms = sorted(aggregated_live.keys())
+    latest_sync = _latest_live_sync_at(db, state=state) or (now if synced_count > 0 else None)
 
     return {
         "live": synced_count > 0,
+        "key_configured": True,
+        "state": state,
+        "records_fetched": records_fetched,
+        "commodities_updated": len(synced_comms),
         "synced_count": synced_count,
         "commodities": synced_comms,
+        "last_synced_at": latest_sync.isoformat() if latest_sync else None,
+        "data_source": LIVE_SOURCE_LABEL if (synced_count > 0 or latest_sync) else HISTORICAL_SOURCE_LABEL,
+        "error": None if synced_count > 0 else "No catalog commodities matched upstream records",
     }
+
+
+def sync_if_stale(
+    db: Session,
+    state: str = "Karnataka",
+    max_age_hours: int = LIVE_SYNC_FRESH_HOURS,
+) -> Dict[str, Any]:
+    """Run batch Agmarknet sync only when DATA_GOV_API_KEY is configured and no agmarknet_live row exists within max_age_hours."""
+    if not config.has_data_gov():
+        return {"live": False, "key_configured": False, "skipped": True, "reason": "no_api_key"}
+
+    latest_sync = _latest_live_sync_at(db, state=state)
+    if latest_sync and latest_sync >= utc_now() - timedelta(hours=max_age_hours):
+        return {
+            "live": True,
+            "key_configured": True,
+            "skipped": True,
+            "reason": "fresh_cache",
+            "last_synced_at": latest_sync.isoformat(),
+        }
+
+    return fetch_and_sync_agmarknet_prices(db=db, state=state, limit=500)
 
 
 def get_market_price_history_series(
@@ -511,11 +776,11 @@ def get_market_price_history_series(
     commodity_name: str,
     state: str = "Karnataka",
     years: int = 6,
-    sync_live: bool = False,
+    sync_live: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """
     Build database-backed 5-to-6 year monthly price history & 12-month seasonal average
-    from MarketPriceHistory (preferring Live Agmarknet Synced records for a month when present).
+    from MarketPriceHistory (preferring agmarknet_live records for a month when present).
     """
     canonical = resolve_canonical_commodity(commodity_name)
     cat_entry = find_catalog_entry(canonical) or find_catalog_entry(commodity_name)
@@ -524,8 +789,10 @@ def get_market_price_history_series(
 
     ensure_market_price_history_seeded(db, commodity_name=canonical, state=state)
 
-    if sync_live:
-        fetch_and_sync_agmarknet_prices(db, commodity_name=canonical, state=state, limit=15)
+    if sync_live is True:
+        fetch_and_sync_agmarknet_prices(db, state=state, limit=500)
+    elif sync_live is None:
+        sync_if_stale(db, state=state, max_age_hours=LIVE_SYNC_FRESH_HOURS)
 
     rows = (
         db.query(models.MarketPriceHistory)
@@ -550,7 +817,7 @@ def get_market_price_history_series(
         min_yr = max_yr - years + 1
         rows = [r for r in rows if r.year >= min_yr]
 
-    # Group by (year, month); prefer Live Agmarknet Synced entries over historical baseline for that month
+    # Group by (year, month); prefer agmarknet_live entries over historical baseline for that month
     grouped: Dict[Tuple[int, int], List[models.MarketPriceHistory]] = {}
     for r in rows:
         grouped.setdefault((r.year, r.month), []).append(r)
@@ -565,16 +832,16 @@ def get_market_price_history_series(
     monthly_aggregates: Dict[str, List[float]] = {m: [] for m in MONTH_NAMES}
     peak_months = set()
     drop_months = set()
-    has_live_sync = False
+    has_commodity_live = False
     latest_recorded_at: Optional[datetime] = None
     primary_market = None
 
     for (yr, mo) in sorted(grouped.keys()):
         bucket = grouped[(yr, mo)]
-        live_rows = [b for b in bucket if b.source == LIVE_SOURCE_LABEL]
+        live_rows = [b for b in bucket if is_live_source(b.source)]
         chosen = live_rows if live_rows else bucket
         if live_rows:
-            has_live_sync = True
+            has_commodity_live = True
 
         modal_avg = round(sum(b.modal_price_inr for b in chosen) / len(chosen), 1)
         min_avg = round(sum(b.min_price_inr for b in chosen) / len(chosen), 1)
@@ -605,7 +872,7 @@ def get_market_price_history_series(
             "avg_price": modal_avg,
             "market_name": rep.market_name,
             "district": rep.district,
-            "source": LIVE_SOURCE_LABEL if live_rows else rep.source,
+            "source": rep.source,
             "recorded_at": rep.recorded_at.isoformat() if rep.recorded_at else None,
             "is_peak": is_p,
             "is_drop": is_d,
@@ -623,13 +890,17 @@ def get_market_price_history_series(
                 "is_drop": m_name in drop_months,
             })
 
+    state_live_at = _latest_live_sync_at(db, state=state)
+    has_live_sync = bool(has_commodity_live or state_live_at is not None)
+    effective_synced_at = state_live_at or latest_recorded_at
+
     return {
         "commodity": canonical,
         "state": state,
         "market_name": primary_market or "APMC Yeshwanthpur",
         "data_source": LIVE_SOURCE_LABEL if has_live_sync else HISTORICAL_SOURCE_LABEL,
         "has_live_sync": has_live_sync,
-        "last_synced_at": latest_recorded_at.isoformat() if latest_recorded_at else None,
+        "last_synced_at": effective_synced_at.isoformat() if effective_synced_at else None,
         "history": history,
         "monthly_pattern": monthly_pattern,
         "peak_months": sorted(peak_months, key=lambda m: MONTH_NAMES.index(m)),
