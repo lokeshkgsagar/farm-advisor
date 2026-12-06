@@ -765,3 +765,69 @@ def test_ipv4_transport_and_enam_fallback_on_errno_113(markets_test_env, monkeyp
         assert onion_row.modal_price_inr == 2300.0
     finally:
         db.close()
+
+
+def test_duplicate_lots_same_mandi_same_day_deduplicate_without_integrity_error(markets_test_env, monkeypatch):
+    """Multiple variety/grade lots for the same (commodity, state, market_name, arrival_date) coalesce cleanly without UNIQUE constraint error."""
+    client, SessionMaker = markets_test_env
+    monkeypatch.setattr(config, "DATA_GOV_API_KEY", "test-dup-key")
+
+    duplicate_batch = [
+        {
+            "state": "Karnataka",
+            "district": "Davanagere",
+            "market": "Channagiri APMC",
+            "commodity": "Arecanut(Betelnut/Supari)",
+            "variety": "Chali",
+            "arrival_date": "07/12/2026",
+            "min_price": "48000",
+            "max_price": "53000",
+            "modal_price": "51000",
+        },
+        {
+            "state": "Karnataka",
+            "district": "Davanagere",
+            "market": "Channagiri APMC",
+            "commodity": "Arecanut(Betelnut/Supari)",
+            "variety": "Bette",
+            "arrival_date": "07/12/2026",
+            "min_price": "46000",
+            "max_price": "55000",
+            "modal_price": "53000",
+        },
+    ]
+
+    # First ingest with 2 lots for the exact same (commodity, state, market, arrival_date)
+    r1 = client.post(
+        "/api/markets/ingest-agmarknet",
+        json={"state": "Karnataka", "records": duplicate_batch},
+        headers={"X-Sync-Key": "test-dup-key"},
+    )
+    assert r1.status_code == 200
+    assert r1.json()["live"] is True
+    assert r1.json()["synced_count"] == 1
+
+    # Re-ingest same date with updated modal prices -> ON CONFLICT DO UPDATE succeeds cleanly
+    duplicate_batch[0]["modal_price"] = "52000"
+    duplicate_batch[1]["modal_price"] = "54000"
+    r2 = client.post(
+        "/api/markets/ingest-agmarknet",
+        json={"state": "Karnataka", "records": duplicate_batch},
+        headers={"X-Sync-Key": "test-dup-key"},
+    )
+    assert r2.status_code == 200
+    assert r2.json()["live"] is True
+
+    db = SessionMaker()
+    try:
+        rows = db.query(models.MarketPriceHistory).filter(
+            models.MarketPriceHistory.commodity == "Areca Nut (Chali)",
+            models.MarketPriceHistory.market_name == "Channagiri APMC",
+            models.MarketPriceHistory.arrival_date == date(2026, 12, 7),
+        ).all()
+        assert len(rows) == 1
+        assert rows[0].min_price_inr == 46000.0
+        assert rows[0].max_price_inr == 55000.0
+        assert rows[0].modal_price_inr == 53000.0
+    finally:
+        db.close()

@@ -22,6 +22,8 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import httpx
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 import config
@@ -351,16 +353,29 @@ def upsert_market_price_record(
     if min_val > max_val:
         min_val, max_val = max_val, min_val
 
-    existing = (
-        db.query(models.MarketPriceHistory)
-        .filter(
-            models.MarketPriceHistory.commodity == canonical,
-            models.MarketPriceHistory.state == state,
-            models.MarketPriceHistory.market_name == mkt,
-            models.MarketPriceHistory.arrival_date == parsed_date,
-        )
-        .first()
+    existing = next(
+        (
+            obj
+            for obj in db.new
+            if isinstance(obj, models.MarketPriceHistory)
+            and obj.commodity == canonical
+            and obj.state == state
+            and obj.market_name == mkt
+            and obj.arrival_date == parsed_date
+        ),
+        None,
     )
+    if existing is None:
+        existing = (
+            db.query(models.MarketPriceHistory)
+            .filter(
+                models.MarketPriceHistory.commodity == canonical,
+                models.MarketPriceHistory.state == state,
+                models.MarketPriceHistory.market_name == mkt,
+                models.MarketPriceHistory.arrival_date == parsed_date,
+            )
+            .first()
+        )
     if existing:
         existing.district = dist
         existing.year = yr
@@ -392,6 +407,113 @@ def upsert_market_price_record(
         db.commit()
         db.refresh(row)
     return row
+
+
+def _deduplicate_and_upsert_observations(
+    db: Session,
+    observations: List[Dict[str, Any]],
+    source: str,
+    now: datetime,
+) -> Dict[str, Dict[str, List[Dict[str, Any]]]]:
+    """
+    Deduplicate incoming mandi observations in memory by (commodity, state, market, arrival_date)
+    and perform a dialect-aware ON CONFLICT DO UPDATE upsert (or safe query-and-update fallback)
+    so multi-lot records on the same day never trigger UNIQUE constraint failures.
+    Returns {state: {commodity: [entry, ...]}}.
+    """
+    deduped: Dict[Tuple[str, str, str, date], Dict[str, Any]] = {}
+    for obs in observations:
+        key = (obs["commodity"], obs["state"], obs["market"], obs["arrival_date"])
+        prev = deduped.get(key)
+        if prev is None:
+            deduped[key] = {
+                "commodity": obs["commodity"],
+                "state": obs["state"],
+                "market": obs["market"],
+                "district": obs["district"],
+                "arrival_date": obs["arrival_date"],
+                "min": obs["min"],
+                "max": obs["max"],
+                "modal_sum": obs["modal"],
+                "modal_count": 1,
+                "modal": obs["modal"],
+            }
+        else:
+            prev["min"] = round(min(prev["min"], obs["min"]), 1)
+            prev["max"] = round(max(prev["max"], obs["max"]), 1)
+            prev["modal_sum"] += obs["modal"]
+            prev["modal_count"] += 1
+            prev["modal"] = round(prev["modal_sum"] / prev["modal_count"], 1)
+            if obs["district"] and obs["district"] != "Bengaluru Urban":
+                prev["district"] = obs["district"]
+
+    if not deduped:
+        return {}
+
+    dialect_name = db.bind.dialect.name if db.bind is not None else ""
+    upsert_rows = [
+        {
+            "commodity": item["commodity"],
+            "market_name": item["market"],
+            "district": item["district"],
+            "state": item["state"],
+            "arrival_date": item["arrival_date"],
+            "year": item["arrival_date"].year,
+            "month": item["arrival_date"].month,
+            "modal_price_inr": item["modal"],
+            "min_price_inr": item["min"],
+            "max_price_inr": item["max"],
+            "source": source,
+            "recorded_at": now,
+        }
+        for item in deduped.values()
+    ]
+
+    if dialect_name in ("sqlite", "postgresql"):
+        insert_fn = sqlite_insert if dialect_name == "sqlite" else pg_insert
+        for row_vals in upsert_rows:
+            stmt = insert_fn(models.MarketPriceHistory).values(**row_vals)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["commodity", "state", "market_name", "arrival_date"],
+                set_={
+                    "district": stmt.excluded.district,
+                    "year": stmt.excluded.year,
+                    "month": stmt.excluded.month,
+                    "modal_price_inr": stmt.excluded.modal_price_inr,
+                    "min_price_inr": stmt.excluded.min_price_inr,
+                    "max_price_inr": stmt.excluded.max_price_inr,
+                    "source": stmt.excluded.source,
+                    "recorded_at": stmt.excluded.recorded_at,
+                },
+            )
+            db.execute(stmt)
+    else:
+        for item in deduped.values():
+            upsert_market_price_record(
+                db=db,
+                commodity=item["commodity"],
+                modal_price_inr=item["modal"],
+                min_price_inr=item["min"],
+                max_price_inr=item["max"],
+                market_name=item["market"],
+                district=item["district"],
+                state=item["state"],
+                arrival_date=item["arrival_date"],
+                source=source,
+                commit=False,
+            )
+
+    aggregated_by_state: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
+    for item in deduped.values():
+        aggregated_by_state.setdefault(item["state"], {}).setdefault(item["commodity"], []).append({
+            "market": item["market"],
+            "district": item["district"],
+            "arrival_date": item["arrival_date"],
+            "modal": item["modal"],
+            "min": item["min"],
+            "max": item["max"],
+        })
+    return aggregated_by_state
 
 
 def _latest_live_sync_at(db: Session, state: Optional[str] = None) -> Optional[datetime]:
@@ -511,13 +633,13 @@ def ingest_agmarknet_records(
     upstream_source: str = "data.gov.in",
 ) -> Dict[str, Any]:
     """
-    Validate, normalize official Agmarknet/e-NAM commodity names, and upsert real mandi observations
-    into MarketPriceHistory (source='agmarknet_live') + MandiPrice + Commodity ticker + MandiPriceCache.
+    Validate, normalize official Agmarknet/e-NAM commodity names, deduplicate by
+    (commodity, state, market_name, arrival_date), and safely upsert into MarketPriceHistory
+    (source='agmarknet_live') + MandiPrice + Commodity ticker + MandiPriceCache.
     """
     now = utc_now()
-    synced_count = 0
-    aggregated_live: Dict[str, List[Dict[str, Any]]] = {}
     effective_key_configured = config.has_data_gov() if key_configured is None else bool(key_configured)
+    parsed_observations: List[Dict[str, Any]] = []
 
     for rec in records or []:
         if not isinstance(rec, dict):
@@ -543,20 +665,9 @@ def ingest_agmarknet_records(
         raw_date = rec.get("arrival_date") or rec.get("created_at") or rec.get("date")
         arr_date = parse_arrival_date(raw_date, fallback=now.date()) or now.date()
 
-        upsert_market_price_record(
-            db=db,
-            commodity=canonical,
-            modal_price_inr=modal_p,
-            min_price_inr=min_p,
-            max_price_inr=max_p,
-            market_name=market,
-            district=district,
-            state=rec_state,
-            arrival_date=arr_date,
-            source=LIVE_SOURCE_DB_VALUE,
-            commit=False,
-        )
-        aggregated_live.setdefault(canonical, []).append({
+        parsed_observations.append({
+            "commodity": canonical,
+            "state": rec_state,
             "market": market,
             "district": district,
             "arrival_date": arr_date,
@@ -564,13 +675,60 @@ def ingest_agmarknet_records(
             "min": min_p,
             "max": max_p,
         })
-        synced_count += 1
 
-    if aggregated_live:
-        _update_ticker_and_cache(db=db, state=state, aggregated_live=aggregated_live, now=now)
+    if not parsed_observations:
+        existing_last_sync = _latest_live_sync_at(db, state=state)
+        return {
+            "live": False,
+            "key_configured": effective_key_configured,
+            "state": state,
+            "upstream_source": upstream_source,
+            "records_fetched": len(records or []),
+            "commodities_updated": 0,
+            "synced_count": 0,
+            "commodities": [],
+            "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
+            "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
+            "error": "No catalog commodities matched upstream records",
+        }
+
+    synced_comms_set = set()
+    synced_count = 0
+    try:
+        aggregated_by_state = _deduplicate_and_upsert_observations(
+            db=db,
+            observations=parsed_observations,
+            source=LIVE_SOURCE_DB_VALUE,
+            now=now,
+        )
+        for st, agg in aggregated_by_state.items():
+            _update_ticker_and_cache(db=db, state=st, aggregated_live=agg, now=now)
+            for comm, entries in agg.items():
+                synced_comms_set.add(comm)
+                synced_count += len(entries)
         db.commit()
+    except Exception as exc:
+        logger.warning("[Agmarknet Ingest] DB upsert failed gracefully (rolled back): %s", exc)
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        existing_last_sync = _latest_live_sync_at(db, state=state)
+        return {
+            "live": False,
+            "key_configured": effective_key_configured,
+            "state": state,
+            "upstream_source": upstream_source,
+            "records_fetched": len(records or []),
+            "commodities_updated": 0,
+            "synced_count": 0,
+            "commodities": [],
+            "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
+            "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
+            "error": str(exc),
+        }
 
-    synced_comms = sorted(aggregated_live.keys())
+    synced_comms = sorted(synced_comms_set)
     latest_sync = _latest_live_sync_at(db, state=state) or (now if synced_count > 0 else None)
 
     return {
@@ -872,11 +1030,9 @@ def import_agmarknet_csv(
         raise ValueError("CSV must contain Commodity and Modal Price columns from Agmarknet")
 
     now = utc_now()
-    imported_count = 0
     skipped_count = 0
-    imported_comms = set()
+    parsed_observations: List[Dict[str, Any]] = []
     dates_seen: List[date] = []
-    aggregated_by_state: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
 
     for row in reader:
         norm_row = {
@@ -934,23 +1090,9 @@ def import_agmarknet_csv(
         market = _pick_csv_field(norm_row, ("market", "market name", "apmc"), ("market",)) or f"{row_state} APMC"
         district = _pick_csv_field(norm_row, ("district", "district name"), ("district",)) or "Bengaluru Urban"
 
-        upsert_market_price_record(
-            db=db,
-            commodity=canonical,
-            modal_price_inr=modal_p,
-            min_price_inr=min_p,
-            max_price_inr=max_p,
-            market_name=market,
-            district=district,
-            state=row_state,
-            arrival_date=arr_date,
-            source=CSV_SOURCE_DB_VALUE,
-            commit=False,
-        )
-        imported_count += 1
-        imported_comms.add(canonical)
-        dates_seen.append(arr_date)
-        aggregated_by_state.setdefault(row_state, {}).setdefault(canonical, []).append({
+        parsed_observations.append({
+            "commodity": canonical,
+            "state": row_state,
             "market": market,
             "district": district,
             "arrival_date": arr_date,
@@ -958,10 +1100,22 @@ def import_agmarknet_csv(
             "min": min_p,
             "max": max_p,
         })
+        dates_seen.append(arr_date)
 
-    if imported_count > 0:
+    imported_count = 0
+    imported_comms = set()
+    if parsed_observations:
+        aggregated_by_state = _deduplicate_and_upsert_observations(
+            db=db,
+            observations=parsed_observations,
+            source=CSV_SOURCE_DB_VALUE,
+            now=now,
+        )
         for st, agg in aggregated_by_state.items():
             _update_ticker_and_cache(db=db, state=st, aggregated_live=agg, now=now)
+            for comm, entries in agg.items():
+                imported_comms.add(comm)
+                imported_count += len(entries)
         db.commit()
 
     return {

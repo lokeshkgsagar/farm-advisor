@@ -69,10 +69,27 @@ def alerts_test_env(monkeypatch):
     monkeypatch.setattr(database, "engine", test_engine)
     monkeypatch.setattr(database, "SessionLocal", TestingSessionLocal)
     monkeypatch.setattr(config, "GEMINI_API_KEY", "")
+    monkeypatch.setattr(config, "DATA_GOV_API_KEY", "")
+    monkeypatch.delenv("DATA_GOV_API_KEY", raising=False)
     monkeypatch.setattr(config, "WHATSAPP_ACCESS_TOKEN", "")
     monkeypatch.setattr(config, "WHATSAPP_PHONE_NUMBER_ID", "")
     monkeypatch.delenv("CRON_SECRET", raising=False)
     monkeypatch.setattr(config, "CRON_SECRET", "")
+    monkeypatch.setattr(
+        alerts.agmarknet,
+        "fetch_and_sync_agmarknet_prices",
+        lambda db=None, state="Karnataka", limit=500, **kwargs: {
+            "live": False,
+            "key_configured": False,
+            "state": state,
+            "records_fetched": 0,
+            "commodities_updated": 0,
+            "synced_count": 0,
+            "commodities": [],
+            "skipped": True,
+            "reason": "offline_test_stub",
+        },
+    )
 
     app.dependency_overrides[database.get_db] = override_get_db
     try:

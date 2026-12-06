@@ -1241,6 +1241,10 @@ async def dispatch_daily_alerts(
         agmarknet_sync_res = agmarknet.fetch_and_sync_agmarknet_prices(db=db, state="Karnataka", limit=500)
     except Exception as exc:
         logger.warning("[Daily Dispatch] Agmarknet live sync failed gracefully: %s", exc)
+        try:
+            db.rollback()
+        except Exception:
+            pass
         agmarknet_sync_res = {"live": False, "synced_count": 0, "reason": str(exc), "commodities": []}
 
     scheme_res = await dispatch_whatsapp_alerts(
