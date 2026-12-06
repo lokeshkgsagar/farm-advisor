@@ -5368,6 +5368,61 @@ export const TRANSLATIONS = {
     mr: 'स्रोत: ॲगमार्कनेट व कर्नाटक राज्य कृषी पणन मंडळ (KSAMB)',
     ml: 'ഉറവിടം: അഗ്‌മാർക്‌നെറ്റ് & കർണാടക സംസ്ഥാന കാർഷിക വിപണന ബോർഡ് (KSAMB)',
   },
+  markets_apmc_comparison_title: {
+    en: 'Across {state} APMCs (Live Real Rates)',
+    kn: '{state} ಎಪಿಎಂಸಿ ಮಾರುಕಟ್ಟೆಗಳ ನೈಜ ದರಗಳು',
+    hi: '{state} एपीएमसी मंडियों के वास्तविक भाव',
+  },
+  markets_recorded_history_title: {
+    en: 'Recorded Price History (Real Synced Data)',
+    kn: 'ದಾಖಲಾದ ನೈಜ ಬೆಲೆ ಇತಿಹಾಸ (Agmarknet)',
+    hi: 'दर्ज वास्तविक मूल्य इतिहास (Agmarknet)',
+  },
+  markets_view_across_apmcs: {
+    en: 'Across APMCs',
+    kn: 'ಎಪಿಎಂಸಿ ಹೋಲಿಕೆ',
+    hi: 'मंडी तुलना',
+  },
+  markets_view_recorded_history: {
+    en: 'Recorded History',
+    kn: 'ದಾಖಲಾದ ಇತಿಹಾಸ',
+    hi: 'दर्ज इतिहास',
+  },
+  markets_min_max_spread: {
+    en: 'Min–Max Spread',
+    kn: 'ಕನಿಷ್ಠ–ಗರಿಷ್ಠ ವ್ಯತ್ಯಾಸ',
+    hi: 'न्यूनतम–अधिकतम अंतर',
+  },
+  markets_awaiting_sync: {
+    en: 'Awaiting Sync',
+    kn: 'ಸಿಂಕ್ ನಿರೀಕ್ಷಿಸಲಾಗಿದೆ',
+    hi: 'सिंक प्रतीक्षारत',
+  },
+  markets_apmcs_reporting: {
+    en: 'APMC(s) reporting',
+    kn: 'ಎಪಿಎಂಸಿ ವರದಿಗಳು',
+    hi: 'एपीएमसी रिपोर्टिंग',
+  },
+  markets_recorded_history_table_title: {
+    en: 'Recorded Daily Mandi Observations',
+    kn: 'ದಾಖಲಾದ ದೈನಂದಿನ ಮಂಡಿ ದರಗಳು',
+    hi: 'दर्ज दैनिक मंडी भाव',
+  },
+  markets_recorded_history_table_subtitle: {
+    en: 'Verified Agmarknet arrival dates stored in PostgreSQL',
+    kn: 'ಪೋಸ್ಟ್‌ಗ್ರೆಸ್‌ನಲ್ಲಿ ಸಂಗ್ರಹಿಸಲಾದ ನೈಜ ಎಪಿಎಂಸಿ ದಿನಾಂಕಗಳು',
+    hi: 'डेटाबेस में सहेजे गए वास्तविक एगमार्कनेट भाव',
+  },
+  markets_col_apmcs: {
+    en: 'APMCs',
+    kn: 'ಎಪಿಎಂಸಿಗಳು',
+    hi: 'मंडियाँ',
+  },
+  markets_latest: {
+    en: 'Latest',
+    kn: 'ಇತ್ತೀಚಿನದು',
+    hi: 'नवीनतम',
+  },
 }
 
 export const COMMODITY_NAMES = {

@@ -66,94 +66,9 @@ def seed_commodities(db):
     db.commit()
 
 
-def seed_cross_mandi_prices(db):
-    existing_pairs = {
-        (m.commodity_name, m.market_name, m.state)
-        for m in db.query(models.MandiPrice.commodity_name, models.MandiPrice.market_name, models.MandiPrice.state).all()
-    }
-    for item in PAN_INDIA_COMMODITIES:
-        base = item["current_price"]
-        for idx, rm in enumerate(item.get("regional_markets", [])):
-            key = (item["name"], rm["market"], rm["state"])
-            if key in existing_pairs:
-                continue
-            modal = round(base * rm.get("mult", 1.0), 1)
-            db.add(models.MandiPrice(
-                commodity_name=item["name"],
-                market_name=rm["market"],
-                district=rm["district"],
-                state=rm["state"],
-                min_price=round(modal * 0.92, 1),
-                max_price=round(modal * 1.08, 1),
-                modal_price=modal,
-                arrivals_tonnes=round(25.0 + idx * 14.5, 1),
-            ))
-            existing_pairs.add(key)
-    db.commit()
-
-
-def seed_two_week_history(db):
-    existing_comms = {
-        row[0] for row in db.query(models.TwoWeekHistory.commodity_name).distinct().all()
-    }
-    today = datetime.now()
-    for item in PAN_INDIA_COMMODITIES:
-        if item["name"] in existing_comms:
-            continue
-        cur = item["current_price"]
-        spread = round(cur * 0.03, 1)
-        for offset in range(14):  # 0 is today, 13 is 13 days ago
-            dt = today - timedelta(days=offset)
-            factor = 1.0 - (offset * 0.0025) + (random.uniform(-0.012, 0.012) if offset > 0 else 0.0)
-            modal = round(cur * factor, 1)
-            db.add(models.TwoWeekHistory(
-                state=item.get("state", "Karnataka"),
-                commodity_name=item["name"],
-                day_offset=offset,
-                date_str=dt.strftime("%d %b"),
-                min_price=round(modal - spread, 1),
-                max_price=round(modal + spread * 1.2, 1),
-                modal_price=modal,
-            ))
-    db.commit()
-
-
-def seed_seasonal_prices(db):
-    existing_comms = {
-        row[0] for row in db.query(models.SeasonalHistoricalPrice.commodity_name).distinct().all()
-    }
-    month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    years = [2021, 2022, 2023, 2024, 2025, 2026]
-
-    for item in PAN_INDIA_COMMODITIES:
-        comm_name = item["name"]
-        if comm_name in existing_comms:
-            continue
-        cfg = item.get("seasonal")
-        if not cfg:
-            continue
-        state_name = item.get("state", "Karnataka")
-        for y_idx, y in enumerate(years):
-            annual_base = cfg["base_2021"] + (y_idx * cfg["annual_growth"])
-            max_m = 11 if y == 2026 else 12
-            for m in range(1, max_m + 1):
-                mult = cfg["multipliers"][m - 1]
-                price = round(annual_base * mult, 0)
-                is_pk = (m in cfg["peak_months"])
-                is_dp = (m in cfg["drop_months"])
-                note = cfg["peak_note"] if is_pk else (cfg["drop_note"] if is_dp else "Steady inter-seasonal trading")
-                db.add(models.SeasonalHistoricalPrice(
-                    state=state_name,
-                    commodity_name=comm_name,
-                    year=y,
-                    month=m,
-                    month_name=month_names[m - 1],
-                    avg_price=price,
-                    is_peak=is_pk,
-                    is_drop=is_dp,
-                    season_note=note,
-                ))
-    db.commit()
+def cleanup_synthetic_market_data(db):
+    """Purge any synthetic/seeded price trajectories and keep only real Agmarknet records."""
+    agmarknet.purge_synthetic_market_price_history(db)
 
 
 def seed_news_articles(db):
@@ -3394,19 +3309,12 @@ def seed_shop_inventory(db):
     db.commit()
 
 
-def seed_market_price_history(db):
-    agmarknet.ensure_market_price_history_seeded(db)
-
-
 def seed():
     db = SessionLocal()
     try:
         seed_users(db)
         seed_commodities(db)
-        seed_cross_mandi_prices(db)
-        seed_two_week_history(db)
-        seed_seasonal_prices(db)
-        seed_market_price_history(db)
+        cleanup_synthetic_market_data(db)
         seed_news_articles(db)
         seed_dairy_module(db)
         seed_dairy_members(db)

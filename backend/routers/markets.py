@@ -1,18 +1,16 @@
 """
-Commodity Market Analytics & 6-Year Historical Trends Router — Pan-Indian APMC Multi-State.
-Handles 14-day daily price history, cross-mandi APMC selling price comparisons,
-and 6-year seasonal price trends (2021-2026) across Karnataka and other Indian states.
+Commodity Market Analytics Router — 100% Real Agmarknet APMC Data.
+Handles:
+- Live Karnataka/State APMC batch sync from data.gov.in (POST /api/markets/sync-live)
+- Admin-protected official Agmarknet CSV import (POST /api/markets/import-agmarknet-csv)
+- Real recorded APMC price history & across-mandi live comparison (GET /api/markets/history & GET /api/markets/{commodity_name})
+Zero synthetic or formula-based price curves.
 """
 import logging
 import threading
-import time
-import random
 from typing import Optional, List, Dict, Any
-from datetime import datetime, timedelta
-import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
 
 from database import get_db, SessionLocal, utc_now
 import models
@@ -23,7 +21,6 @@ from market_i18n import (
     localize_storage_text,
     to_short_lang,
     translate_commodity_name,
-    translate_months_in_text,
     translate_unit,
 )
 from location_service import resolve_state
@@ -32,6 +29,7 @@ from commodity_catalog import (
     find_catalog_entry,
     normalize_category,
 )
+from routers.auth import require_role
 from services import agmarknet
 
 logger = logging.getLogger("markets")
@@ -43,91 +41,7 @@ COMMODITY_ALIASES = dict(EXPANDED_ALIASES)
 
 def _resolve_commodity_name(name: str) -> str:
     cleaned = name.strip().lower()
-    return COMMODITY_ALIASES.get(cleaned, name.strip())
-
-
-# Realistic regional mandis per state
-STATE_REGIONAL_MANDIS: Dict[str, List[Dict[str, str]]] = {
-    "Telangana": [
-        {"market": "Bowenpally APMC", "district": "Hyderabad"},
-        {"market": "Gaddiannaram APMC", "district": "Hyderabad"},
-        {"market": "Enumamula APMC", "district": "Warangal"},
-        {"market": "Nizamabad APMC", "district": "Nizamabad"},
-        {"market": "Khammam APMC", "district": "Khammam"},
-        {"market": "Suryapet APMC", "district": "Suryapet"},
-        {"market": "Karimnagar APMC", "district": "Karimnagar"},
-    ],
-    "Maharashtra": [
-        {"market": "Lasalgaon APMC", "district": "Nashik"},
-        {"market": "Vashi APMC", "district": "Navi Mumbai"},
-        {"market": "Latur APMC", "district": "Latur"},
-        {"market": "Akola APMC", "district": "Akola"},
-        {"market": "Pune Gultekdi APMC", "district": "Pune"},
-        {"market": "Nagpur APMC", "district": "Nagpur"},
-    ],
-    "Tamil Nadu": [
-        {"market": "Koyambedu Wholesale", "district": "Chennai"},
-        {"market": "Pollachi Regulated Market", "district": "Coimbatore"},
-        {"market": "Erode Agricultural Market", "district": "Erode"},
-        {"market": "Thanjavur Yard", "district": "Thanjavur"},
-        {"market": "Trichy Gandhi Market", "district": "Tiruchirappalli"},
-        {"market": "Madurai Mattuthavani", "district": "Madurai"},
-    ],
-    "Andhra Pradesh": [
-        {"market": "Guntur Mirchi Yard", "district": "Guntur"},
-        {"market": "Tenali APMC", "district": "Guntur"},
-        {"market": "Kurnool APMC", "district": "Kurnool"},
-        {"market": "Ananthapur Market", "district": "Anantapur"},
-        {"market": "Madanapalle Yard", "district": "Annamayya"},
-        {"market": "Rajahmundry APMC", "district": "East Godavari"},
-    ],
-    "Punjab": [
-        {"market": "Khanna Mandi", "district": "Ludhiana"},
-        {"market": "Amritsar Grain Market", "district": "Amritsar"},
-        {"market": "Bathinda Mandi", "district": "Bathinda"},
-        {"market": "Patiala Grain Market", "district": "Patiala"},
-        {"market": "Jalandhar APMC", "district": "Jalandhar"},
-        {"market": "Hoshiarpur Mandi", "district": "Hoshiarpur"},
-    ],
-    "Uttar Pradesh": [
-        {"market": "Lucknow Dubagga Mandi", "district": "Lucknow"},
-        {"market": "Agra APMC", "district": "Agra"},
-        {"market": "Kanpur Grain Market", "district": "Kanpur"},
-        {"market": "Varanasi Mandi", "district": "Varanasi"},
-        {"market": "Mathura APMC", "district": "Mathura"},
-        {"market": "Muzaffarnagar Mandi", "district": "Muzaffarnagar"},
-    ],
-    "Gujarat": [
-        {"market": "Rajkot APMC", "district": "Rajkot"},
-        {"market": "Gondal APMC", "district": "Rajkot"},
-        {"market": "Unjha APMC", "district": "Mehsana"},
-        {"market": "Ahmedabad APMC", "district": "Ahmedabad"},
-        {"market": "Surat APMC", "district": "Surat"},
-        {"market": "Palanpur APMC", "district": "Banaskantha"},
-    ],
-    "West Bengal": [
-        {"market": "Kolkata Koley Market", "district": "Kolkata"},
-        {"market": "Bardhaman APMC", "district": "Purba Bardhaman"},
-        {"market": "Hooghly Singur Mandi", "district": "Hooghly"},
-        {"market": "Nadia Mandi", "district": "Nadia"},
-        {"market": "Siliguri Regulated Market", "district": "Darjeeling"},
-    ],
-    "Kerala": [
-        {"market": "Kochi Market", "district": "Ernakulam"},
-        {"market": "Kozhikode Wholesale", "district": "Kozhikode"},
-        {"market": "Kottayam APMC", "district": "Kottayam"},
-        {"market": "Thrissur Sakthan Market", "district": "Thrissur"},
-        {"market": "Vandanmedu Spices Yard", "district": "Idukki"},
-    ],
-    "Karnataka": [
-        {"market": "APMC Yeshwanthpur", "district": "Bengaluru Urban"},
-        {"market": "Channagiri APMC", "district": "Davanagere"},
-        {"market": "Shivamogga APMC", "district": "Shivamogga"},
-        {"market": "Mysuru Bandipalya APMC", "district": "Mysuru"},
-        {"market": "Davanagere APMC", "district": "Davanagere"},
-        {"market": "Sirsi APMC", "district": "Uttara Kannada"},
-    ],
-}
+    return COMMODITY_ALIASES.get(cleaned, agmarknet.resolve_canonical_commodity(name))
 
 
 def _fetch_agmarknet_prices(commodity_name: str, state: str = "Karnataka", db: Optional[Session] = None) -> bool:
@@ -176,8 +90,8 @@ def sync_live_agmarknet(
 ):
     """
     Trigger a live batch sync from data.gov.in Agmarknet API (filters[state]=<state>&limit=500),
-    upsert matched Karnataka/state crops into MarketPriceHistory (source='agmarknet_live') and
-    the live ticker cache, and return clear sync diagnostics.
+    upsert matched crops into MarketPriceHistory (source='agmarknet_live') and
+    the live ticker cache, and return sync diagnostics.
     """
     canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
     return agmarknet.fetch_and_sync_agmarknet_prices(
@@ -185,6 +99,31 @@ def sync_live_agmarknet(
         state=canonical_state,
         limit=limit,
     )
+
+
+@router.post("/import-agmarknet-csv")
+async def import_agmarknet_csv_endpoint(
+    file: UploadFile = File(..., description="Official CSV exported from agmarknet.gov.in"),
+    state: str = Form("Karnataka", description="Default state if not present in CSV"),
+    db: Session = Depends(get_db),
+    _current_admin: Dict[str, Any] = Depends(require_role("admin")),
+):
+    """
+    Admin-only endpoint to import official multi-year CSV records downloaded from agmarknet.gov.in
+    into MarketPriceHistory (source='agmarknet_official_csv') without synthetic generation.
+    """
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=422, detail="Uploaded CSV file is empty.")
+    try:
+        text_content = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text_content = raw.decode("latin-1")
+
+    try:
+        return agmarknet.import_agmarknet_csv(db=db, csv_text=text_content, default_state=state)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/history")
@@ -195,13 +134,14 @@ def get_market_history(
     location_name: Optional[str] = Query(None, description="Location name"),
     lat: Optional[float] = Query(None),
     lon: Optional[float] = Query(None),
-    years: int = Query(6, ge=1, le=10),
+    years: int = Query(6, ge=1, le=20),
     sync_live: Optional[bool] = Query(None, description="Force live Agmarknet sync (True), skip (False), or auto 6h TTL (None)"),
     db: Session = Depends(get_db),
 ):
     """
-    Return database-backed 2021-2026 APMC monthly price history and 12-month seasonal averages
-    from MarketPriceHistory, auto-syncing with data.gov.in Agmarknet if stale (>6h) when configured.
+    Return 100% real recorded APMC observations from MarketPriceHistory
+    (only rows with source in ('agmarknet_live', 'agmarknet_official_csv')),
+    auto-syncing with data.gov.in Agmarknet if stale (>6h) when configured.
     """
     canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
     canonical_name = _resolve_commodity_name(commodity)
@@ -285,12 +225,11 @@ def get_commodity_analytics(
     db: Session = Depends(get_db)
 ):
     """
-    Returns complete commodity market analytics:
-    1. Basic metadata & current rate
-    2. Past 2-Week daily price history (14 days min, max, modal)
-    3. Cross-Mandi selling price comparison across regional APMC markets for that state
-    4. 5-to-6 Year seasonal monthly price trends (2021-2026) with peak & drop months highlighted
-    5. Actionable selling timing recommendations for farmers localized in requested language
+    Returns 100% real Agmarknet commodity market analytics:
+    1. Basic metadata & dynamically computed current modal rate / min-max spread
+    2. Real cross-mandi selling price comparison across reporting APMCs for the latest recorded date
+    3. Real recorded daily/monthly history stored in PostgreSQL (agmarknet_live / agmarknet_official_csv)
+    4. Farmer selling advisory dynamically computed from the real fetched mandi records
     """
     raw_lang = lang or language or "kn-IN"
     norm_lang = language_config.normalize_language_code(raw_lang, default="en-IN")
@@ -301,10 +240,10 @@ def get_commodity_analytics(
     if cat_entry:
         canonical_name = cat_entry["name"]
 
-    # Sprint 4: Try live Agmarknet if configured
+    # Auto-sync live Agmarknet batch when configured and stale
     agmarknet_live = _fetch_agmarknet_prices(canonical_name, state=canonical_state, db=db)
 
-    # 1. Fetch commodity record (from models.Commodity, MandiPriceCache, or catalog)
+    # Fetch commodity metadata (from models.Commodity, MandiPriceCache, or catalog)
     commodity_record = None
     if canonical_state == "Karnataka":
         commodity_record = db.query(models.Commodity).filter(
@@ -312,89 +251,8 @@ def get_commodity_analytics(
             (models.Commodity.name.ilike(f"%{commodity_name}%"))
         ).first()
 
-    if not commodity_record:
-        cached = db.query(models.MandiPriceCache).filter(
-            models.MandiPriceCache.state == canonical_state,
-            (models.MandiPriceCache.commodity == canonical_name) |
-            (models.MandiPriceCache.commodity.ilike(f"%{commodity_name}%"))
-        ).first()
-        if cached:
-            prev = cached.previous_price or cached.modal_price
-            diff = cached.modal_price - prev
-            pct = round((diff / prev) * 100, 2) if prev else 0.0
-            trend = "up" if diff > 0 else ("down" if diff < 0 else "stable")
-            by_prods = cached.by_products if cached.by_products else (cat_entry.get("by_products", []) if cat_entry else [])
-            commodity_dict = {
-                "id": cached.commodity_id or (10000 + cached.id),
-                "name": cached.commodity,
-                "name_kannada": cat_entry.get("name_kannada") if cat_entry else None,
-                "name_hindi": cat_entry.get("name_hindi") if cat_entry else None,
-                "category": normalize_category(cached.category, cached.commodity),
-                "unit": cached.unit or (cat_entry.get("unit") if cat_entry else "quintal"),
-                "current_price": cached.modal_price,
-                "previous_price": prev,
-                "min_price": cached.min_price,
-                "max_price": cached.max_price,
-                "market": cached.market or f"{canonical_state} APMC",
-                "state": canonical_state,
-                "trend": trend,
-                "change_pct": pct,
-                "by_products": by_prods,
-                "updated_at": cached.cached_at.isoformat(),
-            }
-        elif cat_entry:
-            diff = cat_entry["current_price"] - cat_entry["previous_price"]
-            pct = round((diff / cat_entry["previous_price"]) * 100, 2) if cat_entry["previous_price"] else 0.0
-            trend = "up" if diff > 0 else ("down" if diff < 0 else "stable")
-            commodity_dict = {
-                "id": 20000 + abs(hash(cat_entry["name"])) % 80000,
-                "name": cat_entry["name"],
-                "name_kannada": cat_entry.get("name_kannada"),
-                "name_hindi": cat_entry.get("name_hindi"),
-                "category": cat_entry["category"],
-                "unit": cat_entry["unit"],
-                "current_price": cat_entry["current_price"],
-                "previous_price": cat_entry["previous_price"],
-                "min_price": cat_entry["min_price"],
-                "max_price": cat_entry["max_price"],
-                "market": cat_entry["market"],
-                "state": canonical_state,
-                "trend": trend,
-                "change_pct": pct,
-                "by_products": cat_entry.get("by_products", []),
-                "updated_at": utc_now().isoformat(),
-            }
-        else:
-            fallback_c = db.query(models.Commodity).first()
-            if not fallback_c:
-                raise HTTPException(status_code=404, detail="No commodity data found.")
-            fb_entry = find_catalog_entry(fallback_c.name)
-            diff = fallback_c.current_price - fallback_c.previous_price
-            pct = round((diff / fallback_c.previous_price) * 100, 2) if fallback_c.previous_price else 0.0
-            trend = "up" if diff > 0 else ("down" if diff < 0 else "stable")
-            commodity_dict = {
-                "id": fallback_c.id,
-                "name": fallback_c.name,
-                "name_kannada": fallback_c.name_kannada,
-                "name_hindi": fallback_c.name_hindi,
-                "category": normalize_category(fallback_c.category, fallback_c.name),
-                "unit": fallback_c.unit or (fb_entry.get("unit") if fb_entry else "quintal"),
-                "current_price": fallback_c.current_price,
-                "previous_price": fallback_c.previous_price,
-                "min_price": fallback_c.min_price,
-                "max_price": fallback_c.max_price,
-                "market": fallback_c.market,
-                "state": canonical_state,
-                "trend": trend,
-                "change_pct": pct,
-                "by_products": fallback_c.by_products if fallback_c.by_products else (fb_entry.get("by_products", []) if fb_entry else []),
-                "updated_at": fallback_c.updated_at.isoformat(),
-            }
-    else:
+    if commodity_record:
         c_entry = find_catalog_entry(commodity_record.name)
-        diff = commodity_record.current_price - commodity_record.previous_price
-        pct = round((diff / commodity_record.previous_price) * 100, 2) if commodity_record.previous_price else 0.0
-        trend = "up" if diff > 0 else ("down" if diff < 0 else "stable")
         commodity_dict = {
             "id": commodity_record.id,
             "name": commodity_record.name,
@@ -408,13 +266,33 @@ def get_commodity_analytics(
             "max_price": commodity_record.max_price,
             "market": commodity_record.market,
             "state": canonical_state,
-            "trend": trend,
-            "change_pct": pct,
+            "trend": "stable",
+            "change_pct": 0.0,
             "by_products": commodity_record.by_products if commodity_record.by_products else (c_entry.get("by_products", []) if c_entry else []),
-            "updated_at": commodity_record.updated_at.isoformat(),
+            "updated_at": commodity_record.updated_at.isoformat() if commodity_record.updated_at else utc_now().isoformat(),
         }
+    elif cat_entry:
+        commodity_dict = {
+            "id": 20000 + abs(hash(cat_entry["name"])) % 80000,
+            "name": cat_entry["name"],
+            "name_kannada": cat_entry.get("name_kannada"),
+            "name_hindi": cat_entry.get("name_hindi"),
+            "category": cat_entry["category"],
+            "unit": cat_entry["unit"],
+            "current_price": None,
+            "previous_price": None,
+            "min_price": None,
+            "max_price": None,
+            "market": None,
+            "state": canonical_state,
+            "trend": "stable",
+            "change_pct": 0.0,
+            "by_products": cat_entry.get("by_products", []),
+            "updated_at": utc_now().isoformat(),
+        }
+    else:
+        raise HTTPException(status_code=404, detail=f"Commodity '{commodity_name}' not found.")
 
-    base_price = commodity_dict["current_price"]
     active_crop_name = commodity_dict["name"]
     if not cat_entry:
         cat_entry = find_catalog_entry(active_crop_name)
@@ -423,136 +301,7 @@ def get_commodity_analytics(
     commodity_dict["unit_localized"] = translate_unit(commodity_dict.get("unit"), short_lang)
     commodity_dict["by_products"] = localize_by_products(commodity_dict.get("by_products", []), short_lang)
 
-    # 2. Fetch 2-Week Price History (14 days)
-    history_records = (
-        db.query(models.TwoWeekHistory)
-        .filter(
-            models.TwoWeekHistory.commodity_name == active_crop_name,
-            models.TwoWeekHistory.state == canonical_state,
-        )
-        .order_by(models.TwoWeekHistory.day_offset.asc())
-        .all()
-    )
-    if not history_records:
-        history_records = (
-            db.query(models.TwoWeekHistory)
-            .filter(models.TwoWeekHistory.commodity_name == active_crop_name)
-            .order_by(models.TwoWeekHistory.day_offset.asc())
-            .all()
-        )
-
-    two_week_data = []
-    if history_records:
-        for h in history_records[:14]:
-            two_week_data.append({
-                "day_offset": h.day_offset,
-                "date": h.date_str,
-                "min_price": h.min_price,
-                "max_price": h.max_price,
-                "modal_price": h.modal_price,
-            })
-    else:
-        today = utc_now()
-        for day_offset in range(14):
-            d_date = today - timedelta(days=day_offset)
-            date_str = d_date.strftime("%d %b")
-            fluct = 1.0 + (0.015 * ((day_offset % 5) - 2) / 2.0)
-            m_price = round(base_price * fluct, 1)
-            two_week_data.append({
-                "day_offset": day_offset,
-                "date": date_str,
-                "min_price": round(m_price * 0.94, 1),
-                "max_price": round(m_price * 1.06, 1),
-                "modal_price": m_price,
-            })
-
-    # 3. Cross-Mandi Selling Price Comparison (regional APMC markets)
-    mandi_records = (
-        db.query(models.MandiPrice)
-        .filter(
-            models.MandiPrice.commodity_name == active_crop_name,
-            models.MandiPrice.state == canonical_state,
-        )
-        .order_by(models.MandiPrice.modal_price.desc())
-        .all()
-    )
-    if not mandi_records:
-        mandi_records = (
-            db.query(models.MandiPrice)
-            .filter(models.MandiPrice.commodity_name == active_crop_name)
-            .order_by(models.MandiPrice.modal_price.desc())
-            .all()
-        )
-
-    cross_mandi_data = []
-    best_market = None
-    max_rate = 0
-
-    if mandi_records:
-        for m in mandi_records:
-            diff_from_base = m.modal_price - base_price
-            if m.modal_price > max_rate:
-                max_rate = m.modal_price
-                best_market = m.market_name
-            cross_mandi_data.append({
-                "market_name": m.market_name,
-                "district": m.district,
-                "state": m.state,
-                "min_price": m.min_price,
-                "max_price": m.max_price,
-                "modal_price": m.modal_price,
-                "arrivals_tonnes": m.arrivals_tonnes,
-                "diff_from_base": round(diff_from_base, 1),
-                "diff_pct": round((diff_from_base / base_price) * 100, 1) if base_price else 0,
-                "is_highest": False,
-            })
-    elif cat_entry and cat_entry.get("regional_markets"):
-        for idx, item in enumerate(cat_entry["regional_markets"]):
-            m_price = round(base_price * item.get("mult", 1.0), 1)
-            diff_from_base = m_price - base_price
-            if m_price > max_rate:
-                max_rate = m_price
-                best_market = item["market"]
-            cross_mandi_data.append({
-                "market_name": item["market"],
-                "district": item["district"],
-                "state": item["state"],
-                "min_price": round(m_price * 0.92, 1),
-                "max_price": round(m_price * 1.08, 1),
-                "modal_price": m_price,
-                "arrivals_tonnes": round(22.0 + (idx * 8.5), 1),
-                "diff_from_base": round(diff_from_base, 1),
-                "diff_pct": round((diff_from_base / base_price) * 100, 1) if base_price else 0,
-                "is_highest": False,
-            })
-    else:
-        state_mandis = STATE_REGIONAL_MANDIS.get(canonical_state, STATE_REGIONAL_MANDIS.get("Karnataka", []))
-        variations = [1.04, 1.01, 0.99, 0.96, 1.02, 0.98, 1.0]
-        for idx, item in enumerate(state_mandis):
-            var = variations[idx % len(variations)]
-            m_price = round(base_price * var, 1)
-            diff_from_base = m_price - base_price
-            if m_price > max_rate:
-                max_rate = m_price
-                best_market = item["market"]
-            cross_mandi_data.append({
-                "market_name": item["market"],
-                "district": item["district"],
-                "state": canonical_state,
-                "min_price": round(m_price * 0.92, 1),
-                "max_price": round(m_price * 1.08, 1),
-                "modal_price": m_price,
-                "arrivals_tonnes": round(15.0 + (idx * 4.5), 1),
-                "diff_from_base": round(diff_from_base, 1),
-                "diff_pct": round((diff_from_base / base_price) * 100, 1) if base_price else 0,
-                "is_highest": False,
-            })
-
-    for m in cross_mandi_data:
-        if m["market_name"] == best_market:
-            m["is_highest"] = True
-
-    # 4. Fetch DB-backed 6-Year Seasonal Price Trends (2021-2026) from MarketPriceHistory
+    # Fetch 100% real MarketPriceHistory data (already synced above if stale)
     history_bundle = agmarknet.get_market_price_history_series(
         db=db,
         commodity_name=active_crop_name,
@@ -560,19 +309,108 @@ def get_commodity_analytics(
         years=6,
         sync_live=False,
     )
-    seasonal_data = history_bundle["history"]
-    monthly_pattern = history_bundle["monthly_pattern"]
-    peak_months = set(history_bundle["peak_months"])
-    drop_months = set(history_bundle["drop_months"])
+    recorded_history = history_bundle["history"]
+    monthly_history = history_bundle["monthly_history"]
+    latest_mandis = history_bundle["latest_mandi_rates"]
+    has_real_data = bool(history_bundle.get("has_real_data"))
     has_live_sync = bool(history_bundle.get("has_live_sync") or agmarknet_live)
 
-    # 5. Farmer Selling Timing Recommendations localized in requested language
-    timing_recommendations = _generate_timing_advice(
-        active_crop_name,
-        peak_months,
-        drop_months,
-        canonical_state,
-        norm_lang,
+    # Compute Cross-Mandi Comparison, Top Regional Mandi, Modal Price, Min-Max Spread dynamically from real records
+    cross_mandi_data: List[Dict[str, Any]] = []
+    best_market: Optional[str] = None
+    best_market_district: Optional[str] = None
+    max_rate: Optional[float] = None
+    state_avg_modal: Optional[float] = None
+    state_min_price: Optional[float] = None
+    state_max_price: Optional[float] = None
+    min_max_spread: Optional[float] = None
+
+    if latest_mandis:
+        state_avg_modal = round(sum(m["modal_price"] for m in latest_mandis) / len(latest_mandis), 1)
+        state_min_price = round(min(m["min_price"] for m in latest_mandis), 1)
+        state_max_price = round(max(m["max_price"] for m in latest_mandis), 1)
+        min_max_spread = round(state_max_price - state_min_price, 1)
+
+        top_m = latest_mandis[0]  # Already sorted by modal_price descending
+        best_market = top_m["market_name"]
+        best_market_district = top_m["district"]
+        max_rate = top_m["modal_price"]
+
+        for idx, m in enumerate(latest_mandis):
+            diff_from_avg = round(m["modal_price"] - state_avg_modal, 1)
+            diff_pct = round((diff_from_avg / state_avg_modal) * 100, 1) if state_avg_modal else 0.0
+            cross_mandi_data.append({
+                "market_name": m["market_name"],
+                "district": m["district"],
+                "state": m["state"],
+                "arrival_date": m["arrival_date"],
+                "min_price": m["min_price"],
+                "max_price": m["max_price"],
+                "modal_price": m["modal_price"],
+                "source": m["source"],
+                "diff_from_base": diff_from_avg,
+                "diff_pct": diff_pct,
+                "is_highest": idx == 0,
+            })
+
+        # Sync commodity_dict metrics with the real fetched mandi records so summary cards never contradict the chart
+        prev_modal = state_avg_modal
+        if len(recorded_history) >= 2:
+            prev_modal = recorded_history[-2]["modal_price_inr"]
+        diff_modal = round(state_avg_modal - prev_modal, 1)
+        pct_modal = round((diff_modal / prev_modal) * 100, 2) if prev_modal else 0.0
+        trend_modal = "up" if diff_modal > 0 else ("down" if diff_modal < 0 else "stable")
+
+        commodity_dict["current_price"] = state_avg_modal
+        commodity_dict["previous_price"] = prev_modal
+        commodity_dict["min_price"] = state_min_price
+        commodity_dict["max_price"] = state_max_price
+        commodity_dict["market"] = best_market
+        commodity_dict["trend"] = trend_modal
+        commodity_dict["change_pct"] = pct_modal
+    else:
+        # No real observations exist in DB yet for this commodity/state
+        commodity_dict["current_price"] = None
+        commodity_dict["previous_price"] = None
+        commodity_dict["min_price"] = None
+        commodity_dict["max_price"] = None
+        commodity_dict["market"] = None
+        commodity_dict["trend"] = "stable"
+        commodity_dict["change_pct"] = 0.0
+
+    # Real recorded daily observations (up to 14 most recent real dates, newest first)
+    two_week_data = [
+        {
+            "day_offset": idx,
+            "date": pt["display_date"],
+            "iso_date": pt["date"],
+            "min_price": pt["min_price_inr"],
+            "max_price": pt["max_price_inr"],
+            "modal_price": pt["modal_price_inr"],
+            "market_count": pt["market_count"],
+            "source": pt["source"],
+        }
+        for idx, pt in enumerate(reversed(recorded_history[-14:]))
+    ]
+
+    # Dynamic Farmer Selling Advisory grounded strictly in the real fetched mandi records
+    selling_advisory = _generate_real_selling_advice(
+        name=active_crop_name,
+        state=canonical_state,
+        language=norm_lang,
+        unit=commodity_dict.get("unit") or "quintal",
+        cross_mandi_data=cross_mandi_data,
+        recorded_history=recorded_history,
+        monthly_history=monthly_history,
+        best_mandi=best_market,
+        best_mandi_district=best_market_district,
+        highest_modal_price=max_rate,
+        avg_modal_price=state_avg_modal,
+        min_price=state_min_price,
+        max_price=state_max_price,
+        min_max_spread=min_max_spread,
+        first_recorded_date=history_bundle.get("first_recorded_date"),
+        latest_recorded_date=history_bundle.get("latest_recorded_date"),
         cat_entry=cat_entry,
     )
 
@@ -581,154 +419,147 @@ def get_commodity_analytics(
         "language": norm_lang,
         "commodity": commodity_dict,
         "by_products": commodity_dict.get("by_products", []),
-        "two_week_history": two_week_data,
         "cross_mandi_comparison": cross_mandi_data,
         "best_mandi": best_market,
+        "best_mandi_district": best_market_district,
         "highest_modal_price": max_rate,
-        "six_year_seasonal": seasonal_data,
-        "monthly_pattern": monthly_pattern,
-        "peak_months": list(peak_months),
-        "drop_months": list(drop_months),
-        "selling_advisory": timing_recommendations,
-        "data_source": agmarknet.LIVE_SOURCE_LABEL if has_live_sync else agmarknet.HISTORICAL_SOURCE_LABEL,
+        "state_avg_modal_price": state_avg_modal,
+        "state_min_price": state_min_price,
+        "state_max_price": state_max_price,
+        "min_max_spread": min_max_spread,
+        "two_week_history": two_week_data,
+        "recorded_history": recorded_history,
+        "monthly_history": monthly_history,
+        "first_recorded_date": history_bundle.get("first_recorded_date"),
+        "latest_recorded_date": history_bundle.get("latest_recorded_date"),
+        "recorded_dates_count": history_bundle.get("recorded_dates_count", 0),
+        "tracking_notice": history_bundle.get("tracking_notice"),
+        "selling_advisory": selling_advisory,
+        "has_real_data": has_real_data,
+        "data_source": history_bundle.get("data_source"),
         "has_live_sync": has_live_sync,
         "last_synced_at": history_bundle.get("last_synced_at"),
-        "api_status": {"data_gov": "live" if has_live_sync else "demo"},
+        "api_status": {"data_gov": "live" if has_live_sync else "offline"},
     }
 
 
-def _generate_timing_advice(
+def _generate_real_selling_advice(
     name: str,
-    peaks: set,
-    drops: set,
     state: str,
     language: str,
+    unit: str,
+    cross_mandi_data: List[Dict[str, Any]],
+    recorded_history: List[Dict[str, Any]],
+    monthly_history: List[Dict[str, Any]],
+    best_mandi: Optional[str],
+    best_mandi_district: Optional[str],
+    highest_modal_price: Optional[float],
+    avg_modal_price: Optional[float],
+    min_price: Optional[float],
+    max_price: Optional[float],
+    min_max_spread: Optional[float],
+    first_recorded_date: Optional[str],
+    latest_recorded_date: Optional[str],
     cat_entry: Optional[Dict[str, Any]] = None,
 ) -> dict:
-    """Generate farmer selling timing advisory tailored to state crop cycles and target language."""
+    """Generate farmer selling advisory dynamically from real Agmarknet mandi records."""
     norm_lang = language_config.normalize_language_code(language, default="en-IN")
     short_lang = to_short_lang(norm_lang, default="en")
-    peaks_str = ", ".join(sorted(peaks)) if peaks else "May – July"
-    drops_str = ", ".join(sorted(drops)) if drops else "December – January"
-    low_crop = name.lower()
-
-    # English defaults (enriched by catalog advisory if available)
-    adv_meta = (cat_entry or {}).get("advisory", {})
-    headline = adv_meta.get("headline") or "Market Trend Favorable in Off-Season Months"
-    advice = (
-        f"Historical 6-year data reveals peak prices in {state} typically occur during {peaks_str}. "
-        f"Post-harvest arrivals in {drops_str} depress rates. Stagger sales or leverage value-added derivatives to avoid distress selling."
-    )
-    window = adv_meta.get("window") or peaks_str
-    storage = adv_meta.get("storage") or "Warehouse receipt / pledge loan recommended"
-
-    if "sugarcane" in low_crop:
-        headline = adv_meta.get("headline") or "High-Sucrose Harvesting & Jaggery Conversion Maximize ₹/tonne Value"
-        advice = (
-            f"Ensure cane crushing within 24–48 hours of harvest to preserve sucrose recovery (>11.5%) and capture full FRP/SAP rates. "
-            f"Peak brix and artisanal jaggery (Gur) realizations occur in {peaks_str}; bagasse and molasses add secondary mill value."
-        )
-    elif "cotton" in low_crop:
-        headline = "Lean Monsoon Window Yields Highest Realization for Cotton"
-        advice = (
-            f"Cotton arrivals peak in winter ({drops_str}), pushing prices to season lows. "
-            f"Textile mill procurement surges in {peaks_str}. "
-            f"Hold dry bolls in moisture-safe godowns to capture higher market prices across {state} APMCs."
-        )
-        window = "April to July"
-        storage = "High (airtight ginning/godown storage)"
-    elif "chilli" in low_crop:
-        headline = "Dry Season Export Demand Spikes Guntur, Byadgi & Khammam Mandis"
-        advice = (
-            f"Heavy fresh red chilli arrivals depress mandi rates during {drops_str}. "
-            f"Cold-storage stock fetches peak realization in {peaks_str}. "
-            f"Deposit dried chilli in approved cold storage facilities to capture ₹2,000–₹3,500/q premium."
-        )
-        window = "May to August"
-        storage = "Cold Storage (0–4°C, 65% RH required)"
-    elif "areca" in low_crop:
-        headline = "Pre-Monsoon High Value Window Approaching"
-        advice = (
-            f"Historical 6-year data reveals peak prices occur during {peaks_str} when arrivals taper. "
-            f"Harvest glut in {drops_str} depresses prices. "
-            f"Hold quality Chali (<11% moisture) for sale in {peaks_str} to maximize return."
-        )
-        window = "April to July"
-        storage = "High (well-dried Chali stores up to 12 months)"
-    elif "paddy" in low_crop:
-        headline = "Post-Harvest Trough in Progress; Price Recovery by Mid-Year"
-        advice = (
-            f"Paddy experiences seasonal price troughs during harvest months ({drops_str}). "
-            f"Prices recover strongly in {peaks_str}. "
-            f"Avail warehouse pledge loan scheme in {state} to hold stock for 3–4 months."
-        )
-        window = "May to August"
-        storage = "Medium (requires moisture <13% and pest-proof godowns)"
-    elif "onion" in low_crop:
-        headline = "Rabi Storage Window Yields Substantial Arbitrage"
-        advice = (
-            f"Kharif glut in {drops_str} drops prices. Lean arrivals in {peaks_str} offer maximum realization. "
-            f"Store well-cured Rabi onions in well-ventilated chawls for staggered marketing."
-        )
-        window = "August to October"
-        storage = "Moderate (ventilated structure, check for rotting fortnightly)"
-    elif "soybean" in low_crop:
-        headline = "Crushing Plant Demand Surges in Mid-Year"
-        advice = (
-            f"Post-monsoon harvest glut causes price drops in {drops_str}. Solvent extraction plants "
-            f"compete aggressively for quality soybean in {peaks_str}."
-        )
-        window = "April to June"
-        storage = "High (dry seed <10% moisture)"
-
     loc_name = translate_commodity_name(name, short_lang)
-    loc_peaks = translate_months_in_text(peaks_str, short_lang)
-    loc_drops = translate_months_in_text(drops_str, short_lang)
-    loc_window_range = translate_months_in_text(window, short_lang)
-    loc_storage = localize_storage_text(storage, short_lang)
+    loc_unit = translate_unit(unit, short_lang)
 
-    # Localized headline & translation dictionary
-    lang_prefixes = {
-        "te-IN": {
-            "headline": f"{loc_name} మార్కెట్ సలహా: ఆఫ్-సీజన్‌లో గరిష్ట ధర అవకాశాలు",
-            "window": loc_window_range,
-            "advice": f"గత 6 సంవత్సరాల ధరల విశ్లేషణ ప్రకారం {state} మండీలలో {loc_peaks} సమయంలో గరిష్ట ధరలు లభిస్తాయి. {loc_drops} పంట కోత సమయాలలో తక్కువ ధరలు ఉన్నప్పుడు తొందరపడి అమ్మకుండా గిడ్డంగి నిల్వ లేదా లోన్ సదుపాయం ఉపయోగించుకోండి.",
-        },
-        "hi-IN": {
-            "headline": f"{loc_name} विपणन सलाह: ऑफ-सीजन में उच्चतम मूल्य के अवसर",
-            "window": loc_window_range,
-            "advice": f"पिछले 6 वर्षों के मंडी आंकड़ों के अनुसार {state} में {loc_peaks} के दौरान अधिकतम भाव मिलते हैं। {loc_drops} की आवक के दौरान औने-पौने दामों में बेचने से बचें और वैज्ञानिक भंडारण का लाभ उठाएं।",
-        },
-        "ta-IN": {
-            "headline": f"{loc_name} சந்தை வழிகாட்டல்: உச்ச விலை பெறும் காலம்",
-            "window": loc_window_range,
-            "advice": f"கடந்த 6 ஆண்டுகளின் சந்தை நிலவரப்படி {state} ஒழுங்குமுறை விற்பனைக் கூடங்களில் {loc_peaks} மாதங்களில் அதிக விலை கிடைக்கிறது. {loc_drops} அறுவடை காலத்தில் அவசர விற்பனையைத் தவிர்த்து சேமிப்புக் கிடங்குகளைப் பயன்படுத்துங்கள்.",
-        },
-        "mr-IN": {
-            "headline": f"{loc_name} कृषी बाजार सल्ला: हंगामोत्तर काळात उच्च दर",
-            "window": loc_window_range,
-            "advice": f"मागील ६ वर्षांच्या बाजार आकडेवारीनुसार {state} मधील बाजार समित्यांमध्ये {loc_peaks} दरम्यान उच्च दर मिळतात. {loc_drops} आवक काळात घाईघाईने विक्री न करता साठवणूक करावी.",
-        },
-        "kn-IN": {
-            "headline": f"{loc_name} ಮಾರುಕಟ್ಟೆ ಸಲಹೆ: ಹಂಗಾಮಿಲ್ಲದ ಸಮಯದಲ್ಲಿ ಉತ್ತಮ ದರ",
-            "window": loc_window_range,
-            "advice": f"ಕಳೆದ 6 ವರ್ಷಗಳ ಎಪಿಎಂಸಿ ದರಗಳ ಪ್ರಕಾರ {state} ನಲ್ಲಿ {loc_peaks} ಅವಧಿಯಲ್ಲಿ ಗರಿಷ್ಠ ಬೆಲೆ ಕಂಡುಬರುತ್ತದೆ. {loc_drops} ಕೊಯ್ಲು ಸಮಯದಲ್ಲಿ ತೀವ್ರ ದರ ಇಳಿಕೆಯಾಗುವುದರಿಂದ ಗೋದಾಮು ಶೇಖರಣೆ ಲಾಭದಾಯಕ.",
-        },
-        "ml-IN": {
-            "headline": f"{loc_name} വിപണി ഉപദേശം: ഓഫ്-സീസണിൽ ഉയർന്ന വിലയ്ക്ക് അവസരം",
-            "window": loc_window_range,
-            "advice": f"കഴിഞ്ഞ 6 വർഷത്തെ മണ്ഡി വിവരങ്ങൾ പ്രകാരം {state}-ൽ {loc_peaks} മാസങ്ങളിൽ ഏറ്റവും ഉയർന്ന വില ലഭിക്കുന്നു. {loc_drops} വിളവെടുപ്പ് കാലത്ത് തിടുക്കപ്പെട്ട് വിൽക്കാതെ വെയർഹൗസ് സംഭരണമോ പ്ലെഡ്ജ് ലോണോ പ്രയോജനപ്പെടുത്തുക.",
-        },
-    }
+    adv_meta = (cat_entry or {}).get("advisory", {})
+    raw_storage = adv_meta.get("storage") or "Store dry, graded produce away from moisture before auction"
+    loc_storage = localize_storage_text(raw_storage, short_lang)
 
-    loc = lang_prefixes.get(norm_lang)
-    headline_loc = loc["headline"] if loc else headline
-    advice_loc = loc["advice"] if loc else advice
-    window_loc = loc["window"] if loc else loc_window_range
+    if not cross_mandi_data or highest_modal_price is None or avg_modal_price is None:
+        return {
+            "headline": f"Awaiting Live Agmarknet Rates for {loc_name}",
+            "advice": (
+                f"No verified Agmarknet observations have been recorded yet for {loc_name} in {state}. "
+                f"Trigger a live data.gov.in sync or import official agmarknet.gov.in CSV history to compare APMC rates."
+            ),
+            "best_selling_window": "Awaiting Live Sync",
+            "storage_feasibility": loc_storage,
+        }
+
+    mandi_count = len(cross_mandi_data)
+    lowest_mandi = cross_mandi_data[-1]
+    premium_vs_avg = round(highest_modal_price - avg_modal_price, 1)
+    premium_vs_low = round(highest_modal_price - lowest_mandi["modal_price"], 1)
+    dist_suffix = f" ({best_mandi_district})" if best_mandi_district else ""
+
+    if mandi_count >= 2 and premium_vs_low > 0:
+        headline = f"{best_mandi} Leads {state} at ₹{highest_modal_price:,.0f}/{loc_unit}"
+        mandi_sentence = (
+            f"Across {mandi_count} reporting {state} APMCs on {latest_recorded_date}, "
+            f"{best_mandi}{dist_suffix} offers the highest modal rate at ₹{highest_modal_price:,.0f}/{loc_unit} "
+            f"(₹{premium_vs_avg:,.0f} above the state average of ₹{avg_modal_price:,.0f} and "
+            f"₹{premium_vs_low:,.0f} above {lowest_mandi['market_name']}). "
+        )
+    else:
+        headline = f"Live Rate at {best_mandi}: ₹{highest_modal_price:,.0f}/{loc_unit}"
+        mandi_sentence = (
+            f"Latest Agmarknet record on {latest_recorded_date} at {best_mandi}{dist_suffix} shows "
+            f"a modal rate of ₹{highest_modal_price:,.0f}/{loc_unit}. "
+        )
+
+    spread_sentence = (
+        f"Real market spread ranges from ₹{min_price:,.0f} to ₹{max_price:,.0f}/{loc_unit} "
+        f"(₹{min_max_spread:,.0f} spread). "
+    )
+
+    if len(recorded_history) >= 2:
+        first_pt = recorded_history[0]
+        last_pt = recorded_history[-1]
+        delta = round(last_pt["modal_price_inr"] - first_pt["modal_price_inr"], 1)
+        pct = round((delta / first_pt["modal_price_inr"]) * 100, 1) if first_pt["modal_price_inr"] else 0.0
+        direction = "up" if delta > 0 else ("down" if delta < 0 else "flat")
+        trend_sentence = (
+            f"Across {len(recorded_history)} recorded dates ({first_recorded_date} to {latest_recorded_date}), "
+            f"modal prices moved {direction} by {pct:+.1f}% (₹{delta:+,.0f}/{loc_unit})."
+        )
+        if len(monthly_history) >= 2:
+            best_mo = max(monthly_history, key=lambda m: m["modal_price_inr"])
+            best_window = f"{best_mo['label']} (₹{best_mo['modal_price_inr']:,.0f})"
+        else:
+            best_window = f"{best_mandi} · {latest_recorded_date}"
+    else:
+        trend_sentence = (
+            f"Live Agmarknet tracking active since {first_recorded_date} — "
+            "daily mandi prices are recorded automatically."
+        )
+        best_window = f"{best_mandi} ({latest_recorded_date})"
+
+    advice_en = f"{mandi_sentence}{spread_sentence}{trend_sentence}".strip()
+
+    # Concise localized summaries grounded in exact real figures
+    if norm_lang == "kn-IN":
+        headline_loc = f"{best_mandi} ನಲ್ಲಿ ಗರಿಷ್ಠ ದರ ₹{highest_modal_price:,.0f}/{loc_unit}"
+        advice_loc = (
+            f"{latest_recorded_date} ರಂದು {state} ನ {mandi_count} ಎಪಿಎಂಸಿ ಮಾರುಕಟ್ಟೆಗಳಲ್ಲಿ "
+            f"{best_mandi}{dist_suffix} ಗರಿಷ್ಠ ಮಾದರಿ ದರ ₹{highest_modal_price:,.0f}/{loc_unit} ದಾಖಲಿಸಿದೆ "
+            f"(ಸರಾಸರಿ ₹{avg_modal_price:,.0f}, ಕನಿಷ್ಠ-ಗರಿಷ್ಠ ವ್ಯತ್ಯಾಸ ₹{min_max_spread:,.0f}). "
+            + (
+                f"{first_recorded_date} ರಿಂದ ದಾಖಲಾದ ದರಗಳು {'ಏರಿಕೆ' if recorded_history[-1]['modal_price_inr'] >= recorded_history[0]['modal_price_inr'] else 'ಇಳಿಕೆ'} ತೋರಿಸಿವೆ."
+                if len(recorded_history) >= 2
+                else f"{first_recorded_date} ರಿಂದ ದೈನಂದಿನ ನೈಜ ಎಪಿಎಂಸಿ ದರಗಳನ್ನು ಸ್ವಯಂಚಾಲಿತವಾಗಿ ದಾಖಲಿಸಲಾಗುತ್ತಿದೆ."
+            )
+        )
+    elif norm_lang == "hi-IN":
+        headline_loc = f"{best_mandi} में सर्वाधिक भाव ₹{highest_modal_price:,.0f}/{loc_unit}"
+        advice_loc = (
+            f"{latest_recorded_date} को {state} की {mandi_count} एपीएमसी मंडियों में "
+            f"{best_mandi}{dist_suffix} में सर्वाधिक मॉडल भाव ₹{highest_modal_price:,.0f}/{loc_unit} रहा "
+            f"(औसत ₹{avg_modal_price:,.0f}, न्यूनतम-अधिकतम अंतर ₹{min_max_spread:,.0f})।"
+        )
+    else:
+        headline_loc = headline
+        advice_loc = advice_en
 
     return {
         "headline": headline_loc,
         "advice": advice_loc,
-        "best_selling_window": window_loc,
+        "best_selling_window": best_window,
         "storage_feasibility": loc_storage,
     }

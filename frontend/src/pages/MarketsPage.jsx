@@ -27,7 +27,7 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
   const [selectedCommodity, setSelectedCommodity] = useState(defaultCommodity)
   const [analytics, setAnalytics] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [chartView, setChartView] = useState('seasonal_pattern') // 'seasonal_pattern' or 'six_year_trend'
+  const [chartView, setChartView] = useState('apmc_comparison') // 'apmc_comparison' or 'recorded_history'
   const [activeCategory, setActiveCategory] = useState('all')
   const [search, setSearch] = useState('')
 
@@ -235,7 +235,7 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
         <div className="text-center py-12 text-gray-400">{t('markets_load_failed', 'Failed to load analytics data.')}</div>
       ) : (
         <>
-          {/* Key Metric Highlights */}
+          {/* Key Metric Highlights (Computed Dynamically from Real Fetched Mandi Records) */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4">
               <span className="text-[11px] font-bold text-emerald-800 uppercase tracking-wide">
@@ -244,12 +244,20 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
                   : t('markets_modal_price', 'Modal Price')}
               </span>
               <p className="text-2xl font-black text-emerald-950 mt-1">
-                {CURRENCY}{analytics.commodity.current_price.toLocaleString('en-IN')}
+                {analytics.commodity?.current_price != null
+                  ? `${CURRENCY}${analytics.commodity.current_price.toLocaleString('en-IN')}`
+                  : '—'}
               </p>
               <div className="flex items-center gap-1.5 mt-1 text-xs">
-                <span className={`font-semibold ${analytics.commodity.trend === 'up' ? 'text-emerald-700' : analytics.commodity.trend === 'down' ? 'text-red-600' : 'text-gray-600'}`}>
-                  {analytics.commodity.trend === 'up' ? '▲ +' : analytics.commodity.trend === 'down' ? '▼ -' : '— '}{Math.abs(analytics.commodity.change_pct)}%
-                </span>
+                {analytics.recorded_dates_count >= 2 ? (
+                  <span className={`font-semibold ${analytics.commodity.trend === 'up' ? 'text-emerald-700' : analytics.commodity.trend === 'down' ? 'text-red-600' : 'text-gray-600'}`}>
+                    {analytics.commodity.trend === 'up' ? '▲ +' : analytics.commodity.trend === 'down' ? '▼ -' : '— '}{Math.abs(analytics.commodity.change_pct)}%
+                  </span>
+                ) : (
+                  <span className="text-emerald-700 font-medium">
+                    {analytics.latest_recorded_date || t('markets_awaiting_sync', 'Awaiting Sync')}
+                  </span>
+                )}
                 <span className="text-gray-500 font-medium">₹/{localizedActiveUnit}</span>
               </div>
             </div>
@@ -258,47 +266,59 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
               <span className="text-[11px] font-bold text-blue-800 uppercase tracking-wide">
                 {t('markets_top_regional_mandi', 'Top Regional Mandi')}
               </span>
-              <p className="text-base font-bold text-blue-950 mt-1 truncate">{analytics.best_mandi}</p>
+              <p className="text-base font-bold text-blue-950 mt-1 truncate">
+                {analytics.best_mandi || t('markets_awaiting_sync', 'Awaiting Sync')}
+              </p>
               <p className="text-xs font-bold text-blue-700 mt-1">
-                {CURRENCY}{analytics.highest_modal_price?.toLocaleString('en-IN')} /{localizedActiveUnit}
+                {analytics.highest_modal_price != null
+                  ? `${CURRENCY}${analytics.highest_modal_price.toLocaleString('en-IN')} /${localizedActiveUnit}`
+                  : '—'}
               </p>
             </div>
 
             <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4">
               <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wide">
-                {t('markets_peak_selling_cycle', 'Peak Selling Cycle')}
+                {t('markets_min_max_spread', 'Min–Max Spread')}
               </span>
-              <p className="text-sm font-bold text-amber-950 mt-1">
-                {analytics.peak_months?.length
-                  ? analytics.peak_months.map(m => getMonthLabel(m)).join(', ')
-                  : t('markets_seasonal', 'Seasonal')}
+              <p className="text-xl font-black text-amber-950 mt-1">
+                {analytics.min_max_spread != null
+                  ? `${CURRENCY}${analytics.min_max_spread.toLocaleString('en-IN')}`
+                  : '—'}
               </p>
-              <p className="text-[11px] text-amber-700 mt-1">
-                {t('markets_highest_yearly_margin', 'Highest yearly margin')}
+              <p className="text-[11px] text-amber-800 mt-1 truncate">
+                {analytics.state_min_price != null && analytics.state_max_price != null
+                  ? `${CURRENCY}${analytics.state_min_price.toLocaleString('en-IN')} – ${CURRENCY}${analytics.state_max_price.toLocaleString('en-IN')}`
+                  : t('markets_no_spread_yet', 'Sync live rates to compute')}
               </p>
             </div>
 
             <div className="bg-purple-50 border border-purple-100 rounded-2xl p-4">
               <span className="text-[11px] font-bold text-purple-800 uppercase tracking-wide">
-                {t('markets_warehouse_advisory', 'Warehouse Advisory')}
+                {t('markets_farmer_selling_advisory', 'Farmer Selling Advisory')}
               </span>
-              <p className="text-sm font-bold text-purple-950 mt-1">
-                {analytics.selling_advisory?.best_selling_window}
+              <p className="text-sm font-bold text-purple-950 mt-1 truncate">
+                {analytics.selling_advisory?.best_selling_window || t('markets_awaiting_sync', 'Awaiting Sync')}
               </p>
               <p className="text-[11px] text-purple-700 mt-1">
-                {t('markets_recommended_sale_period', 'Recommended sale period')}
+                {analytics.cross_mandi_comparison?.length
+                  ? `${analytics.cross_mandi_comparison.length} ${t('markets_apmcs_reporting', 'APMC(s) reporting')}`
+                  : t('markets_awaiting_sync', 'Awaiting Sync')}
               </p>
             </div>
           </div>
 
-          {/* PANEL 1: 5-to-6 Year Seasonal Price Chart */}
+          {/* PANEL 1: Real APMC Comparison & Recorded Price History */}
           <SeasonalPriceChart
             chartView={chartView}
             onChartViewChange={setChartView}
-            monthlyPattern={analytics.monthly_pattern}
-            sixYearSeasonal={analytics.six_year_seasonal}
-            peakMonths={analytics.peak_months}
-            dropMonths={analytics.drop_months}
+            stateName={localizedRegionTitle}
+            unitLabel={localizedActiveUnit}
+            crossMandiComparison={analytics.cross_mandi_comparison}
+            recordedHistory={analytics.recorded_history}
+            recordedDatesCount={analytics.recorded_dates_count}
+            firstRecordedDate={analytics.first_recorded_date}
+            latestRecordedDate={analytics.latest_recorded_date}
+            trackingNotice={analytics.tracking_notice}
             sellingAdvisory={analytics.selling_advisory}
             dataSource={analytics.data_source}
             hasLiveSync={analytics.has_live_sync}
@@ -319,96 +339,112 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
                 </p>
               </div>
               <span className="text-xs bg-blue-100 text-blue-800 px-2.5 py-0.5 rounded-full font-semibold">
-                {t('markets_agmarknet_badge', 'Agmarknet')}
+                {analytics.data_source || t('markets_agmarknet_badge', 'Agmarknet')}
               </span>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs sm:text-sm">
-                <thead>
-                  <tr className="bg-gray-50 text-gray-500 text-left uppercase text-[11px]">
-                    <th className="py-2.5 px-3 rounded-l-lg">{t('markets_col_apmc_market', 'APMC Market')}</th>
-                    <th className="py-2.5 px-3">{t('markets_col_district', 'District')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('markets_col_min_rate', 'Min Rate')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('markets_col_max_rate', 'Max Rate')}</th>
-                    <th className="py-2.5 px-3 text-right font-bold">{t('markets_col_modal_price', 'Modal Price')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('markets_col_daily_arrivals', 'Daily Arrivals')}</th>
-                    <th className="py-2.5 px-3 text-right rounded-r-lg">{t('markets_col_diff_base', 'Diff vs Base')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {analytics.cross_mandi_comparison?.map((m) => (
-                    <tr
-                      key={m.market_name}
-                      className={`transition-colors ${m.is_highest ? 'bg-emerald-50/70 font-semibold' : 'hover:bg-gray-50'}`}
-                    >
-                      <td className="py-3 px-3">
-                        <div className="flex items-center gap-1.5">
-                          <span>{m.market_name}</span>
-                          {m.is_highest && (
-                            <span className="bg-emerald-600 text-white text-[10px] px-1.5 py-0.5 rounded font-bold">
-                              {t('markets_top_rate', 'TOP RATE')}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 text-gray-500 text-xs">{m.district}</td>
-                      <td className="py-3 px-3 text-right text-gray-600">{CURRENCY}{m.min_price.toLocaleString('en-IN')}</td>
-                      <td className="py-3 px-3 text-right text-gray-600">{CURRENCY}{m.max_price.toLocaleString('en-IN')}</td>
-                      <td className={`py-3 px-3 text-right text-base font-bold ${m.is_highest ? 'text-emerald-700' : 'text-gray-900'}`}>
-                        {CURRENCY}{m.modal_price.toLocaleString('en-IN')}
-                      </td>
-                      <td className="py-3 px-3 text-right text-gray-500 text-xs">{m.arrivals_tonnes} {t('markets_tonnes_short', 't')}</td>
-                      <td className={`py-3 px-3 text-right text-xs font-semibold ${m.diff_from_base > 0 ? 'text-emerald-600' : m.diff_from_base < 0 ? 'text-red-500' : 'text-gray-400'}`}>
-                        {m.diff_from_base > 0 ? `+${CURRENCY}${m.diff_from_base}` : m.diff_from_base < 0 ? `-${CURRENCY}${Math.abs(m.diff_from_base)}` : t('markets_base', 'Base')}
-                      </td>
+            {!analytics.cross_mandi_comparison?.length ? (
+              <div className="py-6 text-center text-xs text-gray-500">
+                {analytics.tracking_notice || t('markets_no_mandi_records', 'No live APMC rates recorded yet for this crop in {state}.').replace('{state}', localizedRegionTitle)}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs sm:text-sm">
+                  <thead>
+                    <tr className="bg-gray-50 text-gray-500 text-left uppercase text-[11px]">
+                      <th className="py-2.5 px-3 rounded-l-lg">{t('markets_col_apmc_market', 'APMC Market')}</th>
+                      <th className="py-2.5 px-3">{t('markets_col_district', 'District')}</th>
+                      <th className="py-2.5 px-3 text-right">{t('markets_col_min_rate', 'Min Rate')}</th>
+                      <th className="py-2.5 px-3 text-right">{t('markets_col_max_rate', 'Max Rate')}</th>
+                      <th className="py-2.5 px-3 text-right font-bold">{t('markets_col_modal_price', 'Modal Price')}</th>
+                      <th className="py-2.5 px-3 text-right">{t('markets_col_date', 'Date')}</th>
+                      <th className="py-2.5 px-3 text-right rounded-r-lg">{t('markets_col_diff_base', 'Diff vs Avg')}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {analytics.cross_mandi_comparison.map((m) => (
+                      <tr
+                        key={`${m.market_name}-${m.arrival_date}`}
+                        className={`transition-colors ${m.is_highest ? 'bg-emerald-50/70 font-semibold' : 'hover:bg-gray-50'}`}
+                      >
+                        <td className="py-3 px-3">
+                          <div className="flex items-center gap-1.5">
+                            <span>{m.market_name}</span>
+                            {m.is_highest && (
+                              <span className="bg-emerald-600 text-white text-[10px] px-1.5 py-0.5 rounded font-bold">
+                                {t('markets_top_rate', 'TOP RATE')}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-gray-500 text-xs">{m.district}</td>
+                        <td className="py-3 px-3 text-right text-gray-600">{CURRENCY}{m.min_price.toLocaleString('en-IN')}</td>
+                        <td className="py-3 px-3 text-right text-gray-600">{CURRENCY}{m.max_price.toLocaleString('en-IN')}</td>
+                        <td className={`py-3 px-3 text-right text-base font-bold ${m.is_highest ? 'text-emerald-700' : 'text-gray-900'}`}>
+                          {CURRENCY}{m.modal_price.toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-3 px-3 text-right text-gray-500 text-xs">{m.arrival_date}</td>
+                        <td className={`py-3 px-3 text-right text-xs font-semibold ${m.diff_from_base > 0 ? 'text-emerald-600' : m.diff_from_base < 0 ? 'text-red-500' : 'text-gray-400'}`}>
+                          {m.diff_from_base > 0 ? `+${CURRENCY}${m.diff_from_base}` : m.diff_from_base < 0 ? `-${CURRENCY}${Math.abs(m.diff_from_base)}` : t('markets_base', 'Avg')}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
-          {/* PANEL 3: Past 2-Week Daily Price History */}
+          {/* PANEL 3: Recorded Daily Price History (Real Synced Data) */}
           <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 shadow-sm space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-gray-100">
               <div>
                 <h3 className="font-bold text-gray-800 flex items-center gap-2">
                   <Clock className="w-4 h-4 text-purple-600" />
-                  {t('markets_two_week_title', 'Past 2-Week Daily Price History (14 Days)')}
+                  {t('markets_recorded_history_table_title', 'Recorded Daily Mandi Observations')}
                 </h3>
                 <p className="text-xs text-gray-500">
-                  {t('markets_two_week_subtitle', 'Daily price movement at {market}').replace('{market}', analytics.commodity.market)}
+                  {t('markets_recorded_history_table_subtitle', 'Verified Agmarknet arrival dates stored in PostgreSQL')}
                 </p>
               </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs sm:text-sm">
-                <thead>
-                  <tr className="bg-gray-50 text-gray-500 text-left uppercase text-[11px]">
-                    <th className="py-2.5 px-3 rounded-l-lg">{t('markets_col_date', 'Date')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('markets_col_min_rate', 'Min Rate')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('markets_col_max_rate', 'Max Rate')}</th>
-                    <th className="py-2.5 px-3 text-right font-bold rounded-r-lg">{t('markets_col_modal_price', 'Modal Price')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {analytics.two_week_history?.map((h, i) => (
-                    <tr key={h.day_offset} className="hover:bg-gray-50">
-                      <td className="py-2.5 px-3 font-medium text-gray-700">
-                        {formatHistoryDate(h.date)} {i === 0 ? <span className="text-emerald-600 text-xs font-bold ml-1">({t('markets_today', 'Today')})</span> : ''}
-                      </td>
-                      <td className="py-2.5 px-3 text-right text-gray-500">{CURRENCY}{h.min_price.toLocaleString('en-IN')}</td>
-                      <td className="py-2.5 px-3 text-right text-gray-500">{CURRENCY}{h.max_price.toLocaleString('en-IN')}</td>
-                      <td className="py-2.5 px-3 text-right font-bold text-emerald-800">
-                        {CURRENCY}{h.modal_price.toLocaleString('en-IN')}
-                      </td>
+            {analytics.recorded_dates_count < 2 && analytics.tracking_notice && (
+              <div className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5 font-medium">
+                {analytics.tracking_notice}
+              </div>
+            )}
+
+            {analytics.two_week_history?.length > 0 && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs sm:text-sm">
+                  <thead>
+                    <tr className="bg-gray-50 text-gray-500 text-left uppercase text-[11px]">
+                      <th className="py-2.5 px-3 rounded-l-lg">{t('markets_col_date', 'Date')}</th>
+                      <th className="py-2.5 px-3 text-right">{t('markets_col_min_rate', 'Min Rate')}</th>
+                      <th className="py-2.5 px-3 text-right">{t('markets_col_max_rate', 'Max Rate')}</th>
+                      <th className="py-2.5 px-3 text-right font-bold">{t('markets_col_modal_price', 'Modal Price')}</th>
+                      <th className="py-2.5 px-3 text-right rounded-r-lg">{t('markets_col_apmcs', 'APMCs')}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {analytics.two_week_history.map((h, i) => (
+                      <tr key={h.iso_date || h.day_offset} className="hover:bg-gray-50">
+                        <td className="py-2.5 px-3 font-medium text-gray-700">
+                          {formatHistoryDate(h.date)} {i === 0 ? <span className="text-emerald-600 text-xs font-bold ml-1">({t('markets_latest', 'Latest')})</span> : ''}
+                        </td>
+                        <td className="py-2.5 px-3 text-right text-gray-500">{CURRENCY}{h.min_price.toLocaleString('en-IN')}</td>
+                        <td className="py-2.5 px-3 text-right text-gray-500">{CURRENCY}{h.max_price.toLocaleString('en-IN')}</td>
+                        <td className="py-2.5 px-3 text-right font-bold text-emerald-800">
+                          {CURRENCY}{h.modal_price.toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-2.5 px-3 text-right text-gray-500 text-xs">{h.market_count || 1}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </>
       )}

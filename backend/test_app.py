@@ -294,22 +294,49 @@ def test_weather_forecast_and_advisories():
     assert "soil_moisture" in data["current"] or "soil_moisture_pct" in data["current"]
 
 
-# 4. Commodity Markets Analytics (Paddy & Areca)
-@pytest.mark.parametrize("commodity", ["Paddy", "Areca"])
-def test_market_analytics_paddy_and_areca(commodity):
-    """GET /api/markets/Paddy and GET /api/markets/Areca."""
-    response = client.get(f"/api/markets/{commodity}")
+# 4. Commodity Markets Analytics (Real Agmarknet DB records — zero synthetic curves)
+@pytest.mark.parametrize("commodity,canonical_name,market_name,district,modal_price", [
+    ("Paddy", "Paddy (Fine)", "Gangavathi APMC", "Koppal", 2560.0),
+    ("Areca", "Areca Nut (Chali)", "Sirsi APMC", "Uttara Kannada", 52400.0),
+])
+def test_market_analytics_paddy_and_areca(commodity, canonical_name, market_name, district, modal_price, monkeypatch):
+    """GET /api/markets/Paddy and GET /api/markets/Areca return only real synced records (no synthetic curves)."""
+    from datetime import date
+    from services import agmarknet
+    import config
+
+    monkeypatch.setattr(config, "DATA_GOV_API_KEY", "")
+    db = SessionLocal()
+    try:
+        agmarknet.upsert_market_price_record(
+            db=db,
+            commodity=canonical_name,
+            modal_price_inr=modal_price,
+            min_price_inr=modal_price - 200.0,
+            max_price_inr=modal_price + 200.0,
+            market_name=market_name,
+            district=district,
+            state="Karnataka",
+            arrival_date=date(2026, 12, 7),
+            source="agmarknet_live",
+        )
+    finally:
+        db.close()
+
+    response = client.get(f"/api/markets/{commodity}", params={"language": "en-IN"})
     assert response.status_code == 200, f"Market API failed for {commodity}: {response.text}"
     data = response.json()
-    # 14-day history
-    assert "two_week_history" in data
-    assert len(data["two_week_history"]) == 14, f"Expected 14-day history, got {len(data['two_week_history'])}"
-    # Cross-mandi comparison
-    assert "cross_mandi_comparison" in data and len(data["cross_mandi_comparison"]) > 0
-    # 6-year chart series
-    assert "six_year_seasonal" in data and len(data["six_year_seasonal"]) > 0
-    assert "monthly_pattern" in data and len(data["monthly_pattern"]) == 12
+    assert data["has_real_data"] is True
+    assert "cross_mandi_comparison" in data and len(data["cross_mandi_comparison"]) >= 1
+    assert "recorded_history" in data and len(data["recorded_history"]) >= 1
+    assert "two_week_history" in data and len(data["two_week_history"]) == len(data["recorded_history"][-14:])
+    assert "six_year_seasonal" not in data
+    assert "monthly_pattern" not in data
+    assert data["best_mandi"] is not None
+    assert data["min_max_spread"] is not None
     assert "selling_advisory" in data
+    for row in data["recorded_history"]:
+        assert row["source"] in ("agmarknet_live", "agmarknet_official_csv")
 
 
 # 5. Agricultural News (All 9 Categories)

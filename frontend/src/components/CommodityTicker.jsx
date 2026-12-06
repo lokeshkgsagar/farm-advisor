@@ -29,7 +29,7 @@ function PriceTag({ item, onClick }) {
     <button
       onClick={() => onClick && onClick(item.name)}
       className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 whitespace-nowrap select-none hover:bg-gray-800 rounded transition-all cursor-pointer group shrink-0 min-w-0"
-      title={t('markets_ticker_tooltip', 'Click to view 6-year analytics for {commodity}').replace('{commodity}', displayName)}
+      title={t('markets_ticker_tooltip_real', 'Click to view live APMC rates & history for {commodity}').replace('{commodity}', displayName)}
     >
       <span className="text-gray-100 font-medium text-xs sm:text-sm group-hover:text-emerald-300 underline-offset-2 group-hover:underline truncate">
         {displayName}
@@ -106,7 +106,7 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
               </span>
             </h2>
             <p className="text-emerald-200 text-[11px] sm:text-xs leading-snug break-words mt-0.5">
-              {t('markets_all_rates_subtitle', 'Click any crop to open 6-Year Analytics, By-Products & Cross-Mandi Comparison')}
+              {t('markets_all_rates_subtitle_real', 'Click any crop to open Live APMC Comparison & Recorded Agmarknet History')}
             </p>
           </div>
           <button
@@ -256,7 +256,7 @@ function AllRatesModal({ onClose, onSelectCommodity, activeState, location }) {
         </div>
 
         <div className="px-3 sm:px-4 py-2 text-[11px] sm:text-xs text-gray-400 border-t text-center bg-gray-50 w-full max-w-full box-border">
-          {t('markets_all_rates_footer', 'Source: APMC {state} (e-NAM / Agmarknet) • Click any commodity for 6-year seasonal charts')
+          {t('markets_all_rates_footer_real', 'Source: APMC {state} (data.gov.in / Agmarknet) • Click any commodity for live mandi rates & recorded history')
             .replace('{state}', localizedState)}
         </div>
       </div>

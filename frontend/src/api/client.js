@@ -140,6 +140,12 @@ export const marketApi = {
         years,
       },
     }),
+  syncLive: (state = 'Karnataka', limit = 500) =>
+    api.post('/markets/sync-live', null, { params: { state, limit } }),
+  importAgmarknetCsv: (formData) =>
+    api.post('/markets/import-agmarknet-csv', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
 }
 
 export const newsApi = {

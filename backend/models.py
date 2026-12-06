@@ -94,11 +94,10 @@ class MarketPriceHistory(Base):
             "commodity",
             "state",
             "market_name",
-            "year",
-            "month",
-            name="uq_market_price_history_comm_state_mkt_ym",
+            "arrival_date",
+            name="uq_market_price_history_comm_state_mkt_date",
         ),
-        Index("ix_market_price_history_comm_ym", "commodity", "year", "month"),
+        Index("ix_market_price_history_comm_date", "commodity", "arrival_date"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -106,12 +105,13 @@ class MarketPriceHistory(Base):
     market_name = Column(String(150), nullable=False, default="APMC Yeshwanthpur")
     district = Column(String(150), nullable=False, default="Bengaluru Urban", index=True)
     state = Column(String(150), nullable=False, default="Karnataka", index=True)
+    arrival_date = Column(Date, nullable=False, index=True, default=lambda: utc_now().date())
     year = Column(Integer, nullable=False, index=True)
     month = Column(Integer, nullable=False, index=True)
     modal_price_inr = Column(Float, nullable=False)
     min_price_inr = Column(Float, nullable=False)
     max_price_inr = Column(Float, nullable=False)
-    source = Column(String(100), nullable=False, default="APMC Historical Dataset")
+    source = Column(String(100), nullable=False, default="agmarknet_live")
     recorded_at = Column(DateTime, nullable=False, default=utc_now)
 
 

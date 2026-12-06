@@ -1,5 +1,7 @@
-"""Tests for DB-backed MarketPriceHistory, Agmarknet batch sync, alias mapping, and /api/markets/sync-live."""
+"""Tests for 100% real DB-backed MarketPriceHistory, Agmarknet batch sync, CSV import, and zero synthetic curves."""
 import asyncio
+from datetime import date
+import io
 import sys
 from pathlib import Path
 
@@ -19,15 +21,16 @@ if str(BACKEND_DIR) not in sys.path:
 import config  # noqa: E402
 import database  # noqa: E402
 import models  # noqa: E402
-from database import utc_now  # noqa: E402
+from database import hash_pin_salted, utc_now  # noqa: E402
 from main import app  # noqa: E402
 from routers import alerts  # noqa: E402
+from routers.auth import create_access_token  # noqa: E402
 from services import agmarknet  # noqa: E402
 
 
 @pytest.fixture()
 def markets_test_env(monkeypatch):
-    """Isolated in-memory SQLite DB for testing MarketPriceHistory and Agmarknet sync."""
+    """Isolated in-memory SQLite DB for testing real MarketPriceHistory and Agmarknet sync."""
     test_engine = create_engine(
         "sqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -64,6 +67,25 @@ def markets_test_env(monkeypatch):
                 state="Karnataka",
             )
         )
+        seed_db.add(
+            models.User(
+                role="admin",
+                full_name="Test Admin",
+                phone_number="+919900000001",
+                pin_hash=hash_pin_salted("1234"),
+                linked_entity_id="ADMIN-KA-01",
+                is_verified=True,
+            )
+        )
+        seed_db.add(
+            models.User(
+                role="farmer",
+                full_name="Test Farmer",
+                phone_number="+919900000002",
+                pin_hash=hash_pin_salted("1234"),
+                is_verified=True,
+            )
+        )
         seed_db.commit()
     finally:
         seed_db.close()
@@ -86,6 +108,16 @@ def markets_test_env(monkeypatch):
     finally:
         app.dependency_overrides.clear()
         test_engine.dispose()
+
+
+def _auth_headers(SessionMaker, role: str) -> dict:
+    db = SessionMaker()
+    try:
+        user = db.query(models.User).filter(models.User.role == role).first()
+        assert user is not None
+        return {"Authorization": f"Bearer {create_access_token(user)}"}
+    finally:
+        db.close()
 
 
 def test_official_agmarknet_commodity_alias_mapping():
@@ -117,59 +149,107 @@ def test_official_agmarknet_commodity_alias_mapping():
         assert agmarknet.resolve_canonical_commodity(raw_name) == expected
 
 
-def test_market_history_returns_db_backed_non_repeating_series(markets_test_env):
-    """GET /api/markets/history returns realistic non-repeating DB records from MarketPriceHistory."""
+def test_zero_synthetic_curves_and_purge_seed_rows(markets_test_env):
+    """No synthetic curves are generated; synthetic/seed rows are excluded and purged."""
     client, SessionMaker = markets_test_env
 
-    resp_areca = client.get("/api/markets/history", params={"commodity": "Areca Nut (Chali)"})
-    assert resp_areca.status_code == 200
-    data_areca = resp_areca.json()
+    # Empty DB: must return empty history & honest notice (never fabricate 2021-2026 or 14-day curves)
+    resp_empty = client.get("/api/markets/history", params={"commodity": "Areca Nut (Chali)"})
+    assert resp_empty.status_code == 200
+    d_empty = resp_empty.json()
+    assert d_empty["history"] == []
+    assert d_empty["monthly_history"] == []
+    assert d_empty["latest_mandi_rates"] == []
+    assert d_empty["recorded_dates_count"] == 0
+    assert d_empty["has_real_data"] is False
 
-    assert data_areca["commodity"] == "Areca Nut (Chali)"
-    assert data_areca["data_source"] == agmarknet.HISTORICAL_SOURCE_LABEL
-    assert data_areca["has_live_sync"] is False
-    history = data_areca["history"]
-    assert len(history) >= 70
-    assert len(data_areca["monthly_pattern"]) == 12
+    analytics_empty = client.get("/api/markets/Areca")
+    assert analytics_empty.status_code == 200
+    a_empty = analytics_empty.json()
+    assert a_empty["recorded_history"] == []
+    assert a_empty["two_week_history"] == []
+    assert a_empty["cross_mandi_comparison"] == []
+    assert a_empty["has_real_data"] is False
+    assert "six_year_seasonal" not in a_empty
+    assert "monthly_pattern" not in a_empty
 
+    # Insert synthetic rows alongside one real agmarknet_live row
     db = SessionMaker()
     try:
-        db_count = (
-            db.query(models.MarketPriceHistory)
-            .filter(models.MarketPriceHistory.commodity == "Areca Nut (Chali)")
-            .count()
+        db.add(
+            models.MarketPriceHistory(
+                commodity="Areca Nut (Chali)",
+                market_name="Fake Seed APMC",
+                district="Shivamogga",
+                state="Karnataka",
+                arrival_date=date(2022, 5, 15),
+                year=2022,
+                month=5,
+                modal_price_inr=39999.0,
+                min_price_inr=38000.0,
+                max_price_inr=41000.0,
+                source="historical_benchmark",
+                recorded_at=utc_now(),
+            )
         )
-        assert db_count == len(history)
+        db.add(
+            models.MarketPriceHistory(
+                commodity="Areca Nut (Chali)",
+                market_name="Fake Legacy APMC",
+                district="Shivamogga",
+                state="Karnataka",
+                arrival_date=date(2023, 6, 15),
+                year=2023,
+                month=6,
+                modal_price_inr=42000.0,
+                min_price_inr=40000.0,
+                max_price_inr=43000.0,
+                source="seed",
+                recorded_at=utc_now(),
+            )
+        )
+        db.add(
+            models.MarketPriceHistory(
+                commodity="Areca Nut (Chali)",
+                market_name="Shivamogga APMC",
+                district="Shivamogga",
+                state="Karnataka",
+                arrival_date=date(2026, 12, 7),
+                year=2026,
+                month=12,
+                modal_price_inr=51200.0,
+                min_price_inr=48500.0,
+                max_price_inr=53400.0,
+                source="agmarknet_live",
+                recorded_at=utc_now(),
+            )
+        )
+        db.commit()
+
+        # Even before purge, queries exclude synthetic sources
+        resp_hist = client.get("/api/markets/history", params={"commodity": "Areca Nut (Chali)"})
+        assert resp_hist.status_code == 200
+        hist = resp_hist.json()["history"]
+        assert len(hist) == 1
+        assert hist[0]["date"] == "2026-12-07"
+        assert hist[0]["source"] == "agmarknet_live"
+        assert "Live Agmarknet tracking active since 2026-12-07" in resp_hist.json()["tracking_notice"]
+
+        # Purge deletes synthetic rows while keeping agmarknet_live
+        deleted = agmarknet.purge_synthetic_market_price_history(db)
+        assert deleted == 2
+        remaining = db.query(models.MarketPriceHistory).all()
+        assert len(remaining) == 1
+        assert remaining[0].source == "agmarknet_live"
     finally:
         db.close()
 
-    peak_2021 = max(pt["modal_price_inr"] for pt in history if pt["year"] == 2021)
-    peak_2023 = max(pt["modal_price_inr"] for pt in history if pt["year"] == 2023)
-    peak_2024 = max(pt["modal_price_inr"] for pt in history if pt["year"] == 2024)
-    assert peak_2023 > peak_2021
-    assert peak_2023 > peak_2024
-
-    resp_ginger = client.get("/api/markets/history", params={"commodity": "Ginger (Fresh)"})
-    assert resp_ginger.status_code == 200
-    ginger_hist = resp_ginger.json()["history"]
-    ginger_2022_may = next(p["modal_price_inr"] for p in ginger_hist if p["year"] == 2022 and p["month"] == 5)
-    ginger_2023_jul = next(p["modal_price_inr"] for p in ginger_hist if p["year"] == 2023 and p["month"] == 7)
-    ginger_2025_jul = next(p["modal_price_inr"] for p in ginger_hist if p["year"] == 2025 and p["month"] == 7)
-    assert ginger_2023_jul > ginger_2022_may * 2
-    assert ginger_2023_jul > ginger_2025_jul * 1.8
-
 
 def test_market_history_updates_on_batch_agmarknet_ingestion(markets_test_env, monkeypatch):
-    """Batch sync (filters[state]=Karnataka, limit=500) maps aliases, stores source='agmarknet_live', and updates ticker/chart."""
+    """Batch sync (filters[state]=Karnataka, limit=500) stores daily observations and builds real time series."""
     client, SessionMaker = markets_test_env
-    now = utc_now()
-
-    # Seed baseline history first
-    initial_resp = client.get("/api/markets/history", params={"commodity": "Areca Nut (Chali)"})
-    assert initial_resp.status_code == 200
-    assert initial_resp.json()["data_source"] == agmarknet.HISTORICAL_SOURCE_LABEL
-
     captured_params = []
+    batch_day = {"date": "07/12/2026", "sirsi_modal": "52400", "shiv_modal": "50200"}
 
     class FakeResponse:
         status_code = 200
@@ -182,17 +262,27 @@ def test_market_history_updates_on_batch_agmarknet_ingestion(markets_test_env, m
                         "district": "Uttara Kannada",
                         "market": "Sirsi APMC",
                         "commodity": "Arecanut(Betelnut/Supari)",
-                        "arrival_date": "07/12/2026",
+                        "arrival_date": batch_day["date"],
                         "min_price": "49800",
                         "max_price": "54200",
-                        "modal_price": "52400",
+                        "modal_price": batch_day["sirsi_modal"],
+                    },
+                    {
+                        "state": "Karnataka",
+                        "district": "Shivamogga",
+                        "market": "Shivamogga APMC",
+                        "commodity": "Arecanut(Betelnut/Supari)",
+                        "arrival_date": batch_day["date"],
+                        "min_price": "47900",
+                        "max_price": "52100",
+                        "modal_price": batch_day["shiv_modal"],
                     },
                     {
                         "state": "Karnataka",
                         "district": "Haveri",
                         "market": "Ranebennur APMC",
                         "commodity": "Maize",
-                        "arrival_date": "07/12/2026",
+                        "arrival_date": batch_day["date"],
                         "min_price": "2150",
                         "max_price": "2420",
                         "modal_price": "2310",
@@ -202,7 +292,7 @@ def test_market_history_updates_on_batch_agmarknet_ingestion(markets_test_env, m
                         "district": "Kodagu",
                         "market": "Madikeri APMC",
                         "commodity": "Pepper garbled",
-                        "arrival_date": "07/12/2026",
+                        "arrival_date": batch_day["date"],
                         "min_price": "62000",
                         "max_price": "67500",
                         "modal_price": "65800",
@@ -227,27 +317,25 @@ def test_market_history_updates_on_batch_agmarknet_ingestion(markets_test_env, m
     monkeypatch.setattr(config, "DATA_GOV_API_KEY", "test-data-gov-key")
     monkeypatch.setattr(agmarknet.httpx, "Client", FakeHttpxClient)
 
-    # Trigger POST /api/markets/sync-live
+    # Day 1 sync: 07/12/2026
     sync_resp = client.post("/api/markets/sync-live")
     assert sync_resp.status_code == 200
     diag = sync_resp.json()
     assert diag["key_configured"] is True
     assert diag["live"] is True
-    assert diag["records_fetched"] == 3
+    assert diag["records_fetched"] == 4
     assert diag["commodities_updated"] == 3
-    assert diag["last_synced_at"] is not None
-    assert diag["error"] is None
+    assert diag["synced_count"] == 4
     assert "Areca Nut (Chali)" in diag["commodities"]
     assert "Corn / Maize" in diag["commodities"]
     assert "Black Pepper" in diag["commodities"]
 
-    # Verify single batch call used filters[state]=Karnataka, limit=500, without brittle filters[commodity]
     assert len(captured_params) == 1
     assert captured_params[0]["filters[state]"] == "Karnataka"
     assert captured_params[0]["limit"] == 500
     assert "filters[commodity]" not in captured_params[0]
 
-    # Verify DB row updated with source='agmarknet_live' & ticker updated
+    # Verify DB rows keyed by arrival_date & source='agmarknet_live'
     db = SessionMaker()
     try:
         live_row = (
@@ -255,43 +343,109 @@ def test_market_history_updates_on_batch_agmarknet_ingestion(markets_test_env, m
             .filter(
                 models.MarketPriceHistory.commodity == "Areca Nut (Chali)",
                 models.MarketPriceHistory.market_name == "Sirsi APMC",
-                models.MarketPriceHistory.year == now.year,
-                models.MarketPriceHistory.month == now.month,
+                models.MarketPriceHistory.arrival_date == date(2026, 12, 7),
             )
             .first()
         )
         assert live_row is not None
         assert live_row.source == "agmarknet_live"
         assert live_row.modal_price_inr == 52400.0
-
-        ticker_areca = db.query(models.Commodity).filter(models.Commodity.name == "Areca Nut (Chali)").first()
-        assert ticker_areca is not None
-        assert ticker_areca.current_price == 52400.0
     finally:
         db.close()
 
-    # Verify GET /api/markets/history reflects source='agmarknet_live' and badge='Live Agmarknet Synced'
-    # Also verify cached fresh sync within 6h avoids redundant HTTP calls
-    hist_resp = client.get("/api/markets/history", params={"commodity": "Areca Nut (Chali)"})
+    # Verify GET /api/markets/Areca dynamically computes Top Regional Mandi, Modal Price, Spread, & Advisory
+    areca_resp = client.get("/api/markets/Areca", params={"language": "en-IN"})
+    assert areca_resp.status_code == 200
+    assert len(captured_params) == 1  # Within 6h TTL, no redundant HTTP request
+    a_data = areca_resp.json()
+    assert a_data["data_source"] == "Live Agmarknet Synced"
+    assert a_data["has_live_sync"] is True
+    assert a_data["has_real_data"] is True
+    assert a_data["best_mandi"] == "Sirsi APMC"
+    assert a_data["highest_modal_price"] == 52400.0
+    assert a_data["state_avg_modal_price"] == 51300.0
+    assert a_data["state_min_price"] == 47900.0
+    assert a_data["state_max_price"] == 54200.0
+    assert a_data["min_max_spread"] == 6300.0
+    assert a_data["commodity"]["current_price"] == 51300.0
+    assert len(a_data["cross_mandi_comparison"]) == 2
+    assert a_data["recorded_dates_count"] == 1
+    assert a_data["first_recorded_date"] == "2026-12-07"
+    assert "Live Agmarknet tracking active since 2026-12-07" in a_data["tracking_notice"]
+    assert "Sirsi APMC" in a_data["selling_advisory"]["headline"]
+    assert "52,400" in a_data["selling_advisory"]["advice"]
+
+    # Day 2 sync: 08/12/2026 builds verified multi-day series without overwriting Day 1
+    batch_day["date"] = "08/12/2026"
+    batch_day["sirsi_modal"] = "53100"
+    batch_day["shiv_modal"] = "50900"
+    sync_day2 = client.post("/api/markets/sync-live")
+    assert sync_day2.status_code == 200
+    assert sync_day2.json()["live"] is True
+
+    hist_resp = client.get("/api/markets/history", params={"commodity": "Areca Nut (Chali)", "sync_live": False})
     assert hist_resp.status_code == 200
-    assert len(captured_params) == 1  # No extra network call within 6h TTL
-    hist_data = hist_resp.json()
-    assert hist_data["data_source"] == "Live Agmarknet Synced"
-    assert hist_data["has_live_sync"] is True
+    h_data = hist_resp.json()
+    assert h_data["recorded_dates_count"] == 2
+    assert h_data["tracking_notice"] is None
+    assert [pt["date"] for pt in h_data["history"]] == ["2026-12-07", "2026-12-08"]
+    assert h_data["history"][0]["modal_price_inr"] == 51300.0
+    assert h_data["history"][1]["modal_price_inr"] == 52000.0
 
-    latest_pt = next(
-        (pt for pt in hist_data["history"] if pt["year"] == now.year and pt["month"] == now.month),
-        None,
+
+def test_admin_protected_import_agmarknet_csv(markets_test_env):
+    """POST /api/markets/import-agmarknet-csv requires admin role and ingests official CSV rows."""
+    client, SessionMaker = markets_test_env
+
+    csv_content = (
+        "State Name,District Name,Market Name,Commodity,Variety,Grade,Min Price (Rs./Quintal),Max Price (Rs./Quintal),Modal Price (Rs./Quintal),Arrival Date\n"
+        "Karnataka,Kolar,Kolar APMC,Tomato,Hybrid,FAQ,1400,2100,1800,15-Jan-2024\n"
+        "Karnataka,Kolar,Kolar APMC,Tomato,Hybrid,FAQ,2600,3400,3000,15-May-2024\n"
+        "Karnataka,Bengaluru Urban,APMC Yeshwanthpur,Tomato,Local,FAQ,1900,2500,2200,15-Dec-2025\n"
+        "Karnataka,Uttara Kannada,Sirsi APMC,Arecanut(Betelnut/Supari),Chali,FAQ,44000,48500,46800,10-Nov-2025\n"
     )
-    assert latest_pt is not None
-    assert latest_pt["modal_price_inr"] == 52400.0
-    assert latest_pt["source"] == "agmarknet_live"
 
-    # Also verify another Karnataka commodity shows Live Agmarknet Synced once Karnataka live sync succeeded
-    tomato_resp = client.get("/api/markets/Tomato")
-    assert tomato_resp.status_code == 200
-    assert tomato_resp.json()["data_source"] == "Live Agmarknet Synced"
-    assert tomato_resp.json()["has_live_sync"] is True
+    # Unauthenticated -> 401/403
+    unauth = client.post(
+        "/api/markets/import-agmarknet-csv",
+        files={"file": ("agmarknet.csv", io.BytesIO(csv_content.encode("utf-8")), "text/csv")},
+    )
+    assert unauth.status_code in (401, 403)
+
+    # Farmer role -> 403
+    farmer_headers = _auth_headers(SessionMaker, "farmer")
+    non_admin = client.post(
+        "/api/markets/import-agmarknet-csv",
+        headers=farmer_headers,
+        files={"file": ("agmarknet.csv", io.BytesIO(csv_content.encode("utf-8")), "text/csv")},
+    )
+    assert non_admin.status_code == 403
+
+    # Admin role -> 200 & persists source='agmarknet_official_csv'
+    admin_headers = _auth_headers(SessionMaker, "admin")
+    ok = client.post(
+        "/api/markets/import-agmarknet-csv",
+        headers=admin_headers,
+        files={"file": ("agmarknet.csv", io.BytesIO(csv_content.encode("utf-8")), "text/csv")},
+    )
+    assert ok.status_code == 200
+    res = ok.json()
+    assert res["success"] is True
+    assert res["source"] == "agmarknet_official_csv"
+    assert res["imported_count"] == 4
+    assert res["date_range"] == {"min_date": "2024-01-15", "max_date": "2025-12-15"}
+    assert "Tomato" in res["commodities"]
+    assert "Areca Nut (Chali)" in res["commodities"]
+
+    tomato_analytics = client.get("/api/markets/Tomato", params={"language": "en-IN"})
+    assert tomato_analytics.status_code == 200
+    t_data = tomato_analytics.json()
+    assert t_data["data_source"] == "Agmarknet Official CSV"
+    assert t_data["recorded_dates_count"] == 3
+    assert t_data["tracking_notice"] is None
+    assert [pt["date"] for pt in t_data["recorded_history"]] == ["2024-01-15", "2024-05-15", "2025-12-15"]
+    assert t_data["best_mandi"] == "APMC Yeshwanthpur"
+    assert t_data["highest_modal_price"] == 2200.0
 
 
 def test_sync_live_diagnostics_when_key_missing_or_rate_limited(markets_test_env, monkeypatch):
@@ -344,7 +498,6 @@ def test_sync_live_diagnostics_when_key_missing_or_rate_limited(markets_test_env
 def test_dispatch_daily_triggers_agmarknet_sync_hook(markets_test_env, monkeypatch):
     """dispatch_daily_alerts triggers live Agmarknet batch sync into MarketPriceHistory."""
     _client, SessionMaker = markets_test_env
-    now = utc_now()
 
     class FakeResponse:
         status_code = 200
@@ -393,8 +546,7 @@ def test_dispatch_daily_triggers_agmarknet_sync_hook(markets_test_env, monkeypat
             db.query(models.MarketPriceHistory)
             .filter(
                 models.MarketPriceHistory.commodity == "Paddy (Fine)",
-                models.MarketPriceHistory.year == now.year,
-                models.MarketPriceHistory.month == now.month,
+                models.MarketPriceHistory.arrival_date == date(2026, 12, 7),
                 models.MarketPriceHistory.source == "agmarknet_live",
             )
             .first()
