@@ -11,12 +11,15 @@ Agmarknet Live Sync & Official CSV Ingestion Service (100% Real Data).
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import csv
 import io
 import logging
 import re
+import socket
+import threading
 from datetime import date, datetime, timedelta
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import httpx
 from sqlalchemy.orm import Session
@@ -29,6 +32,46 @@ from database import utc_now
 logger = logging.getLogger("agmarknet")
 
 DATA_GOV_RESOURCE_ID = "9ef84268-d588-465a-a308-a864a43d0070"
+DATA_GOV_URL = f"https://api.data.gov.in/resource/{DATA_GOV_RESOURCE_ID}"
+ENAM_TRADE_DATA_URL = "https://enam.gov.in/web/Ajax_ctrl/trade_data_list"
+
+AGMARKNET_REQUEST_HEADERS: Dict[str, str] = {
+    "User-Agent": "Mozilla/5.0",
+    "Accept": "application/json",
+}
+
+_DNS_LOCK = threading.Lock()
+
+
+def build_ipv4_httpx_transport() -> Optional[httpx.HTTPTransport]:
+    """Return an httpx sync transport bound to 0.0.0.0 to force IPv4 routing (avoids IPv6 Errno 113 on Render)."""
+    if hasattr(httpx, "HTTPTransport"):
+        return httpx.HTTPTransport(local_address="0.0.0.0")
+    return None
+
+
+def build_ipv4_async_transport() -> Optional[httpx.AsyncHTTPTransport]:
+    """Return an httpx async transport bound to 0.0.0.0 to force IPv4 routing."""
+    if hasattr(httpx, "AsyncHTTPTransport"):
+        return httpx.AsyncHTTPTransport(local_address="0.0.0.0")
+    return None
+
+
+@contextmanager
+def _ipv4_only_socket_resolution() -> Iterator[None]:
+    """Temporarily restrict socket.getaddrinfo to AF_INET (IPv4) so containers without IPv6 never fail with Errno 113."""
+    with _DNS_LOCK:
+        orig_getaddrinfo = socket.getaddrinfo
+
+        def _ipv4_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+            target_family = socket.AF_INET if family in (0, socket.AF_UNSPEC) else family
+            return orig_getaddrinfo(host, port, target_family, type, proto, flags)
+
+        socket.getaddrinfo = _ipv4_getaddrinfo
+        try:
+            yield
+        finally:
+            socket.getaddrinfo = orig_getaddrinfo
 
 LIVE_SOURCE_DB_VALUE = "agmarknet_live"
 CSV_SOURCE_DB_VALUE = "agmarknet_official_csv"
@@ -460,130 +503,26 @@ def _update_ticker_and_cache(
             )
 
 
-def fetch_and_sync_agmarknet_prices(
+def ingest_agmarknet_records(
     db: Session,
-    commodity_name: Optional[str] = None,
+    records: List[Dict[str, Any]],
     state: str = "Karnataka",
-    limit: int = 500,
+    key_configured: Optional[bool] = None,
+    upstream_source: str = "data.gov.in",
 ) -> Dict[str, Any]:
     """
-    Fetch recent state APMC mandi prices from data.gov.in Agmarknet API in a single batch
-    (filters[state]=<state>&limit=500), map official commodity names to Farm Advisor catalog items,
-    and upsert each real mandi observation into MarketPriceHistory (source="agmarknet_live") + ticker cache.
+    Validate, normalize official Agmarknet/e-NAM commodity names, and upsert real mandi observations
+    into MarketPriceHistory (source='agmarknet_live') + MandiPrice + Commodity ticker + MandiPriceCache.
     """
-    key_configured = config.has_data_gov()
-    existing_last_sync = _latest_live_sync_at(db, state=state)
-
-    if not key_configured:
-        return {
-            "live": False,
-            "key_configured": False,
-            "state": state,
-            "records_fetched": 0,
-            "commodities_updated": 0,
-            "synced_count": 0,
-            "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
-            "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
-            "error": "DATA_GOV_API_KEY not configured",
-            "reason": "DATA_GOV_API_KEY not configured",
-            "commodities": [],
-        }
-
-    params: Dict[str, Any] = {
-        "api-key": config.DATA_GOV_API_KEY,
-        "format": "json",
-        "filters[state]": state,
-        "limit": limit,
-    }
-    url = f"https://api.data.gov.in/resource/{DATA_GOV_RESOURCE_ID}"
-
-    try:
-        timeout = httpx.Timeout(connect=3.0, read=10.0, write=4.0, pool=5.0)
-        with httpx.Client(timeout=timeout) as client:
-            resp = client.get(url, params=params)
-            if resp.status_code != 200:
-                err_msg = f"data.gov.in HTTP {resp.status_code}"
-                try:
-                    err_body = resp.json()
-                    if isinstance(err_body, dict) and (err_body.get("message") or err_body.get("error")):
-                        err_msg = f"{err_msg}: {err_body.get('message') or err_body.get('error')}"
-                except Exception:
-                    pass
-                logger.warning("[Agmarknet Sync] Upstream error for state=%s: %s", state, err_msg)
-                return {
-                    "live": False,
-                    "key_configured": True,
-                    "state": state,
-                    "records_fetched": 0,
-                    "commodities_updated": 0,
-                    "synced_count": 0,
-                    "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
-                    "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
-                    "error": err_msg,
-                    "reason": err_msg,
-                    "commodities": [],
-                }
-            payload = resp.json()
-    except Exception as exc:
-        logger.warning("[Agmarknet Sync] Fetch failed for state=%s: %s", state, exc)
-        return {
-            "live": False,
-            "key_configured": True,
-            "state": state,
-            "records_fetched": 0,
-            "commodities_updated": 0,
-            "synced_count": 0,
-            "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
-            "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
-            "error": str(exc),
-            "reason": str(exc),
-            "commodities": [],
-        }
-
-    if isinstance(payload, dict) and (payload.get("status") == "error" or payload.get("error")):
-        err_msg = str(payload.get("message") or payload.get("error") or "Upstream Agmarknet error")
-        return {
-            "live": False,
-            "key_configured": True,
-            "state": state,
-            "records_fetched": 0,
-            "commodities_updated": 0,
-            "synced_count": 0,
-            "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
-            "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
-            "error": err_msg,
-            "reason": err_msg,
-            "commodities": [],
-        }
-
-    records = (payload.get("records") or []) if isinstance(payload, dict) else []
-    records_fetched = len(records)
-    if not records:
-        err_msg = (
-            str(payload.get("message") or "No records returned by data.gov.in (key may be activating or market closed)")
-            if isinstance(payload, dict)
-            else "No records returned"
-        )
-        return {
-            "live": False,
-            "key_configured": True,
-            "state": state,
-            "records_fetched": 0,
-            "commodities_updated": 0,
-            "synced_count": 0,
-            "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
-            "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
-            "error": err_msg,
-            "reason": "empty_records",
-            "commodities": [],
-        }
-
     now = utc_now()
     synced_count = 0
     aggregated_live: Dict[str, List[Dict[str, Any]]] = {}
+    effective_key_configured = config.has_data_gov() if key_configured is None else bool(key_configured)
 
-    for rec in records:
-        raw_comm = str(rec.get("commodity") or "").strip()
+    for rec in records or []:
+        if not isinstance(rec, dict):
+            continue
+        raw_comm = str(rec.get("commodity") or rec.get("commodity_name") or "").strip()
         if not raw_comm:
             continue
         canonical = resolve_canonical_commodity(raw_comm)
@@ -599,9 +538,10 @@ def fetch_and_sync_agmarknet_prices(
             min_p, max_p = max_p, min_p
 
         rec_state = str(rec.get("state") or state).strip() or state
-        market = str(rec.get("market") or f"{rec_state} APMC").strip()
+        market = str(rec.get("market") or rec.get("apmc") or f"{rec_state} APMC").strip()
         district = str(rec.get("district") or "").strip() or "Bengaluru Urban"
-        arr_date = parse_arrival_date(rec.get("arrival_date"), fallback=now.date()) or now.date()
+        raw_date = rec.get("arrival_date") or rec.get("created_at") or rec.get("date")
+        arr_date = parse_arrival_date(raw_date, fallback=now.date()) or now.date()
 
         upsert_market_price_record(
             db=db,
@@ -635,9 +575,10 @@ def fetch_and_sync_agmarknet_prices(
 
     return {
         "live": synced_count > 0,
-        "key_configured": True,
+        "key_configured": effective_key_configured,
         "state": state,
-        "records_fetched": records_fetched,
+        "upstream_source": upstream_source,
+        "records_fetched": len(records or []),
         "commodities_updated": len(synced_comms),
         "synced_count": synced_count,
         "commodities": synced_comms,
@@ -645,6 +586,243 @@ def fetch_and_sync_agmarknet_prices(
         "data_source": LIVE_SOURCE_LABEL if (synced_count > 0 or latest_sync) else NO_DATA_LABEL,
         "error": None if synced_count > 0 else "No catalog commodities matched upstream records",
     }
+
+
+def _fetch_enam_trade_data(
+    state: str,
+    timeout: httpx.Timeout,
+) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """
+    Server-side fallback: fetch public state APMC daily trade rates from enam.gov.in
+    when api.data.gov.in is unreachable from cloud hosts.
+    """
+    today_str = utc_now().strftime("%Y-%m-%d")
+    form_payload = {
+        "language": "en",
+        "stateName": state.upper(),
+        "apmcName": "-- Select APMCs --",
+        "commodityName": "-- Select Commodity --",
+        "fromDate": today_str,
+        "toDate": today_str,
+    }
+    headers = {
+        **AGMARKNET_REQUEST_HEADERS,
+        "X-Requested-With": "XMLHttpRequest",
+        "Referer": "https://enam.gov.in/web/dashboard/trade-data",
+    }
+    transport = build_ipv4_httpx_transport()
+    client_kwargs: Dict[str, Any] = {"timeout": timeout, "headers": headers}
+    if transport is not None:
+        client_kwargs["transport"] = transport
+
+    try:
+        with _ipv4_only_socket_resolution():
+            with httpx.Client(**client_kwargs) as client:
+                resp = client.post(ENAM_TRADE_DATA_URL, data=form_payload)
+                if resp.status_code != 200:
+                    return [], f"enam.gov.in HTTP {resp.status_code}"
+                payload = resp.json()
+    except Exception as exc:
+        return [], str(exc)
+
+    raw_rows = []
+    if isinstance(payload, dict):
+        raw_rows = payload.get("data") or payload.get("records") or []
+    elif isinstance(payload, list):
+        raw_rows = payload
+
+    normalized: List[Dict[str, Any]] = []
+    for item in raw_rows:
+        if not isinstance(item, dict):
+            continue
+        apmc_name = str(item.get("apmc") or item.get("market") or "").strip()
+        comm_name = str(item.get("commodity") or "").strip()
+        if not comm_name:
+            continue
+        normalized.append({
+            "state": str(item.get("state") or state).strip() or state,
+            "district": str(item.get("district") or apmc_name or "Bengaluru Urban").strip(),
+            "market": apmc_name or f"{state} APMC",
+            "commodity": comm_name,
+            "arrival_date": item.get("created_at") or item.get("date") or item.get("arrival_date") or today_str,
+            "min_price": item.get("min_price"),
+            "max_price": item.get("max_price"),
+            "modal_price": item.get("modal_price"),
+        })
+
+    if not normalized:
+        return [], "enam.gov.in returned 0 trade records"
+    return normalized, None
+
+
+def fetch_and_sync_agmarknet_prices(
+    db: Session,
+    commodity_name: Optional[str] = None,
+    state: str = "Karnataka",
+    limit: int = 500,
+) -> Dict[str, Any]:
+    """
+    Fetch recent state APMC mandi prices from data.gov.in Agmarknet API in a single batch
+    (filters[state]=<state>&limit=500) over forced IPv4 transport. If data.gov.in is unreachable
+    (ConnectError / OSError / No route to host), falls back to public e-NAM trade data before failing.
+    """
+    key_configured = config.has_data_gov()
+    existing_last_sync = _latest_live_sync_at(db, state=state)
+
+    if not key_configured:
+        return {
+            "live": False,
+            "key_configured": False,
+            "state": state,
+            "records_fetched": 0,
+            "commodities_updated": 0,
+            "synced_count": 0,
+            "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
+            "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
+            "error": "DATA_GOV_API_KEY not configured",
+            "reason": "DATA_GOV_API_KEY not configured",
+            "commodities": [],
+        }
+
+    params: Dict[str, Any] = {
+        "api-key": config.DATA_GOV_API_KEY,
+        "format": "json",
+        "filters[state]": state,
+        "limit": limit,
+    }
+    timeout = httpx.Timeout(connect=5.0, read=12.0, write=5.0, pool=5.0)
+    transport = build_ipv4_httpx_transport()
+    client_kwargs: Dict[str, Any] = {
+        "timeout": timeout,
+        "headers": AGMARKNET_REQUEST_HEADERS,
+    }
+    if transport is not None:
+        client_kwargs["transport"] = transport
+
+    payload: Any = None
+    network_error: Optional[str] = None
+
+    try:
+        with _ipv4_only_socket_resolution():
+            with httpx.Client(**client_kwargs) as client:
+                resp = client.get(DATA_GOV_URL, params=params)
+                if resp.status_code != 200:
+                    err_msg = f"data.gov.in HTTP {resp.status_code}"
+                    try:
+                        err_body = resp.json()
+                        if isinstance(err_body, dict) and (err_body.get("message") or err_body.get("error")):
+                            err_msg = f"{err_msg}: {err_body.get('message') or err_body.get('error')}"
+                    except Exception:
+                        pass
+                    logger.warning("[Agmarknet Sync] Upstream error for state=%s: %s", state, err_msg)
+                    return {
+                        "live": False,
+                        "key_configured": True,
+                        "state": state,
+                        "records_fetched": 0,
+                        "commodities_updated": 0,
+                        "synced_count": 0,
+                        "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
+                        "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
+                        "error": err_msg,
+                        "reason": err_msg,
+                        "commodities": [],
+                    }
+                payload = resp.json()
+    except (httpx.ConnectError, httpx.TransportError, OSError) as exc:
+        network_error = str(exc)
+        logger.warning("[Agmarknet Sync] data.gov.in network error for state=%s (%s); trying e-NAM fallback", state, exc)
+    except Exception as exc:
+        logger.warning("[Agmarknet Sync] Fetch failed for state=%s: %s", state, exc)
+        return {
+            "live": False,
+            "key_configured": True,
+            "state": state,
+            "records_fetched": 0,
+            "commodities_updated": 0,
+            "synced_count": 0,
+            "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
+            "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
+            "error": str(exc),
+            "reason": str(exc),
+            "commodities": [],
+        }
+
+    # Fallback to e-NAM if data.gov.in hit a transport/network error (e.g. [Errno 113] No route to host)
+    if network_error is not None:
+        enam_records, enam_err = _fetch_enam_trade_data(state=state, timeout=timeout)
+        if enam_records:
+            res = ingest_agmarknet_records(
+                db=db,
+                records=enam_records,
+                state=state,
+                key_configured=True,
+                upstream_source="enam.gov.in",
+            )
+            res["fallback_used"] = True
+            res["data_gov_error"] = network_error
+            return res
+
+        combined_err = f"data.gov.in unreachable ({network_error}); e-NAM fallback failed ({enam_err})"
+        logger.warning("[Agmarknet Sync] All live sources failed for state=%s: %s", state, combined_err)
+        return {
+            "live": False,
+            "key_configured": True,
+            "state": state,
+            "records_fetched": 0,
+            "commodities_updated": 0,
+            "synced_count": 0,
+            "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
+            "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
+            "error": combined_err,
+            "reason": "upstream_unreachable",
+            "commodities": [],
+        }
+
+    if isinstance(payload, dict) and (payload.get("status") == "error" or payload.get("error")):
+        err_msg = str(payload.get("message") or payload.get("error") or "Upstream Agmarknet error")
+        return {
+            "live": False,
+            "key_configured": True,
+            "state": state,
+            "records_fetched": 0,
+            "commodities_updated": 0,
+            "synced_count": 0,
+            "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
+            "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
+            "error": err_msg,
+            "reason": err_msg,
+            "commodities": [],
+        }
+
+    records = (payload.get("records") or []) if isinstance(payload, dict) else []
+    if not records:
+        err_msg = (
+            str(payload.get("message") or "No records returned by data.gov.in (key may be activating or market closed)")
+            if isinstance(payload, dict)
+            else "No records returned"
+        )
+        return {
+            "live": False,
+            "key_configured": True,
+            "state": state,
+            "records_fetched": 0,
+            "commodities_updated": 0,
+            "synced_count": 0,
+            "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
+            "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
+            "error": err_msg,
+            "reason": "empty_records",
+            "commodities": [],
+        }
+
+    return ingest_agmarknet_records(
+        db=db,
+        records=records,
+        state=state,
+        key_configured=True,
+        upstream_source="data.gov.in",
+    )
 
 
 def _extract_csv_reader(csv_text: str) -> Tuple[Optional[csv.DictReader], List[str]]:

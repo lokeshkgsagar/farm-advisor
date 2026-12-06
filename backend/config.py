@@ -54,6 +54,7 @@ WHATSAPP_ACCESS_TOKEN: str = os.getenv("WHATSAPP_ACCESS_TOKEN", "").strip()
 WHATSAPP_PHONE_NUMBER_ID: str = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
 WHATSAPP_APP_SECRET: str = os.getenv("WHATSAPP_APP_SECRET", "").strip()
 CRON_SECRET: str = os.getenv("CRON_SECRET", "").strip()
+ADMIN_SECRET_KEY: str = os.getenv("ADMIN_SECRET_KEY", "").strip()
 
 # Auth & RBAC configuration
 _RAW_JWT_SECRET: str = os.getenv("JWT_SECRET", "").strip()

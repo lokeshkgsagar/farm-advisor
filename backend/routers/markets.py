@@ -6,10 +6,13 @@ Handles:
 - Real recorded APMC price history & across-mandi live comparison (GET /api/markets/history & GET /api/markets/{commodity_name})
 Zero synthetic or formula-based price curves.
 """
+import hmac
 import logging
+import os
 import threading
-from typing import Optional, List, Dict, Any
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from typing import Optional, List, Dict, Any, Union
+from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException, Query, UploadFile
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from database import get_db, SessionLocal, utc_now
@@ -98,6 +101,63 @@ def sync_live_agmarknet(
         db=db,
         state=canonical_state,
         limit=limit,
+    )
+
+
+class AgmarknetIngestPayload(BaseModel):
+    records: List[Dict[str, Any]]
+    state: Optional[str] = "Karnataka"
+
+
+def _verify_sync_key(x_sync_key: Optional[str]) -> None:
+    """Require X-Sync-Key matching DATA_GOV_API_KEY or ADMIN_SECRET_KEY."""
+    allowed_secrets = []
+    for candidate in (
+        getattr(config, "DATA_GOV_API_KEY", ""),
+        os.getenv("DATA_GOV_API_KEY", ""),
+        getattr(config, "ADMIN_SECRET_KEY", ""),
+        os.getenv("ADMIN_SECRET_KEY", ""),
+    ):
+        cleaned = (candidate or "").strip()
+        if cleaned and cleaned not in allowed_secrets:
+            allowed_secrets.append(cleaned)
+
+    if not allowed_secrets:
+        raise HTTPException(
+            status_code=503,
+            detail="Neither DATA_GOV_API_KEY nor ADMIN_SECRET_KEY is configured on the server.",
+        )
+
+    provided = (x_sync_key or "").strip()
+    if not provided or not any(hmac.compare_digest(provided, secret) for secret in allowed_secrets):
+        raise HTTPException(status_code=403, detail="Invalid or missing X-Sync-Key header.")
+
+
+@router.post("/ingest-agmarknet")
+def ingest_agmarknet_payload(
+    payload: Union[AgmarknetIngestPayload, List[Dict[str, Any]]] = Body(...),
+    state: Optional[str] = Query("Karnataka", description="Default Indian state name"),
+    x_sync_key: Optional[str] = Header(default=None, alias="X-Sync-Key"),
+    db: Session = Depends(get_db),
+):
+    """
+    Ingest a JSON payload of real Agmarknet records (from api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070)
+    from a relay/local sync script. Protected by X-Sync-Key matching DATA_GOV_API_KEY or ADMIN_SECRET_KEY.
+    """
+    _verify_sync_key(x_sync_key)
+    if isinstance(payload, list):
+        records = payload
+        target_state = state or "Karnataka"
+    else:
+        records = payload.records
+        target_state = payload.state or state or "Karnataka"
+
+    canonical_state = resolve_state(state=target_state)
+    return agmarknet.ingest_agmarknet_records(
+        db=db,
+        records=records,
+        state=canonical_state,
+        upstream_source="agmarknet_relay",
     )
 
 

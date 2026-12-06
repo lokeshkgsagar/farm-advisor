@@ -555,3 +555,213 @@ def test_dispatch_daily_triggers_agmarknet_sync_hook(markets_test_env, monkeypat
         assert synced_row.modal_price_inr == 2560.0
     finally:
         db.close()
+
+
+def test_ingest_agmarknet_endpoint_auth_and_persistence(markets_test_env, monkeypatch):
+    """POST /api/markets/ingest-agmarknet requires X-Sync-Key and stores real data.gov.in records as agmarknet_live."""
+    client, SessionMaker = markets_test_env
+    monkeypatch.delenv("DATA_GOV_API_KEY", raising=False)
+    monkeypatch.delenv("ADMIN_SECRET_KEY", raising=False)
+    monkeypatch.setattr(config, "DATA_GOV_API_KEY", "")
+    monkeypatch.setattr(config, "ADMIN_SECRET_KEY", "")
+
+    sample_records = [
+        {
+            "state": "Karnataka",
+            "district": "Davanagere",
+            "market": "Channagiri APMC",
+            "commodity": "Arecanut(Betelnut/Supari)",
+            "arrival_date": "07/12/2026",
+            "min_price": "48500",
+            "max_price": "53900",
+            "modal_price": "51800",
+        },
+        {
+            "state": "Karnataka",
+            "district": "Koppal",
+            "market": "Gangavathi APMC",
+            "commodity": "Paddy(Dhan)(Common)",
+            "arrival_date": "07/12/2026",
+            "min_price": "2380",
+            "max_price": "2640",
+            "modal_price": "2510",
+        },
+        {
+            "state": "Karnataka",
+            "district": "Kolar",
+            "market": "Kolar APMC",
+            "commodity": "Tomato",
+            "arrival_date": "07/12/2026",
+            "min_price": "1800",
+            "max_price": "2600",
+            "modal_price": "2250",
+        },
+        {
+            "state": "Karnataka",
+            "district": "Hassan",
+            "market": "Hassan APMC",
+            "commodity": "Ginger(Green)",
+            "arrival_date": "07/12/2026",
+            "min_price": "3800",
+            "max_price": "4600",
+            "modal_price": "4250",
+        },
+    ]
+
+    # When neither key is configured on server -> 503
+    unconfigured_resp = client.post(
+        "/api/markets/ingest-agmarknet",
+        json={"state": "Karnataka", "records": sample_records},
+        headers={"X-Sync-Key": "any-key"},
+    )
+    assert unconfigured_resp.status_code == 503
+
+    # Configure DATA_GOV_API_KEY & ADMIN_SECRET_KEY
+    monkeypatch.setattr(config, "DATA_GOV_API_KEY", "test-data-gov-sync-key")
+    monkeypatch.setattr(config, "ADMIN_SECRET_KEY", "test-admin-secret-key")
+
+    # Missing or wrong X-Sync-Key -> 403
+    missing_key_resp = client.post(
+        "/api/markets/ingest-agmarknet",
+        json={"state": "Karnataka", "records": sample_records},
+    )
+    assert missing_key_resp.status_code == 403
+
+    bad_key_resp = client.post(
+        "/api/markets/ingest-agmarknet",
+        json={"state": "Karnataka", "records": sample_records},
+        headers={"X-Sync-Key": "wrong-secret"},
+    )
+    assert bad_key_resp.status_code == 403
+
+    # Valid X-Sync-Key matching DATA_GOV_API_KEY -> 200
+    ok_resp = client.post(
+        "/api/markets/ingest-agmarknet",
+        json={"state": "Karnataka", "records": sample_records},
+        headers={"X-Sync-Key": "test-data-gov-sync-key"},
+    )
+    assert ok_resp.status_code == 200
+    diag = ok_resp.json()
+    assert diag["live"] is True
+    assert diag["records_fetched"] == 4
+    assert diag["synced_count"] == 4
+    assert diag["commodities_updated"] == 4
+    assert set(diag["commodities"]) == {
+        "Areca Nut (Chali)",
+        "Paddy (Fine)",
+        "Tomato",
+        "Ginger (Fresh)",
+    }
+
+    # Valid X-Sync-Key matching ADMIN_SECRET_KEY also accepted
+    ok_admin_key = client.post(
+        "/api/markets/ingest-agmarknet",
+        json={"state": "Karnataka", "records": sample_records[:1]},
+        headers={"X-Sync-Key": "test-admin-secret-key"},
+    )
+    assert ok_admin_key.status_code == 200
+    assert ok_admin_key.json()["synced_count"] == 1
+
+    db = SessionMaker()
+    try:
+        rows = db.query(models.MarketPriceHistory).all()
+        assert len(rows) == 4
+        for row in rows:
+            assert row.source == "agmarknet_live"
+            assert row.arrival_date == date(2026, 12, 7)
+
+        areca_row = (
+            db.query(models.MarketPriceHistory)
+            .filter(
+                models.MarketPriceHistory.commodity == "Areca Nut (Chali)",
+                models.MarketPriceHistory.market_name == "Channagiri APMC",
+            )
+            .first()
+        )
+        assert areca_row is not None
+        assert areca_row.modal_price_inr == 51800.0
+    finally:
+        db.close()
+
+
+def test_ipv4_transport_and_enam_fallback_on_errno_113(markets_test_env, monkeypatch):
+    """When api.data.gov.in fails with ConnectError ([Errno 113] No route to host), IPv4 transport & e-NAM fallback work."""
+    client, SessionMaker = markets_test_env
+    captured_client_kwargs = []
+    captured_urls = []
+
+    class FakeEnamResponse:
+        status_code = 200
+
+        def json(self):
+            return {
+                "status": "success",
+                "data": [
+                    {
+                        "state": "Karnataka",
+                        "apmc": "HUBBALLI",
+                        "district": "Dharwad",
+                        "commodity": "ONION",
+                        "min_price": "1900",
+                        "max_price": "2650",
+                        "modal_price": "2300",
+                        "created_at": "2026-12-07",
+                    }
+                ],
+            }
+
+    class FakeHttpxClient:
+        def __init__(self, *args, **kwargs):
+            captured_client_kwargs.append(kwargs)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, params=None):
+            captured_urls.append(("GET", url))
+            raise agmarknet.httpx.ConnectError("[Errno 113] No route to host")
+
+        def post(self, url, data=None):
+            captured_urls.append(("POST", url))
+            return FakeEnamResponse()
+
+    monkeypatch.setattr(config, "DATA_GOV_API_KEY", "test-data-gov-key")
+    monkeypatch.setattr(agmarknet.httpx, "Client", FakeHttpxClient)
+
+    sync_resp = client.post("/api/markets/sync-live")
+    assert sync_resp.status_code == 200
+    res = sync_resp.json()
+    assert res["live"] is True
+    assert res["fallback_used"] is True
+    assert res["upstream_source"] == "enam.gov.in"
+    assert "No route to host" in res["data_gov_error"]
+    assert "Onion" in res["commodities"]
+
+    # Verify IPv4 transport and clean headers were passed to httpx.Client
+    assert len(captured_client_kwargs) == 2
+    for kw in captured_client_kwargs:
+        assert "transport" in kw and kw["transport"] is not None
+        assert kw["headers"]["User-Agent"] == "Mozilla/5.0"
+        assert kw["headers"]["Accept"] == "application/json"
+
+    assert captured_urls == [
+        ("GET", agmarknet.DATA_GOV_URL),
+        ("POST", agmarknet.ENAM_TRADE_DATA_URL),
+    ]
+
+    db = SessionMaker()
+    try:
+        onion_row = (
+            db.query(models.MarketPriceHistory)
+            .filter(models.MarketPriceHistory.commodity == "Onion")
+            .first()
+        )
+        assert onion_row is not None
+        assert onion_row.source == "agmarknet_live"
+        assert onion_row.market_name == "HUBBALLI"
+        assert onion_row.modal_price_inr == 2300.0
+    finally:
+        db.close()
