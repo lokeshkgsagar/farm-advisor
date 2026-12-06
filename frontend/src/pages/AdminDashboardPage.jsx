@@ -22,9 +22,13 @@ import {
   MapPin,
   PhoneCall,
   Clock,
+  Sprout,
+  Plus,
+  GraduationCap,
 } from 'lucide-react'
-import { adminApi } from '../api/client'
+import { adminApi, helpApi } from '../api/client'
 import { useAuth } from '../context/AuthContext'
+import { HELP_CATEGORIES } from './HelpContactsPage'
 
 const PORTAL_INSPECT_CARDS = [
   {
@@ -77,6 +81,19 @@ export default function AdminDashboardPage({ onSwitchPortal }) {
   const [auditTab, setAuditTab] = useState('security') // 'security' | 'pours' | 'sms'
   const [reviewingDoctorId, setReviewingDoctorId] = useState(null)
   const [reviewNotice, setReviewNotice] = useState(null)
+  const [reviewingContactId, setReviewingContactId] = useState(null)
+  const [specialistNotice, setSpecialistNotice] = useState(null)
+  const [showAddSpecialistForm, setShowAddSpecialistForm] = useState(false)
+  const [savingSpecialist, setSavingSpecialist] = useState(false)
+  const [specialistForm, setSpecialistForm] = useState({
+    category: 'Agronomist',
+    name: '',
+    qualification_or_reg: '',
+    specialization: '',
+    phone: '',
+    location: '',
+    notes: '',
+  })
 
   const loadOverview = useCallback(async () => {
     setLoading(true)
@@ -100,7 +117,71 @@ export default function AdminDashboardPage({ onSwitchPortal }) {
   const alerts = overview?.alerts || {}
   const auditLogs = overview?.audit_logs || { security_alerts: [], pour_audits: [], sms_logs: [] }
   const pendingVetDoctors = overview?.pending_vet_doctors || []
+  const pendingServiceContacts = overview?.pending_service_contacts || []
   const system = overview?.system || {}
+
+  const handleReviewServiceContact = async (contactId, action) => {
+    setReviewingContactId(contactId)
+    setSpecialistNotice(null)
+    try {
+      const res = await adminApi.reviewServiceContact(contactId, action)
+      const contactName = res?.data?.contact?.name || `Specialist #${contactId}`
+      setSpecialistNotice({
+        type: action === 'approve' ? 'success' : 'warning',
+        text:
+          action === 'approve'
+            ? `Approved "${contactName}" — now live in Farmer Help & Service.`
+            : `Rejected "${contactName}" — excluded from the public directory.`,
+      })
+      await loadOverview()
+    } catch (err) {
+      setSpecialistNotice({
+        type: 'error',
+        text: err?.response?.data?.detail || `Failed to ${action} specialist application.`,
+      })
+    } finally {
+      setReviewingContactId(null)
+    }
+  }
+
+  const handleAddVerifiedSpecialist = async (e) => {
+    e.preventDefault()
+    setSavingSpecialist(true)
+    setSpecialistNotice(null)
+    try {
+      const res = await helpApi.createContact({
+        category: specialistForm.category,
+        name: specialistForm.name,
+        qualification_or_reg: specialistForm.qualification_or_reg?.trim() || null,
+        specialization: specialistForm.specialization?.trim() || null,
+        phone: specialistForm.phone,
+        location: specialistForm.location,
+        notes: specialistForm.notes?.trim() || null,
+      })
+      setSpecialistNotice({
+        type: 'success',
+        text: `Published verified specialist "${res?.data?.name || specialistForm.name}" to Farmer Help & Service.`,
+      })
+      setSpecialistForm({
+        category: 'Agronomist',
+        name: '',
+        qualification_or_reg: '',
+        specialization: '',
+        phone: '',
+        location: '',
+        notes: '',
+      })
+      setShowAddSpecialistForm(false)
+      await loadOverview()
+    } catch (err) {
+      setSpecialistNotice({
+        type: 'error',
+        text: err?.response?.data?.detail || 'Failed to add verified specialist.',
+      })
+    } finally {
+      setSavingSpecialist(false)
+    }
+  }
 
   const handleReviewVetDoctor = async (doctorId, action) => {
     setReviewingDoctorId(doctorId)
@@ -266,6 +347,255 @@ export default function AdminDashboardPage({ onSwitchPortal }) {
           <p className="text-[10px] text-gray-500 font-medium mt-0.5">
             IST {alerts.today_ist || 'Today'} · {alerts.total_dispatched ?? 0} total
           </p>
+        </div>
+      </section>
+
+      {/* Pending Specialist & Agronomist Approvals + Add Verified Specialist */}
+      <section className="bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden">
+        <div className="px-4 py-3 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sprout className="w-4 h-4 text-emerald-600" />
+            <h3 className="text-sm font-extrabold text-gray-900">
+              Pending Specialist Approvals &amp; Agronomist Directory
+            </h3>
+            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+              pendingServiceContacts.length > 0
+                ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                : 'bg-emerald-100 text-emerald-800'
+            }`}>
+              {pendingServiceContacts.length} pending
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAddSpecialistForm((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-2xs transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>{showAddSpecialistForm ? 'Close Form' : '+ Add Verified Agronomist / Specialist'}</span>
+          </button>
+        </div>
+
+        <div className="p-4 space-y-4">
+          {specialistNotice && (
+            <div
+              className={`rounded-xl px-3.5 py-2.5 text-xs font-semibold border flex items-center justify-between gap-2 ${
+                specialistNotice.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : specialistNotice.type === 'warning'
+                    ? 'bg-amber-50 border-amber-200 text-amber-800'
+                    : 'bg-red-50 border-red-200 text-red-800'
+              }`}
+            >
+              <span>{specialistNotice.text}</span>
+              <button
+                type="button"
+                onClick={() => setSpecialistNotice(null)}
+                className="text-[11px] underline opacity-80 hover:opacity-100"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {showAddSpecialistForm && (
+            <form
+              onSubmit={handleAddVerifiedSpecialist}
+              className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
+                  Publish Admin-Verified Agronomist / Specialist
+                </h4>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Category *</label>
+                  <select
+                    value={specialistForm.category}
+                    onChange={(e) => setSpecialistForm({ ...specialistForm, category: e.target.value })}
+                    className="w-full text-xs bg-white border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  >
+                    {HELP_CATEGORIES.map((cat) => (
+                      <option key={cat.value} value={cat.value}>
+                        {cat.fallback || cat.value}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Dr. Suresh Kulkarni"
+                    value={specialistForm.name}
+                    onChange={(e) => setSpecialistForm({ ...specialistForm, name: e.target.value })}
+                    className="w-full text-xs bg-white border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Qualification / Reg No.</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. M.Sc. Agronomy (UAS Bengaluru)"
+                    value={specialistForm.qualification_or_reg}
+                    onChange={(e) =>
+                      setSpecialistForm({ ...specialistForm, qualification_or_reg: e.target.value })
+                    }
+                    className="w-full text-xs bg-white border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Specialization</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Paddy, Areca & Soil Nutrient Management"
+                    value={specialistForm.specialization}
+                    onChange={(e) => setSpecialistForm({ ...specialistForm, specialization: e.target.value })}
+                    className="w-full text-xs bg-white border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Phone *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="+91 98450 12345"
+                    value={specialistForm.phone}
+                    onChange={(e) => setSpecialistForm({ ...specialistForm, phone: e.target.value })}
+                    className="w-full text-xs bg-white border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Location / District *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Sagara / Shivamogga"
+                    value={specialistForm.location}
+                    onChange={(e) => setSpecialistForm({ ...specialistForm, location: e.target.value })}
+                    className="w-full text-xs bg-white border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-gray-700 mb-1">Advisory Notes</label>
+                <input
+                  type="text"
+                  placeholder="Optional crops, office hours, or field advisory notes"
+                  value={specialistForm.notes}
+                  onChange={(e) => setSpecialistForm({ ...specialistForm, notes: e.target.value })}
+                  className="w-full text-xs bg-white border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddSpecialistForm(false)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-gray-200 text-gray-600 hover:bg-gray-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingSpecialist}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs disabled:opacity-60"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{savingSpecialist ? 'Publishing...' : 'Publish Verified Specialist'}</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          {pendingServiceContacts.length === 0 ? (
+            <div className="text-center py-6 text-xs text-gray-500 bg-slate-50 rounded-xl border border-dashed border-gray-200">
+              No pending Agronomist or Service Specialist applications awaiting approval.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {pendingServiceContacts.map((item) => {
+                const isBusy = reviewingContactId === item.id
+                return (
+                  <div
+                    key={item.id}
+                    className="rounded-xl border border-amber-200 bg-amber-50/30 p-3.5 flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-emerald-50 text-emerald-800 border-emerald-200">
+                          {item.category}
+                        </span>
+                        {item.qualification_or_reg ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-white border border-sky-200 text-sky-800">
+                            <GraduationCap className="w-3 h-3" />
+                            <span>{item.qualification_or_reg}</span>
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-gray-100 text-gray-600">
+                            No Qual / Reg
+                          </span>
+                        )}
+                      </div>
+
+                      <h4 className="font-bold text-gray-900 text-sm">{item.name}</h4>
+
+                      {item.specialization && (
+                        <p className="text-xs text-gray-700">
+                          <span className="font-semibold">Specialization:</span> {item.specialization}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-gray-600">
+                        <span className="inline-flex items-center gap-1">
+                          <PhoneCall className="w-3 h-3 text-emerald-600" />
+                          {item.phone}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="w-3 h-3 text-emerald-600" />
+                          {item.location}
+                        </span>
+                      </div>
+
+                      {item.notes && (
+                        <p className="text-[11px] text-gray-600 bg-white/70 rounded-lg p-2 border border-amber-100">
+                          {item.notes}
+                        </p>
+                      )}
+
+                      {item.submitted_by_name && (
+                        <p className="text-[10px] text-gray-500">
+                          Submitted by: <span className="font-semibold text-gray-700">{item.submitted_by_name}</span>
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-amber-200/70">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleReviewServiceContact(item.id, 'reject')}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors disabled:opacity-50"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Reject</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleReviewServiceContact(item.id, 'approve')}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition-colors disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{isBusy ? 'Processing...' : 'Approve'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </div>
       </section>
 

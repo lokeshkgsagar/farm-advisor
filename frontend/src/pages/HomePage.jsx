@@ -81,7 +81,11 @@ export default function HomePage({ onNavigate }) {
             </div>
           }
         >
-          <CameraScanner />
+          <CameraScanner
+            onConsultAgronomist={() =>
+              onNavigate && onNavigate('help_contacts', { category: 'Agronomist' })
+            }
+          />
         </Suspense>
       </div>
 

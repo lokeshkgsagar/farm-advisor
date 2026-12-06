@@ -31,6 +31,8 @@ class ServiceContactCreate(BaseModel):
     phone: str = Field(..., min_length=3, max_length=50)
     location: str = Field(..., min_length=1, max_length=150)
     notes: Optional[str] = None
+    specialization: Optional[str] = Field(None, max_length=200)
+    qualification_or_reg: Optional[str] = Field(None, max_length=150)
 
     @field_validator("name", "category", "phone", "location")
     @classmethod
@@ -40,6 +42,14 @@ class ServiceContactCreate(BaseModel):
             raise ValueError("Field cannot be empty or whitespace")
         return cleaned
 
+    @field_validator("notes", "specialization", "qualification_or_reg")
+    @classmethod
+    def strip_optional(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned or None
+
 
 class ServiceContactOut(BaseModel):
     id: int
@@ -48,19 +58,24 @@ class ServiceContactOut(BaseModel):
     phone: str
     location: str
     notes: Optional[str] = None
+    verification_status: str = "approved"
+    specialization: Optional[str] = None
+    qualification_or_reg: Optional[str] = None
+    submitted_by_user_id: Optional[int] = None
+    verified_by_admin: Optional[str] = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
 
 
-@router.get("/contacts", response_model=List[ServiceContactOut])
-def get_service_contacts(
-    category: Optional[str] = Query(None, description="Filter by service category"),
-    search: Optional[str] = Query(None, description="Search by name, location, or notes"),
-    db: Session = Depends(get_db),
-):
-    """Return agricultural service contacts, optionally filtered by category or search query."""
-    q = db.query(models.ServiceContact)
+def _list_approved_service_contacts(
+    category: Optional[str],
+    search: Optional[str],
+    db: Session,
+) -> List[models.ServiceContact]:
+    q = db.query(models.ServiceContact).filter(
+        models.ServiceContact.verification_status == "approved"
+    )
 
     if category and category.strip().lower() != "all":
         q = q.filter(models.ServiceContact.category.ilike(f"%{category.strip()}%"))
@@ -72,24 +87,30 @@ def get_service_contacts(
                 models.ServiceContact.name.ilike(term),
                 models.ServiceContact.location.ilike(term),
                 models.ServiceContact.notes.ilike(term),
+                models.ServiceContact.specialization.ilike(term),
+                models.ServiceContact.qualification_or_reg.ilike(term),
             )
         )
 
     return q.order_by(models.ServiceContact.id.desc()).all()
 
 
-@router.post("/contacts", response_model=ServiceContactOut, status_code=201)
-def create_service_contact(
+def _create_approved_service_contact(
     payload: ServiceContactCreate,
-    db: Session = Depends(get_db),
-):
-    """Create a new agricultural service contact."""
+    db: Session,
+    current_admin: Dict[str, Any],
+) -> models.ServiceContact:
     contact = models.ServiceContact(
         name=payload.name,
         category=payload.category,
         phone=payload.phone,
         location=payload.location,
-        notes=payload.notes.strip() if payload.notes else None,
+        notes=payload.notes,
+        specialization=payload.specialization,
+        qualification_or_reg=payload.qualification_or_reg,
+        verification_status="approved",
+        submitted_by_user_id=current_admin.get("id"),
+        verified_by_admin=current_admin["full_name"],
     )
     db.add(contact)
     db.commit()
@@ -97,15 +118,122 @@ def create_service_contact(
     return contact
 
 
-@router.delete("/contacts/{contact_id}")
-def delete_service_contact(contact_id: int, db: Session = Depends(get_db)):
-    """Delete a service contact by ID."""
+def _submit_service_contact_application(
+    payload: ServiceContactCreate,
+    db: Session,
+    current_provider: Dict[str, Any],
+) -> models.ServiceContact:
+    if "agronomist" in payload.category.strip().lower() and not payload.qualification_or_reg:
+        raise HTTPException(
+            status_code=422,
+            detail="qualification_or_reg is required when applying as an Agronomist",
+        )
+
+    contact = models.ServiceContact(
+        name=payload.name,
+        category=payload.category,
+        phone=payload.phone,
+        location=payload.location,
+        notes=payload.notes,
+        specialization=payload.specialization,
+        qualification_or_reg=payload.qualification_or_reg,
+        verification_status="pending",
+        submitted_by_user_id=current_provider["id"],
+        verified_by_admin=None,
+    )
+    db.add(contact)
+    db.commit()
+    db.refresh(contact)
+    return contact
+
+
+def _delete_service_contact_by_id(contact_id: int, db: Session) -> Dict[str, Any]:
     contact = db.query(models.ServiceContact).filter(models.ServiceContact.id == contact_id).first()
     if not contact:
         raise HTTPException(status_code=404, detail="Service contact not found")
     db.delete(contact)
     db.commit()
     return {"success": True, "deleted_id": contact_id}
+
+
+@router.get("/contacts", response_model=List[ServiceContactOut])
+def get_service_contacts(
+    category: Optional[str] = Query(None, description="Filter by service category"),
+    search: Optional[str] = Query(None, description="Search by name, location, specialization, or notes"),
+    db: Session = Depends(get_db),
+):
+    """Return approved agricultural service contacts, optionally filtered by category or search query."""
+    return _list_approved_service_contacts(category=category, search=search, db=db)
+
+
+@vet_directory_router.get("/contacts", response_model=List[ServiceContactOut])
+def list_help_directory_contacts(
+    category: Optional[str] = Query(None, description="Filter by service category (e.g. Agronomist)"),
+    search: Optional[str] = Query(None, description="Search by name, location, specialization, or notes"),
+    db: Session = Depends(get_db),
+):
+    """Return approved agricultural service contacts & verified agronomists for the public farmer directory."""
+    return _list_approved_service_contacts(category=category, search=search, db=db)
+
+
+@router.post("/contacts", response_model=ServiceContactOut, status_code=201)
+def create_service_contact(
+    payload: ServiceContactCreate,
+    db: Session = Depends(get_db),
+    current_admin: Dict[str, Any] = Depends(require_role("admin")),
+):
+    """Create an approved agricultural service contact or verified agronomist (Admin only)."""
+    return _create_approved_service_contact(payload=payload, db=db, current_admin=current_admin)
+
+
+@vet_directory_router.post("/contacts", response_model=ServiceContactOut, status_code=201)
+def create_help_directory_contact(
+    payload: ServiceContactCreate,
+    db: Session = Depends(get_db),
+    current_admin: Dict[str, Any] = Depends(require_role("admin")),
+):
+    """Create an approved agricultural service contact or verified agronomist (Admin only)."""
+    return _create_approved_service_contact(payload=payload, db=db, current_admin=current_admin)
+
+
+@vet_directory_router.post("/contacts/apply", response_model=ServiceContactOut, status_code=201)
+def apply_help_directory_contact(
+    payload: ServiceContactCreate,
+    db: Session = Depends(get_db),
+    current_provider: Dict[str, Any] = Depends(require_role("service_provider")),
+):
+    """Submit a pending service contact or agronomist application (authenticated service_provider only)."""
+    return _submit_service_contact_application(payload=payload, db=db, current_provider=current_provider)
+
+
+@router.post("/contacts/apply", response_model=ServiceContactOut, status_code=201)
+def apply_service_contact(
+    payload: ServiceContactCreate,
+    db: Session = Depends(get_db),
+    current_provider: Dict[str, Any] = Depends(require_role("service_provider")),
+):
+    """Submit a pending service contact or agronomist application (authenticated service_provider only)."""
+    return _submit_service_contact_application(payload=payload, db=db, current_provider=current_provider)
+
+
+@router.delete("/contacts/{contact_id}")
+def delete_service_contact(
+    contact_id: int,
+    db: Session = Depends(get_db),
+    current_admin: Dict[str, Any] = Depends(require_role("admin")),
+):
+    """Delete a service contact by ID (Admin only)."""
+    return _delete_service_contact_by_id(contact_id=contact_id, db=db)
+
+
+@vet_directory_router.delete("/contacts/{contact_id}")
+def delete_help_directory_contact(
+    contact_id: int,
+    db: Session = Depends(get_db),
+    current_admin: Dict[str, Any] = Depends(require_role("admin")),
+):
+    """Delete a service contact by ID (Admin only)."""
+    return _delete_service_contact_by_id(contact_id=contact_id, db=db)
 
 
 @vet_directory_router.get("/vet-doctors", response_model=List[VetDoctorOut])

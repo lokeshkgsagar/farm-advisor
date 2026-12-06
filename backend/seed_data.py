@@ -2005,165 +2005,226 @@ def seed_alternative_crop_benchmarks(db):
 # ============================================================================
 
 def seed_service_contacts(db):
-    if db.query(models.ServiceContact).count() > 0:
-        return
+    if db.query(models.ServiceContact).count() == 0:
+        contacts = [
+            # 1. Agriculture Product Merchants & Buyers
+            {
+                "name": "Malnad Arecanut & Pepper Traders",
+                "category": "Agriculture Product Merchants & Buyers",
+                "phone": "+91 94481 24510",
+                "location": "APMC Yard, Shivamogga",
+                "notes": "Direct farm-gate procurement of Chali & Red arecanut, black pepper, and dry ginger with spot weighing.",
+            },
+            {
+                "name": "Sri Basaveshwara Grain & Maize Buyers",
+                "category": "Agriculture Product Merchants & Buyers",
+                "phone": "+91 98452 67321",
+                "location": "Davanagere APMC Road, Davanagere",
+                "notes": "Bulk buyers of paddy, hybrid maize, and tur dal; arranges lorry pickup for orders above 30 quintals.",
+            },
+            # 2. Agricultural Machineries (Tractors, Harvesters, Tree Cutters)
+            {
+                "name": "Cauvery Custom Hiring & Combine Harvesters",
+                "category": "Agricultural Machineries (Tractors, Harvesters, Tree Cutters)",
+                "phone": "+91 99002 45198",
+                "location": "Mandya – Maddur Main Road, Mandya",
+                "notes": "4WD tractors with rotavator, chain-type paddy combine harvesters, and laser land levelers on hourly rental.",
+            },
+            {
+                "name": "Sharavathi Tree Cutters & Farm Machinery Rental",
+                "category": "Agricultural Machineries (Tractors, Harvesters, Tree Cutters)",
+                "phone": "+91 94495 11284",
+                "location": "Sagara, Shivamogga",
+                "notes": "Stihl chainsaws, brush cutters, mini power tillers, and telescopic areca/coconut tree pruners.",
+            },
+            # 3. Pesticide Sprayermen
+            {
+                "name": "Nagaraj Malnad Areca & Pepper Spraying Team",
+                "category": "Pesticide Sprayermen",
+                "phone": "+91 97412 88904",
+                "location": "Sirsi, Uttara Kannada",
+                "notes": "Trained climbers & carbon-fiber pole sprayers for Bordeaux mixture spraying on tall arecanut palms.",
+            },
+            {
+                "name": "Kaveri Agri Drone & Power Sprayer Services",
+                "category": "Pesticide Sprayermen",
+                "phone": "+91 96118 34092",
+                "location": "Channarayapatna, Hassan",
+                "notes": "DGCA-certified agri spraying drones (10L payload) and tractor-mounted boom sprayers for paddy and maize.",
+            },
+            # 4. Farm Work Contractors
+            {
+                "name": "Manjunatha Rural Farm Labour Group",
+                "category": "Farm Work Contractors",
+                "phone": "+91 99804 55312",
+                "location": "Holenarasipura, Hassan",
+                "notes": "15-member experienced team for paddy transplanting, ginger bed preparation, weeding, and harvest bagging.",
+            },
+            {
+                "name": "Tungabhadra Plantation & Trenching Contractors",
+                "category": "Farm Work Contractors",
+                "phone": "+91 94483 77620",
+                "location": "Koppa, Chikkamagaluru",
+                "notes": "Contract teams for coconut/arecanut harvesting, bund repair, and monsoon drainage trench cleaning.",
+            },
+            # 5. Tree Planting Sketchers
+            {
+                "name": "Harish Layout & Pit Marking Specialist",
+                "category": "Tree Planting Sketchers",
+                "phone": "+91 98807 61423",
+                "location": "Tiptur, Tumakuru",
+                "notes": "Precision geometric row/square/triangular layout sketching for coconut, arecanut, mango, and silver oak.",
+            },
+            {
+                "name": "Sahyadri Horticulture Survey & Sketchers",
+                "category": "Tree Planting Sketchers",
+                "phone": "+91 94809 32145",
+                "location": "Puttur, Dakshina Kannada",
+                "notes": "Contour-line marking on sloped Malnad estates for intercropping cocoa, pepper, and banana.",
+            },
+            # 6. Machine & Pump Set Mechanics
+            {
+                "name": "Ravi Submersible & Borewell Pump Works",
+                "category": "Machine & Pump Set Mechanics",
+                "phone": "+91 98441 90345",
+                "location": "Tumakuru – Gubbi Gate, Tumakuru",
+                "notes": "Motor rewinding, 5HP–15HP submersible pump lifting, bush/bearing overhaul, and Kirloskar diesel pump repair.",
+            },
+            {
+                "name": "Vijayanagara Power Tiller & Chaff Cutter Garage",
+                "category": "Machine & Pump Set Mechanics",
+                "phone": "+91 99456 28710",
+                "location": "Ranebennur, Haveri",
+                "notes": "On-farm breakdown service for VST/Kubota power tillers, sprayers, brush cutters, and dairy chaff cutters.",
+            },
+            # 7. Electricians
+            {
+                "name": "Prakash Agri Starter & 3-Phase Line Electrician",
+                "category": "Electricians",
+                "phone": "+91 94489 65230",
+                "location": "Kolar Town, Kolar",
+                "notes": "Auto-starter panels, dry-run preventer relays, capacitor bank setup, and solar pump DC/AC wiring.",
+            },
+            {
+                "name": "Mahesh Rural Motor & Shed Electricals",
+                "category": "Electricians",
+                "phone": "+91 98863 41209",
+                "location": "Nanjangud, Mysuru",
+                "notes": "Dairy shed lighting, electric milking machine earthing, and borewell phase-failure protector installation.",
+            },
+            # 8. Carpenters
+            {
+                "name": "Vishwakarma Agri Cart & Wooden Tool Works",
+                "category": "Carpenters",
+                "phone": "+91 97405 19822",
+                "location": "Belagavi – Gokak Road, Belagavi",
+                "notes": "Bullock cart wheel repair, wooden plough yokes, cattle manger troughs, and farm shed timber roofing.",
+            },
+            {
+                "name": "Ganesh Timber & Farm Gate Carpentry",
+                "category": "Carpenters",
+                "phone": "+91 94492 38411",
+                "location": "Thirthahalli, Shivamogga",
+                "notes": "Custom drying-yard wooden racks, pepper ladder fabrication, and cattle shed partition doors.",
+            },
+            # 9. Pipe Connections & Water Jet Mounters
+            {
+                "name": "Kaveri Drip, Sprinkler & HDPE Pipeline Fitters",
+                "category": "Pipe Connections & Water Jet Mounters",
+                "phone": "+91 99164 70831",
+                "location": "Arsikere, Hassan",
+                "notes": "HDPE butt-fusion jointing, borewell column pipe lowering, venturi fertilizer injectors, and sprinkler jets.",
+            },
+            {
+                "name": "Suhas Borewell Jet & Sub-Main Plumbing",
+                "category": "Pipe Connections & Water Jet Mounters",
+                "phone": "+91 98457 82340",
+                "location": "Chikkaballapur",
+                "notes": "High-pressure water jet mounters for areca/banana irrigation, filter cleaning, and air-release valves.",
+            },
+            # 10. Agricultural Products Shop Owners
+            {
+                "name": "Raitha Mitra Seeds, Fertilizers & Agro Centre",
+                "category": "Agricultural Products Shop Owners",
+                "phone": "+91 94480 99415",
+                "location": "Near KSRTC Stand, Hassan",
+                "notes": "Licensed dealer for IFFCO/MCF fertilizers, certified paddy & maize seeds, micronutrients, and bio-fungicides.",
+            },
+            {
+                "name": "Annapoorneshwari Agro Inputs & Cattle Feed Depot",
+                "category": "Agricultural Products Shop Owners",
+                "phone": "+91 98802 14567",
+                "location": "APMC Link Road, Hubballi",
+                "notes": "Nandini Gold cattle feed, mineral mixtures, drip spares, tarpaulins, and knapsack battery sprayers.",
+            },
+        ]
 
-    contacts = [
-        # 1. Agriculture Product Merchants & Buyers
-        {
-            "name": "Malnad Arecanut & Pepper Traders",
-            "category": "Agriculture Product Merchants & Buyers",
-            "phone": "+91 94481 24510",
-            "location": "APMC Yard, Shivamogga",
-            "notes": "Direct farm-gate procurement of Chali & Red arecanut, black pepper, and dry ginger with spot weighing.",
-        },
-        {
-            "name": "Sri Basaveshwara Grain & Maize Buyers",
-            "category": "Agriculture Product Merchants & Buyers",
-            "phone": "+91 98452 67321",
-            "location": "Davanagere APMC Road, Davanagere",
-            "notes": "Bulk buyers of paddy, hybrid maize, and tur dal; arranges lorry pickup for orders above 30 quintals.",
-        },
-        # 2. Agricultural Machineries (Tractors, Harvesters, Tree Cutters)
-        {
-            "name": "Cauvery Custom Hiring & Combine Harvesters",
-            "category": "Agricultural Machineries (Tractors, Harvesters, Tree Cutters)",
-            "phone": "+91 99002 45198",
-            "location": "Mandya – Maddur Main Road, Mandya",
-            "notes": "4WD tractors with rotavator, chain-type paddy combine harvesters, and laser land levelers on hourly rental.",
-        },
-        {
-            "name": "Sharavathi Tree Cutters & Farm Machinery Rental",
-            "category": "Agricultural Machineries (Tractors, Harvesters, Tree Cutters)",
-            "phone": "+91 94495 11284",
-            "location": "Sagara, Shivamogga",
-            "notes": "Stihl chainsaws, brush cutters, mini power tillers, and telescopic areca/coconut tree pruners.",
-        },
-        # 3. Pesticide Sprayermen
-        {
-            "name": "Nagaraj Malnad Areca & Pepper Spraying Team",
-            "category": "Pesticide Sprayermen",
-            "phone": "+91 97412 88904",
-            "location": "Sirsi, Uttara Kannada",
-            "notes": "Trained climbers & carbon-fiber pole sprayers for Bordeaux mixture spraying on tall arecanut palms.",
-        },
-        {
-            "name": "Kaveri Agri Drone & Power Sprayer Services",
-            "category": "Pesticide Sprayermen",
-            "phone": "+91 96118 34092",
-            "location": "Channarayapatna, Hassan",
-            "notes": "DGCA-certified agri spraying drones (10L payload) and tractor-mounted boom sprayers for paddy and maize.",
-        },
-        # 4. Farm Work Contractors
-        {
-            "name": "Manjunatha Rural Farm Labour Group",
-            "category": "Farm Work Contractors",
-            "phone": "+91 99804 55312",
-            "location": "Holenarasipura, Hassan",
-            "notes": "15-member experienced team for paddy transplanting, ginger bed preparation, weeding, and harvest bagging.",
-        },
-        {
-            "name": "Tungabhadra Plantation & Trenching Contractors",
-            "category": "Farm Work Contractors",
-            "phone": "+91 94483 77620",
-            "location": "Koppa, Chikkamagaluru",
-            "notes": "Contract teams for coconut/arecanut harvesting, bund repair, and monsoon drainage trench cleaning.",
-        },
-        # 5. Tree Planting Sketchers
-        {
-            "name": "Harish Layout & Pit Marking Specialist",
-            "category": "Tree Planting Sketchers",
-            "phone": "+91 98807 61423",
-            "location": "Tiptur, Tumakuru",
-            "notes": "Precision geometric row/square/triangular layout sketching for coconut, arecanut, mango, and silver oak.",
-        },
-        {
-            "name": "Sahyadri Horticulture Survey & Sketchers",
-            "category": "Tree Planting Sketchers",
-            "phone": "+91 94809 32145",
-            "location": "Puttur, Dakshina Kannada",
-            "notes": "Contour-line marking on sloped Malnad estates for intercropping cocoa, pepper, and banana.",
-        },
-        # 6. Machine & Pump Set Mechanics
-        {
-            "name": "Ravi Submersible & Borewell Pump Works",
-            "category": "Machine & Pump Set Mechanics",
-            "phone": "+91 98441 90345",
-            "location": "Tumakuru – Gubbi Gate, Tumakuru",
-            "notes": "Motor rewinding, 5HP–15HP submersible pump lifting, bush/bearing overhaul, and Kirloskar diesel pump repair.",
-        },
-        {
-            "name": "Vijayanagara Power Tiller & Chaff Cutter Garage",
-            "category": "Machine & Pump Set Mechanics",
-            "phone": "+91 99456 28710",
-            "location": "Ranebennur, Haveri",
-            "notes": "On-farm breakdown service for VST/Kubota power tillers, sprayers, brush cutters, and dairy chaff cutters.",
-        },
-        # 7. Electricians
-        {
-            "name": "Prakash Agri Starter & 3-Phase Line Electrician",
-            "category": "Electricians",
-            "phone": "+91 94489 65230",
-            "location": "Kolar Town, Kolar",
-            "notes": "Auto-starter panels, dry-run preventer relays, capacitor bank setup, and solar pump DC/AC wiring.",
-        },
-        {
-            "name": "Mahesh Rural Motor & Shed Electricals",
-            "category": "Electricians",
-            "phone": "+91 98863 41209",
-            "location": "Nanjangud, Mysuru",
-            "notes": "Dairy shed lighting, electric milking machine earthing, and borewell phase-failure protector installation.",
-        },
-        # 8. Carpenters
-        {
-            "name": "Vishwakarma Agri Cart & Wooden Tool Works",
-            "category": "Carpenters",
-            "phone": "+91 97405 19822",
-            "location": "Belagavi – Gokak Road, Belagavi",
-            "notes": "Bullock cart wheel repair, wooden plough yokes, cattle manger troughs, and farm shed timber roofing.",
-        },
-        {
-            "name": "Ganesh Timber & Farm Gate Carpentry",
-            "category": "Carpenters",
-            "phone": "+91 94492 38411",
-            "location": "Thirthahalli, Shivamogga",
-            "notes": "Custom drying-yard wooden racks, pepper ladder fabrication, and cattle shed partition doors.",
-        },
-        # 9. Pipe Connections & Water Jet Mounters
-        {
-            "name": "Kaveri Drip, Sprinkler & HDPE Pipeline Fitters",
-            "category": "Pipe Connections & Water Jet Mounters",
-            "phone": "+91 99164 70831",
-            "location": "Arsikere, Hassan",
-            "notes": "HDPE butt-fusion jointing, borewell column pipe lowering, venturi fertilizer injectors, and sprinkler jets.",
-        },
-        {
-            "name": "Suhas Borewell Jet & Sub-Main Plumbing",
-            "category": "Pipe Connections & Water Jet Mounters",
-            "phone": "+91 98457 82340",
-            "location": "Chikkaballapur",
-            "notes": "High-pressure water jet mounters for areca/banana irrigation, filter cleaning, and air-release valves.",
-        },
-        # 10. Agricultural Products Shop Owners
-        {
-            "name": "Raitha Mitra Seeds, Fertilizers & Agro Centre",
-            "category": "Agricultural Products Shop Owners",
-            "phone": "+91 94480 99415",
-            "location": "Near KSRTC Stand, Hassan",
-            "notes": "Licensed dealer for IFFCO/MCF fertilizers, certified paddy & maize seeds, micronutrients, and bio-fungicides.",
-        },
-        {
-            "name": "Annapoorneshwari Agro Inputs & Cattle Feed Depot",
-            "category": "Agricultural Products Shop Owners",
-            "phone": "+91 98802 14567",
-            "location": "APMC Link Road, Hubballi",
-            "notes": "Nandini Gold cattle feed, mineral mixtures, drip spares, tarpaulins, and knapsack battery sprayers.",
-        },
-    ]
+        for c in contacts:
+            db.add(models.ServiceContact(**c))
+        db.commit()
 
-    for c in contacts:
-        db.add(models.ServiceContact(**c))
-    db.commit()
+    # Seed verified Karnataka Agronomists & Crop Specialists idempotently
+    if db.query(models.ServiceContact).filter(models.ServiceContact.category == "Agronomist").count() == 0:
+        agronomists = [
+            {
+                "name": "Dr. Raghavendra Bhat",
+                "category": "Agronomist",
+                "phone": "+91 94481 73210",
+                "location": "Sagara / Shivamogga",
+                "specialization": "Areca Nut, Pepper, Ginger & Malnad Soil Health",
+                "qualification_or_reg": "Ph.D. Agronomy (UAHS Shivamogga) · KVK Advisor",
+                "notes": "Advises on Koleroga (Mahali) prevention, Bordeaux mixture preparation, ginger rhizome rot management, and lateritic soil pH correction.",
+                "verification_status": "approved",
+                "verified_by_admin": "Platform Admin",
+            },
+            {
+                "name": "Dr. Kavitha Gowda",
+                "category": "Agronomist",
+                "phone": "+91 98454 61920",
+                "location": "Mandya",
+                "specialization": "Paddy, Sugarcane & Cauvery Basin Soil Nutrient Management",
+                "qualification_or_reg": "M.Sc. Soil Science (UAS Bengaluru) · VC Farm Specialist",
+                "notes": "Specialist in paddy blast & BPH control, Soil Health Card NPK calibration, zinc/boron correction, and sugarcane trash mulching.",
+                "verification_status": "approved",
+                "verified_by_admin": "Platform Admin",
+            },
+            {
+                "name": "Prof. Mallikarjuna Swamy",
+                "category": "Agronomist",
+                "phone": "+91 99005 48231",
+                "location": "Mysuru",
+                "specialization": "Plant Pathology, Ginger, Banana & Integrated Pest Control",
+                "qualification_or_reg": "M.Sc. Plant Pathology (KVK Suttur, Mysuru)",
+                "notes": "Field diagnosis of fungal leaf spots, bacterial wilt in ginger/banana, Trichoderma bio-enrichment, and safe pre-harvest intervals.",
+                "verification_status": "approved",
+                "verified_by_admin": "Platform Admin",
+            },
+            {
+                "name": "Smt. Rajeshwari Patil",
+                "category": "Agronomist",
+                "phone": "+91 94489 55104",
+                "location": "Davanagere",
+                "specialization": "Corn (Maize), Paddy & Drip Fertigation Scheduling",
+                "qualification_or_reg": "B.Sc. (Agri) · Dept. of Agriculture Extension Officer (KA-AG-418)",
+                "notes": "Guides Fall Armyworm IPM in maize, hybrid seed selection, DSR paddy weed management, and balanced fertigation schedules.",
+                "verification_status": "approved",
+                "verified_by_admin": "Platform Admin",
+            },
+            {
+                "name": "Dr. Basavaraj Kulkarni",
+                "category": "Agronomist",
+                "phone": "+91 97401 88452",
+                "location": "Belagavi",
+                "specialization": "Soil Health, Black Soil Micronutrients, Corn & Pulses",
+                "qualification_or_reg": "Ph.D. Agronomy (UAS Dharwad) · ICAR-KVK Specialist",
+                "notes": "Expert in Vertisol (black cotton soil) salinity/drainage management, gypsum/compost amendments, maize, and tur/soybean intercropping.",
+                "verification_status": "approved",
+                "verified_by_admin": "Platform Admin",
+            },
+        ]
+        for a in agronomists:
+            db.add(models.ServiceContact(**a))
+        db.commit()
 
 
 def seed_vet_doctors(db):

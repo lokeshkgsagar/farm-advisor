@@ -375,6 +375,11 @@ class ServiceContact(Base):
     phone = Column(String(100), nullable=False)
     location = Column(String(150), nullable=False)
     notes = Column(Text)
+    verification_status = Column(String(50), nullable=False, default="approved", index=True)  # "pending", "approved", "rejected"
+    specialization = Column(String(200), nullable=True)
+    qualification_or_reg = Column(String(150), nullable=True)
+    submitted_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    verified_by_admin = Column(String(150), nullable=True)
     created_at = Column(DateTime, default=utc_now)
 
 

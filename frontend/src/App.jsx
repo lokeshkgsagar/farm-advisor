@@ -80,6 +80,7 @@ function AppContent() {
   const [adminLoginRoute, setAdminLoginRoute] = useState(() => isAdminLoginPath(initialPathname))
   const [adminInspectPortal, setAdminInspectPortal] = useState('admin')
   const [activeTab, setActiveTab] = useState(startsAtDairy ? 'dairy' : 'home')
+  const [helpCategoryFilter, setHelpCategoryFilter] = useState({ category: 'All', nonce: 0 })
   const [selectedCommodityModal, setSelectedCommodityModal] = useState(null)
   const [voiceQueryTrigger, setVoiceQueryTrigger] = useState(null)
   const [isNotificationOpen, setIsNotificationOpen] = useState(false)
@@ -199,10 +200,13 @@ function AppContent() {
     setVoiceQueryTrigger({ prompt, timestamp: Date.now() })
   }
 
-  const handleTabChange = (tabId) => {
+  const handleTabChange = (tabId, options = null) => {
     if (tabId === 'whatsapp') {
       setIsWhatsAppModalOpen(true)
     } else {
+      if (tabId === 'help_contacts' && options?.category) {
+        setHelpCategoryFilter({ category: options.category, nonce: Date.now() })
+      }
       setActiveTab(tabId)
     }
   }
@@ -250,7 +254,12 @@ function AppContent() {
       case 'finances':
         return <FinancePage onAskVoice={handleAskVoice} />
       case 'help_contacts':
-        return <HelpContactsPage />
+        return (
+          <HelpContactsPage
+            initialCategory={helpCategoryFilter.category}
+            initialCategoryNonce={helpCategoryFilter.nonce}
+          />
+        )
       case 'livestock_pets':
         return <LivestockPetsPage />
       case 'whatsapp':

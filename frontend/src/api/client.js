@@ -57,6 +57,8 @@ export const adminApi = {
   getOverview: () => api.get('/admin/overview'),
   reviewVetDoctor: (doctorId, action) =>
     api.post(`/admin/vet-doctors/${encodeURIComponent(doctorId)}/review`, { action }),
+  reviewServiceContact: (contactId, action) =>
+    api.post(`/admin/service-contacts/${encodeURIComponent(contactId)}/review`, { action }),
 }
 
 export const commodityApi = {
@@ -257,14 +259,15 @@ export const dairyApi = {
 
 export const helpApi = {
   getContacts: (category, search) =>
-    api.get('/help/contacts', {
+    api.get('/help-directory/contacts', {
       params: {
         category: category || undefined,
         search: search || undefined,
       },
     }),
-  createContact: (data) => api.post('/help/contacts', data),
-  deleteContact: (id) => api.delete(`/help/contacts/${id}`),
+  createContact: (data) => api.post('/help-directory/contacts', data),
+  applyContact: (data) => api.post('/help-directory/contacts/apply', data),
+  deleteContact: (id) => api.delete(`/help-directory/contacts/${id}`),
 }
 
 export const livestockPetsApi = {

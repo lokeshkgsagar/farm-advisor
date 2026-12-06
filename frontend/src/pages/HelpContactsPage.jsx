@@ -7,14 +7,19 @@ import {
   X,
   FileText,
   Tag,
-  Star
+  Star,
+  ShieldCheck,
+  GraduationCap,
+  Sprout
 } from 'lucide-react'
 import { helpApi, successRatesApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
+import { useAuth } from '../context/AuthContext'
 import SuccessRateBadge from '../components/SuccessRateBadge'
 import RateReviewModal from '../components/RateReviewModal'
 
 export const HELP_CATEGORIES = [
+  { value: 'Agronomist', key: 'cat_agronomist', fallback: 'Agronomists & Crop Specialists' },
   { value: 'Agriculture Product Merchants & Buyers', key: 'cat_merchants' },
   { value: 'Agricultural Machineries (Tractors, Harvesters, Tree Cutters)', key: 'cat_machineries' },
   { value: 'Pesticide Sprayermen', key: 'cat_sprayermen' },
@@ -27,15 +32,17 @@ export const HELP_CATEGORIES = [
   { value: 'Agricultural Products Shop Owners', key: 'cat_shop_owners' },
 ]
 
-const CATEGORY_KEY_MAP = Object.fromEntries(
-  HELP_CATEGORIES.map((c) => [c.value, c.key])
+const CATEGORY_META_MAP = Object.fromEntries(
+  HELP_CATEGORIES.map((c) => [c.value, c])
 )
 
-export default function HelpContactsPage() {
+export default function HelpContactsPage({ initialCategory = null, initialCategoryNonce = 0 }) {
   const { t } = useI18n()
+  const { role } = useAuth()
+  const isAdmin = role === 'admin'
   const [contacts, setContacts] = useState([])
   const [loading, setLoading] = useState(true)
-  const [selectedCategory, setSelectedCategory] = useState('All')
+  const [selectedCategory, setSelectedCategory] = useState(initialCategory || 'All')
   const [searchQuery, setSearchQuery] = useState('')
 
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -48,8 +55,16 @@ export default function HelpContactsPage() {
     category: HELP_CATEGORIES[0].value,
     phone: '',
     location: '',
+    specialization: '',
+    qualification_or_reg: '',
     notes: '',
   })
+
+  useEffect(() => {
+    if (initialCategory) {
+      setSelectedCategory(initialCategory)
+    }
+  }, [initialCategory, initialCategoryNonce])
 
   const fetchSuccessRates = () => {
     successRatesApi
@@ -90,6 +105,7 @@ export default function HelpContactsPage() {
 
   const mapHelpCategoryToEntityCategory = (helpCategory) => {
     const lower = (helpCategory || '').toLowerCase()
+    if (lower.includes('agronomist')) return 'agronomist'
     if (lower.includes('mechanic')) return 'mechanic'
     if (lower.includes('electrician')) return 'electrician'
     if (lower.includes('borewell')) return 'borewell'
@@ -98,10 +114,19 @@ export default function HelpContactsPage() {
 
   const handleSubmit = (e) => {
     e.preventDefault()
+    if (!isAdmin) return
     setSaving(true)
     setErrorMsg('')
     helpApi
-      .createContact(formData)
+      .createContact({
+        name: formData.name,
+        category: formData.category,
+        phone: formData.phone,
+        location: formData.location,
+        specialization: formData.specialization?.trim() || null,
+        qualification_or_reg: formData.qualification_or_reg?.trim() || null,
+        notes: formData.notes?.trim() || null,
+      })
       .then(() => {
         setIsModalOpen(false)
         setFormData({
@@ -109,6 +134,8 @@ export default function HelpContactsPage() {
           category: HELP_CATEGORIES[0].value,
           phone: '',
           location: '',
+          specialization: '',
+          qualification_or_reg: '',
           notes: '',
         })
         fetchContacts()
@@ -120,8 +147,9 @@ export default function HelpContactsPage() {
   }
 
   const getCategoryLabel = (catValue) => {
-    const key = CATEGORY_KEY_MAP[catValue]
-    return key ? t(key, catValue) : catValue
+    const meta = CATEGORY_META_MAP[catValue]
+    if (!meta) return catValue
+    return t(meta.key, meta.fallback || catValue)
   }
 
   return (
@@ -141,13 +169,15 @@ export default function HelpContactsPage() {
             </p>
           </div>
         </div>
-        <button
-          onClick={() => setIsModalOpen(true)}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition-colors shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{t('add_contact').replace(/^\+\s*/, '')}</span>
-        </button>
+        {isAdmin && (
+          <button
+            onClick={() => setIsModalOpen(true)}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition-colors shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t('add_contact').replace(/^\+\s*/, '')}</span>
+          </button>
+        )}
       </div>
 
       {/* Search & Category Pills */}
@@ -176,17 +206,21 @@ export default function HelpContactsPage() {
           </button>
           {HELP_CATEGORIES.map((cat) => {
             const isActive = selectedCategory === cat.value
+            const isAgronomistPill = cat.value === 'Agronomist'
             return (
               <button
                 key={cat.value}
                 onClick={() => setSelectedCategory(cat.value)}
-                className={`flex-shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+                className={`flex-shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${
                   isActive
                     ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm'
+                    : isAgronomistPill
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
                     : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-emerald-50'
                 }`}
               >
-                {t(cat.key, cat.value)}
+                {isAgronomistPill && <Sprout className="w-3.5 h-3.5 shrink-0" />}
+                <span>{t(cat.key, cat.fallback || cat.value)}</span>
               </button>
             )
           })}
@@ -204,21 +238,50 @@ export default function HelpContactsPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {contacts.map((c) => {
             const matchedEntity = matchContactEntity(c)
+            const isAgronomist = String(c.category || '').toLowerCase() === 'agronomist'
+            const isVerified = c.verification_status === 'approved'
             return (
             <div
               key={c.id}
-              className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between gap-3"
+              className={`bg-white rounded-2xl border p-4 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between gap-3 ${
+                isAgronomist ? 'border-emerald-200 ring-1 ring-emerald-100/80' : 'border-gray-200'
+              }`}
             >
               <div className="space-y-2">
                 <div className="flex items-start justify-between gap-2">
-                  <h3 className="font-bold text-gray-900 text-sm sm:text-base leading-snug">
-                    {c.name}
-                  </h3>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0 max-w-[55%] truncate">
+                  <div className="space-y-1 min-w-0">
+                    <h3 className="font-bold text-gray-900 text-sm sm:text-base leading-snug">
+                      {c.name}
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {isVerified && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                          <ShieldCheck className="w-3 h-3 shrink-0" />
+                          <span>Admin Verified</span>
+                        </span>
+                      )}
+                      {c.qualification_or_reg && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
+                          <GraduationCap className="w-3 h-3 shrink-0" />
+                          <span>{c.qualification_or_reg}</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0 max-w-[48%] truncate">
                     <Tag className="w-3 h-3 shrink-0" />
                     <span className="truncate">{getCategoryLabel(c.category)}</span>
                   </span>
                 </div>
+
+                {c.specialization && (
+                  <div className="flex items-start gap-1.5 text-xs text-emerald-950 bg-emerald-50/70 rounded-xl p-2.5 border border-emerald-100">
+                    <Sprout className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                    <p className="leading-relaxed">
+                      <span className="font-bold">Specialization:</span> {c.specialization}
+                    </p>
+                  </div>
+                )}
 
                 {/* Live Success Rate Badge + Top Tags */}
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -283,8 +346,8 @@ export default function HelpContactsPage() {
         </div>
       )}
 
-      {/* Add Contact Modal */}
-      {isModalOpen && (
+      {/* Add Contact Modal (Admin Only) */}
+      {isAdmin && isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
           <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-md overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 bg-emerald-50/70">
@@ -324,10 +387,36 @@ export default function HelpContactsPage() {
                 >
                   {HELP_CATEGORIES.map((cat) => (
                     <option key={cat.value} value={cat.value}>
-                      {t(cat.key, cat.value)}
+                      {t(cat.key, cat.fallback || cat.value)}
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-gray-700 block mb-1">
+                  Qualification / Affiliation / Reg. No.
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. M.Sc. Agronomy (UAS Bengaluru) / KVK Officer"
+                  value={formData.qualification_or_reg}
+                  onChange={(e) => setFormData({ ...formData, qualification_or_reg: e.target.value })}
+                  className="w-full text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-gray-700 block mb-1">
+                  Crop / Soil Specialization
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Paddy, Areca & Soil Nutrient Management"
+                  value={formData.specialization}
+                  onChange={(e) => setFormData({ ...formData, specialization: e.target.value })}
+                  className="w-full text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -347,7 +436,7 @@ export default function HelpContactsPage() {
                   <input
                     type="text"
                     required
-                    placeholder="Shivamogga / Sirsi"
+                    placeholder="Shivamogga / Sagara"
                     value={formData.location}
                     onChange={(e) => setFormData({ ...formData, location: e.target.value })}
                     className="w-full text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"

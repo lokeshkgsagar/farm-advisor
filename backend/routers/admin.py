@@ -51,6 +51,27 @@ def _serialize_vet_doctor(
     }
 
 
+def _serialize_service_contact(
+    contact: models.ServiceContact,
+    submitted_by_name: Optional[str] = None,
+) -> Dict[str, Any]:
+    return {
+        "id": contact.id,
+        "name": contact.name,
+        "category": contact.category,
+        "phone": contact.phone,
+        "location": contact.location,
+        "notes": contact.notes,
+        "verification_status": contact.verification_status,
+        "specialization": contact.specialization,
+        "qualification_or_reg": contact.qualification_or_reg,
+        "submitted_by_user_id": contact.submitted_by_user_id,
+        "submitted_by_name": submitted_by_name,
+        "verified_by_admin": contact.verified_by_admin,
+        "created_at": contact.created_at.isoformat() if contact.created_at else None,
+    }
+
+
 @router.get("/overview")
 def get_admin_overview(
     db: Session = Depends(get_db),
@@ -216,9 +237,15 @@ def get_admin_overview(
         .order_by(models.VetDoctor.id.desc())
         .all()
     )
+    pending_service_rows = (
+        db.query(models.ServiceContact)
+        .filter(models.ServiceContact.verification_status == "pending")
+        .order_by(models.ServiceContact.id.desc())
+        .all()
+    )
     submitter_ids = {
         row.submitted_by_user_id
-        for row in pending_vet_rows
+        for row in [*pending_vet_rows, *pending_service_rows]
         if row.submitted_by_user_id is not None
     }
     submitter_names: Dict[int, str] = {}
@@ -235,6 +262,13 @@ def get_admin_overview(
             submitter_names.get(doc.submitted_by_user_id) if doc.submitted_by_user_id else None,
         )
         for doc in pending_vet_rows
+    ]
+    pending_service_contacts = [
+        _serialize_service_contact(
+            contact,
+            submitter_names.get(contact.submitted_by_user_id) if contact.submitted_by_user_id else None,
+        )
+        for contact in pending_service_rows
     ]
 
     return {
@@ -262,8 +296,10 @@ def get_admin_overview(
             "verified_reviews": verified_reviews,
             "sms_outbox": sms_outbox,
             "pending_vet_doctors": len(pending_vet_doctors),
+            "pending_service_contacts": len(pending_service_contacts),
         },
         "pending_vet_doctors": pending_vet_doctors,
+        "pending_service_contacts": pending_service_contacts,
         "alerts": {
             "today_ist": today_ist.isoformat(),
             "cron_secret_configured": bool(getattr(config, "CRON_SECRET", "")),
@@ -314,4 +350,36 @@ def review_vet_doctor(
         "success": True,
         "action": payload.action,
         "doctor": _serialize_vet_doctor(doctor, submitter_name),
+    }
+
+
+@router.post("/service-contacts/{contact_id}/review")
+def review_service_contact(
+    contact_id: int,
+    payload: VetDoctorReviewPayload,
+    db: Session = Depends(get_db),
+    current_admin: Dict[str, Any] = Depends(require_role("admin")),
+):
+    """Approve or reject a pending Agronomist / Service Contact directory submission (Admin only)."""
+    contact = db.query(models.ServiceContact).filter(models.ServiceContact.id == contact_id).first()
+    if not contact:
+        raise HTTPException(status_code=404, detail=f"Service contact #{contact_id} not found")
+
+    contact.verification_status = "approved" if payload.action == "approve" else "rejected"
+    contact.verified_by_admin = current_admin["full_name"]
+    db.commit()
+    db.refresh(contact)
+
+    submitter_name = None
+    if contact.submitted_by_user_id is not None:
+        submitter_name = (
+            db.query(models.User.full_name)
+            .filter(models.User.id == contact.submitted_by_user_id)
+            .scalar()
+        )
+
+    return {
+        "success": True,
+        "action": payload.action,
+        "contact": _serialize_service_contact(contact, submitter_name),
     }

@@ -3,7 +3,7 @@ import {
   Camera, Upload, Sprout, Bug, FlaskConical, Layers,
   Loader2, X, CheckCircle, AlertTriangle,
   Mic, MicOff, MapPin, ShieldAlert, Droplets, Stethoscope, MessageSquare,
-  Volume2, Square, Send, RotateCcw, WifiOff, History
+  Volume2, Square, Send, RotateCcw, WifiOff, History, ShieldCheck, ArrowRight
 } from 'lucide-react'
 import { scanApi, voiceApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
@@ -858,7 +858,7 @@ function saveRecentScanToStorage(scanResponse) {
   }
 }
 
-export default function CameraScanner() {
+export default function CameraScanner({ onConsultAgronomist = null }) {
   const { lang, t } = useI18n()
   const { location } = useLocationContext()
   const isOnline = useOnlineStatus()
@@ -1762,6 +1762,28 @@ export default function CameraScanner() {
               shortLang={shortLang}
               t={t}
             />
+
+            {onConsultAgronomist &&
+              !isLowConfidenceOrUnclearScan(scanData, result.mode) &&
+              (['crop', 'disease', 'soil'].includes(String(result?.mode || scanData?.detected_mode || '').toLowerCase()) ||
+                (!result?.mode && !scanData?.detected_mode && [1, 2, 4].includes(mode))) && (
+                <div className="flex items-center justify-between gap-2 bg-white/90 border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span className="text-xs text-gray-700 truncate">
+                      Need field-specific verification?
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onConsultAgronomist()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-bold transition-colors shrink-0"
+                  >
+                    <span>Consult Verified Agronomist</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
 
             {/* Continue Conversation / Follow-Up Thread */}
             {!isLowConfidenceOrUnclearScan(scanData, result.mode) && (
