@@ -26,6 +26,12 @@ export function formatCompactInr(val) {
   return `${CURRENCY}${Math.round(n)}`
 }
 
+function toSafeNumber(val, fallback = 0) {
+  if (val === null || val === undefined || val === '') return fallback
+  const n = Number(val)
+  return Number.isFinite(n) ? n : fallback
+}
+
 function shortMandiLabel(name) {
   if (!name) return ''
   return String(name)
@@ -62,36 +68,49 @@ export default function SeasonalPriceChart({
 
   const mandiChartData = useMemo(
     () =>
-      (crossMandiComparison || []).map((m) => ({
-        ...m,
-        short_market: shortMandiLabel(m.market_name),
-      })),
+      (Array.isArray(crossMandiComparison) ? crossMandiComparison : []).map((m) => {
+        const modal = toSafeNumber(m?.modal_price, 0)
+        return {
+          ...m,
+          min_price: toSafeNumber(m?.min_price, modal),
+          max_price: toSafeNumber(m?.max_price, modal),
+          modal_price: modal,
+          short_market: shortMandiLabel(m?.market_name),
+        }
+      }),
     [crossMandiComparison]
   )
 
   const dailyChartData = useMemo(() => {
-    const base = (daily30d && daily30d.length > 0 ? daily30d : recordedHistory) || []
-    return base.slice(-dayWindow).map((pt) => ({
-      ...pt,
-      date_label: pt.short_label || pt.label || pt.display_date || pt.date,
-      modal_price_inr: Number(pt.modal_price_inr ?? pt.avg_price ?? 0),
-      min_price_inr: Number(pt.min_price_inr ?? pt.modal_price_inr ?? 0),
-      max_price_inr: Number(pt.max_price_inr ?? pt.modal_price_inr ?? 0),
-    }))
+    const dailyList = Array.isArray(daily30d) ? daily30d : []
+    const histList = Array.isArray(recordedHistory) ? recordedHistory : []
+    const base = dailyList.length > 0 ? dailyList : histList
+    return base.slice(-dayWindow).map((pt) => {
+      const modal = toSafeNumber(pt?.modal_price_inr ?? pt?.modal_price ?? pt?.avg_price, 0)
+      return {
+        ...pt,
+        date_label: pt?.short_label || pt?.label || pt?.display_date || pt?.date || '',
+        modal_price_inr: modal,
+        min_price_inr: toSafeNumber(pt?.min_price_inr ?? pt?.min_price, modal),
+        max_price_inr: toSafeNumber(pt?.max_price_inr ?? pt?.max_price, modal),
+      }
+    })
   }, [daily30d, recordedHistory, dayWindow])
 
   const longTermChartData = useMemo(() => {
-    const base =
-      monthlyHistory && monthlyHistory.length >= 2
-        ? monthlyHistory
-        : recordedHistory || []
-    return base.map((pt) => ({
-      ...pt,
-      date_label: pt.label || pt.display_date || pt.date,
-      modal_price_inr: Number(pt.modal_price_inr ?? pt.avg_price ?? 0),
-      min_price_inr: Number(pt.min_price_inr ?? pt.modal_price_inr ?? 0),
-      max_price_inr: Number(pt.max_price_inr ?? pt.modal_price_inr ?? 0),
-    }))
+    const monthlyList = Array.isArray(monthlyHistory) ? monthlyHistory : []
+    const histList = Array.isArray(recordedHistory) ? recordedHistory : []
+    const base = monthlyList.length >= 2 ? monthlyList : histList
+    return base.map((pt) => {
+      const modal = toSafeNumber(pt?.modal_price_inr ?? pt?.modal_price ?? pt?.avg_price, 0)
+      return {
+        ...pt,
+        date_label: pt?.label || pt?.display_date || pt?.date || '',
+        modal_price_inr: modal,
+        min_price_inr: toSafeNumber(pt?.min_price_inr ?? pt?.min_price, modal),
+        max_price_inr: toSafeNumber(pt?.max_price_inr ?? pt?.max_price, modal),
+      }
+    })
   }, [monthlyHistory, recordedHistory])
 
   const isLive = Boolean(hasLiveSync || dataSource === 'Live Agmarknet Synced')

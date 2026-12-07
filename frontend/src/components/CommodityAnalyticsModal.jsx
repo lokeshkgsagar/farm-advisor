@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import {
   X, TrendingUp, TrendingDown, Minus, Building2,
   BarChart2, ArrowRight, ShieldCheck, Clock, Award, Info
@@ -10,6 +10,12 @@ import SeasonalPriceChart from './SeasonalPriceChart'
 
 const CURRENCY = '₹'
 
+const toFiniteNumber = (val) => {
+  if (val === null || val === undefined || val === '') return null
+  const num = Number(val)
+  return Number.isFinite(num) ? num : null
+}
+
 export default function CommodityAnalyticsModal({ commodityName, onClose }) {
   const { lang, t, getCommodityName, getMonthLabel, getUnitLabel } = useI18n()
   const { location } = useLocationContext()
@@ -18,6 +24,28 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
   const [chartView, setChartView] = useState('daily_recent') // 'daily_recent', 'apmc_comparison', or 'recorded_history'
   const [dayWindow, setDayWindow] = useState(30)
   const [activeTab, setActiveTab] = useState('overview') // 'overview', 'mandi', 'seasonal', 'history'
+
+  const recentDailyTableRows = useMemo(() => {
+    const src = Array.isArray(data?.daily_30d) ? data.daily_30d : []
+    if (src.length > 0) {
+      return [...src].slice(-dayWindow).reverse().map((pt, idx) => {
+        const modalVal = toFiniteNumber(pt?.modal_price_inr ?? pt?.modal_price ?? pt?.avg_price)
+        const minVal = toFiniteNumber(pt?.min_price_inr ?? pt?.min_price) ?? modalVal
+        const maxVal = toFiniteNumber(pt?.max_price_inr ?? pt?.max_price) ?? modalVal
+        return {
+          day_offset: idx,
+          date: pt?.display_date || pt?.date || '',
+          iso_date: pt?.date || '',
+          min_price: minVal,
+          max_price: maxVal,
+          modal_price: modalVal,
+          market_count: pt?.market_count || 1,
+          source: pt?.source,
+        }
+      })
+    }
+    return Array.isArray(data?.two_week_history) ? data.two_week_history : []
+  }, [data?.daily_30d, data?.two_week_history, dayWindow])
 
   useEffect(() => {
     if (!commodityName) return
@@ -41,35 +69,7 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
         if (!active) return
         setLoading(false)
       })
-    const recentDailyTableRows = React.useMemo(() => {
-    const src = data?.daily_30d
-    if (src && src.length > 0) {
-      return [...src].slice(-dayWindow).reverse().map((pt, idx) => ({
-        day_offset: idx,
-        date: pt.display_date || pt.date,
-        iso_date: pt.date,
-        min_price: pt.min_price_inr,
-        max_price: pt.max_price_inr,
-        modal_price: pt.modal_price_inr,
-        market_count: pt.market_count,
-        source: pt.source,
-      }))
-    }
-    return data?.two_week_history || []
-  }, [data?.daily_30d, data?.two_week_history, dayWindow])
-
-  const mom = data?.momentum_15d || {}
-  const trend15dPct = mom.has_data && mom.pct_change_15d != null ? mom.pct_change_15d : data?.commodity?.change_pct
-  const trend15dUp = Number(trend15dPct) > 0
-  const trend15dDown = Number(trend15dPct) < 0
-  const sellWaitTone =
-    mom.signal === 'sell'
-      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-      : mom.signal === 'hold'
-      ? 'bg-amber-50 border-amber-200 text-amber-950'
-      : 'bg-purple-50 border-purple-100 text-purple-950'
-
-  return () => { active = false }
+    return () => { active = false }
   }, [commodityName, location?.state, location?.district, location?.location_name, location?.lat, location?.lon, lang])
 
   if (!commodityName) return null
@@ -96,23 +96,6 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
     }
     return dateStr
   }
-
-  const recentDailyTableRows = React.useMemo(() => {
-    const src = data?.daily_30d
-    if (src && src.length > 0) {
-      return [...src].slice(-dayWindow).reverse().map((pt, idx) => ({
-        day_offset: idx,
-        date: pt.display_date || pt.date,
-        iso_date: pt.date,
-        min_price: pt.min_price_inr,
-        max_price: pt.max_price_inr,
-        modal_price: pt.modal_price_inr,
-        market_count: pt.market_count,
-        source: pt.source,
-      }))
-    }
-    return data?.two_week_history || []
-  }, [data?.daily_30d, data?.two_week_history, dayWindow])
 
   const mom = data?.momentum_15d || {}
   const trend15dPct = mom.has_data && mom.pct_change_15d != null ? mom.pct_change_15d : data?.commodity?.change_pct
@@ -367,10 +350,14 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
                                   </div>
                                 </td>
                                 <td className="py-3 px-3 text-gray-500 text-xs">{m.district}</td>
-                                <td className="py-3 px-3 text-right text-gray-600">{CURRENCY}{m.min_price.toLocaleString('en-IN')}</td>
-                                <td className="py-3 px-3 text-right text-gray-600">{CURRENCY}{m.max_price.toLocaleString('en-IN')}</td>
+                                <td className="py-3 px-3 text-right text-gray-600">
+                                  {m.min_price != null ? `${CURRENCY}${Number(m.min_price).toLocaleString('en-IN')}` : '—'}
+                                </td>
+                                <td className="py-3 px-3 text-right text-gray-600">
+                                  {m.max_price != null ? `${CURRENCY}${Number(m.max_price).toLocaleString('en-IN')}` : '—'}
+                                </td>
                                 <td className={`py-3 px-3 text-right text-base font-bold ${m.is_highest ? 'text-emerald-700' : 'text-gray-900'}`}>
-                                  {CURRENCY}{m.modal_price.toLocaleString('en-IN')}
+                                  {m.modal_price != null ? `${CURRENCY}${Number(m.modal_price).toLocaleString('en-IN')}` : '—'}
                                 </td>
                                 <td className="py-3 px-3 text-right text-gray-500 text-xs">{m.arrival_date}</td>
                                 <td className={`py-3 px-3 text-right text-xs font-semibold ${m.diff_from_base > 0 ? 'text-emerald-600' : m.diff_from_base < 0 ? 'text-red-500' : 'text-gray-400'}`}>
@@ -434,10 +421,14 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
                               <td className="py-2 px-3 font-medium text-gray-700">
                                 {formatHistoryDate(h.date)} {i === 0 ? <span className="text-emerald-600 text-xs font-bold ml-1">({t('markets_latest', 'Latest')})</span> : ''}
                               </td>
-                              <td className="py-2 px-3 text-right text-gray-500">{CURRENCY}{h.min_price.toLocaleString('en-IN')}</td>
-                              <td className="py-2 px-3 text-right text-gray-500">{CURRENCY}{h.max_price.toLocaleString('en-IN')}</td>
+                              <td className="py-2 px-3 text-right text-gray-500">
+                                {h.min_price != null ? `${CURRENCY}${Number(h.min_price).toLocaleString('en-IN')}` : '—'}
+                              </td>
+                              <td className="py-2 px-3 text-right text-gray-500">
+                                {h.max_price != null ? `${CURRENCY}${Number(h.max_price).toLocaleString('en-IN')}` : '—'}
+                              </td>
                               <td className="py-2 px-3 text-right font-semibold text-emerald-800">
-                                {CURRENCY}{h.modal_price.toLocaleString('en-IN')}
+                                {h.modal_price != null ? `${CURRENCY}${Number(h.modal_price).toLocaleString('en-IN')}` : '—'}
                               </td>
                               <td className="py-2 px-3 text-right text-gray-500 text-xs">{h.market_count || 1}</td>
                             </tr>
