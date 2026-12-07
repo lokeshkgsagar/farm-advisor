@@ -14,12 +14,16 @@ from __future__ import annotations
 from contextlib import contextmanager
 import csv
 import io
+import json
 import logging
+import math
+from pathlib import Path
 import re
 import socket
+import statistics
 import threading
 from datetime import date, datetime, timedelta
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 import httpx
 from sqlalchemy import case, insert, tuple_, update
@@ -28,6 +32,8 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 import config
+import language_config
+from market_i18n import localize_storage_text, to_short_lang, translate_commodity_name, translate_unit
 import models
 from commodity_catalog import EXPANDED_ALIASES, find_catalog_entry, normalize_category
 from database import utc_now
@@ -1684,6 +1690,30 @@ def get_market_price_history_series(
 
     momentum_15d = _compute_momentum_15d(daily_30d, unit=unit_val)
 
+    anchor_modal = None
+    anchor_min = None
+    anchor_max = None
+    if latest_mandi_rates:
+        anchor_modal = round(sum(m["modal_price"] for m in latest_mandi_rates) / len(latest_mandi_rates), 1)
+        anchor_min = round(min(m["min_price"] for m in latest_mandi_rates), 1)
+        anchor_max = round(max(m["max_price"] for m in latest_mandi_rates), 1)
+    elif history:
+        anchor_modal = float(history[-1]["modal_price_inr"])
+        anchor_min = float(history[-1]["min_price_inr"])
+        anchor_max = float(history[-1]["max_price_inr"])
+
+    price_forecast = compute_commodity_price_forecast(
+        commodity_name=canonical,
+        state=state,
+        live_modal_price=anchor_modal,
+        live_min_price=anchor_min,
+        live_max_price=anchor_max,
+        latest_date_str=latest_recorded_date,
+        monthly_history=monthly_history,
+        unit=unit_val,
+        cat_entry=cat_entry,
+    )
+
     return {
         "commodity": canonical,
         "state": state,
@@ -1702,4 +1732,569 @@ def get_market_price_history_series(
         "momentum_15d": momentum_15d,
         "history": history,
         "monthly_history": monthly_history,
+        "price_forecast": price_forecast,
+        "forecast_15d": price_forecast.get("forecast_15d"),
+        "forecast_30d": price_forecast.get("forecast_30d"),
+        "forecast_90d": price_forecast.get("forecast_90d"),
+        "seasonal_peak_months": price_forecast.get("seasonal_peak_months") or [],
+        "historical_percentile": price_forecast.get("historical_percentile"),
+        "hold_sell_advisory": price_forecast.get("hold_sell_advisory"),
+    }
+
+
+FORECAST_ARTIFACT_PATH = Path(__file__).resolve().parent.parent / "data" / "trained_price_forecasts.json"
+_FORECAST_CACHE: Dict[str, Any] = {"path": None, "mtime": None, "data": None}
+_FORECAST_CACHE_LOCK = threading.Lock()
+
+PERISHABLE_CROPS = {
+    "Tomato",
+    "Brinjal",
+    "Okra (Bhindi)",
+    "Cabbage",
+    "Cauliflower",
+    "Banana (Yelakki/Robusta)",
+    "Mango (Alphonso/Totapuri)",
+    "Papaya",
+    "Grapes",
+    "Sweet Orange (Mosambi)",
+}
+SEMI_STORABLE_CROPS = {"Onion", "Potato", "Ginger (Fresh)", "Pomegranate", "Apple"}
+
+
+def load_trained_price_forecasts(
+    path: Optional[Path] = None,
+    force_reload: bool = False,
+) -> Dict[str, Any]:
+    """Load lightweight trained forecast JSON from disk with mtime caching (zero ML runtime overhead)."""
+    target_path = Path(path) if path is not None else FORECAST_ARTIFACT_PATH
+    empty_payload: Dict[str, Any] = {"commodities": {}, "by_state": {}}
+    if not target_path.exists():
+        return empty_payload
+
+    try:
+        stat_mtime = target_path.stat().st_mtime
+    except OSError:
+        return empty_payload
+
+    with _FORECAST_CACHE_LOCK:
+        if (
+            not force_reload
+            and _FORECAST_CACHE["data"] is not None
+            and _FORECAST_CACHE["path"] == str(target_path)
+            and _FORECAST_CACHE["mtime"] == stat_mtime
+        ):
+            return _FORECAST_CACHE["data"]
+
+        try:
+            loaded = json.loads(target_path.read_text(encoding="utf-8"))
+            if not isinstance(loaded, dict):
+                loaded = empty_payload
+        except (OSError, ValueError) as exc:
+            logger.warning("[Forecast] Failed to read %s: %s", target_path, exc)
+            loaded = empty_payload
+
+        _FORECAST_CACHE["path"] = str(target_path)
+        _FORECAST_CACHE["mtime"] = stat_mtime
+        _FORECAST_CACHE["data"] = loaded
+        return loaded
+
+
+def _lookup_trained_entry(
+    forecasts_data: Dict[str, Any],
+    commodity_name: str,
+    state: str,
+) -> Optional[Dict[str, Any]]:
+    by_state = forecasts_data.get("by_state") or {}
+    if isinstance(by_state, dict):
+        st_map = by_state.get(state)
+        if isinstance(st_map, dict) and commodity_name in st_map:
+            return st_map[commodity_name]
+    comms = forecasts_data.get("commodities") or {}
+    if isinstance(comms, dict) and commodity_name in comms:
+        return comms[commodity_name]
+    return None
+
+
+def _score_ridge_model(model_dict: Optional[Dict[str, Any]], features: Sequence[float]) -> Optional[float]:
+    if not isinstance(model_dict, dict):
+        return None
+    means = model_dict.get("scaler_mean") or []
+    scales = model_dict.get("scaler_scale") or []
+    weights = model_dict.get("weights") or []
+    if not (len(features) == len(means) == len(scales) == len(weights)) or not weights:
+        return None
+    score = float(model_dict.get("intercept") or 0.0)
+    for val, mu, sc, w in zip(features, means, scales, weights):
+        denom = float(sc) if abs(float(sc)) > 1e-9 else 1.0
+        score += float(w) * ((float(val) - float(mu)) / denom)
+    return float(score)
+
+
+def _compute_historical_percentile(
+    live_modal: float,
+    model_entry: Dict[str, Any],
+    monthly_history: Optional[Sequence[Dict[str, Any]]] = None,
+) -> Optional[float]:
+    if live_modal <= 0:
+        return None
+    hist_stats = model_entry.get("historical_stats") or {}
+    quantiles = hist_stats.get("quantiles") or {}
+    pts: List[Tuple[float, float]] = []
+    for k, v in quantiles.items():
+        try:
+            pts.append((float(k), float(v)))
+        except (TypeError, ValueError):
+            continue
+    pts.sort(key=lambda item: item[0])
+
+    if len(pts) >= 2:
+        if live_modal <= pts[0][1]:
+            return 0.0
+        if live_modal >= pts[-1][1]:
+            return 100.0
+        for idx in range(len(pts) - 1):
+            p0, v0 = pts[idx]
+            p1, v1 = pts[idx + 1]
+            if v0 <= live_modal <= v1:
+                if abs(v1 - v0) < 1e-9:
+                    return round((p0 + p1) / 2.0, 1)
+                frac = (live_modal - v0) / (v1 - v0)
+                return round(p0 + frac * (p1 - p0), 1)
+
+    modals = [
+        float(m["modal_price_inr"])
+        for m in (monthly_history or [])
+        if m.get("modal_price_inr") is not None and float(m["modal_price_inr"]) > 0
+    ]
+    if modals:
+        below_or_eq = sum(1 for v in modals if v <= live_modal)
+        return round((below_or_eq / len(modals)) * 100.0, 1)
+    return None
+
+
+def _build_inference_features(
+    live_modal: float,
+    live_min: Optional[float],
+    live_max: Optional[float],
+    monthly_history: Optional[Sequence[Dict[str, Any]]],
+    model_entry: Dict[str, Any],
+    target_month: int,
+) -> List[float]:
+    hist_modals: List[float] = []
+    for pt in monthly_history or []:
+        val = pt.get("modal_price_inr")
+        if val is not None and float(val) > 0:
+            hist_modals.append(float(val))
+    if len(hist_modals) < 12:
+        for pt in model_entry.get("recent_monthly_history") or []:
+            val = pt.get("modal_price")
+            if val is not None and float(val) > 0:
+                hist_modals.append(float(val))
+
+    # Anchor lag_1 on today's live data.gov.in modal rate
+    series = list(hist_modals[-11:]) + [float(live_modal)]
+
+    def _lag(offset: int) -> float:
+        idx = max(0, len(series) - 1 - offset)
+        return float(series[idx])
+
+    lag_1 = _lag(0)
+    lag_2 = _lag(1)
+    lag_3 = _lag(2)
+    lag_6 = _lag(5)
+    lag_12 = _lag(11)
+
+    rolling_vol_3m = float(statistics.pstdev([lag_1, lag_2, lag_3])) if len(series) >= 2 else 0.0
+    if live_min is not None and live_max is not None and live_max >= live_min and lag_1 > 0:
+        spread_ratio = (float(live_max) - float(live_min)) / lag_1
+    elif monthly_history:
+        last_m = monthly_history[-1]
+        m_min = float(last_m.get("min_price_inr") or lag_1)
+        m_max = float(last_m.get("max_price_inr") or lag_1)
+        spread_ratio = max(0.0, m_max - m_min) / lag_1 if lag_1 > 0 else 0.0
+    else:
+        spread_ratio = 0.0
+
+    angle = 2.0 * math.pi * (float(target_month) / 12.0)
+    return [
+        lag_1,
+        lag_2,
+        lag_3,
+        lag_6,
+        lag_12,
+        rolling_vol_3m,
+        spread_ratio,
+        math.sin(angle),
+        math.cos(angle),
+    ]
+
+
+def _build_horizon_projection(
+    anchor_modal: float,
+    anchor_date: date,
+    horizon_days: int,
+    expected_return: float,
+    model_mape_pct: float,
+    band_multiplier: float,
+) -> Dict[str, Any]:
+    target_dt = anchor_date + timedelta(days=horizon_days)
+    pct_move = round(expected_return * 100.0, 1)
+    predicted_modal = round(max(1.0, anchor_modal * (1.0 + pct_move / 100.0)), 1)
+    mape_val = round(max(0.5, float(model_mape_pct)), 1)
+    band_pct = min(45.0, max(mape_val, 2.0) * band_multiplier)
+    low_inr = round(max(1.0, predicted_modal * (1.0 - band_pct / 100.0)), 1)
+    high_inr = round(predicted_modal * (1.0 + band_pct / 100.0), 1)
+    confidence_pct = round(max(0.0, min(99.9, 100.0 - mape_val)), 1)
+    return {
+        "horizon_days": horizon_days,
+        "target_date": target_dt.isoformat(),
+        "target_month": MONTH_NAMES[target_dt.month - 1],
+        "predicted_modal_inr": predicted_modal,
+        "low_inr": low_inr,
+        "high_inr": high_inr,
+        "expected_change_pct": pct_move,
+        "model_mape_pct": mape_val,
+        "confidence_pct": confidence_pct,
+    }
+
+
+def _classify_perishability(canonical: str, cat_entry: Optional[Dict[str, Any]]) -> str:
+    if canonical in PERISHABLE_CROPS:
+        return "perishable"
+    if canonical in SEMI_STORABLE_CROPS:
+        return "semi_storable"
+    cat = (cat_entry or {}).get("category") or ""
+    if cat in ("vegetables", "fruits"):
+        return "perishable"
+    return "storable"
+
+
+def _build_hold_sell_advisory(
+    canonical: str,
+    anchor_modal: float,
+    anchor_date: date,
+    forecast_15d: Dict[str, Any],
+    forecast_30d: Dict[str, Any],
+    forecast_90d: Dict[str, Any],
+    seasonal_peak_months: List[str],
+    seasonal_trough_months: List[str],
+    historical_percentile: Optional[float],
+    language: str,
+    unit: str,
+    cat_entry: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    norm_lang = language_config.normalize_language_code(language, default="en-IN")
+    short_lang = to_short_lang(norm_lang, default="en")
+    loc_name = translate_commodity_name(canonical, short_lang)
+    loc_unit = translate_unit(unit, short_lang)
+
+    adv_meta = (cat_entry or {}).get("advisory", {})
+    raw_storage = adv_meta.get("storage") or "Store dry, graded produce away from moisture before auction"
+    loc_storage = localize_storage_text(raw_storage, short_lang)
+
+    chg_30 = float(forecast_30d["expected_change_pct"])
+    chg_90 = float(forecast_90d["expected_change_pct"])
+    pred_30 = float(forecast_30d["predicted_modal_inr"])
+    conf_pct = float(forecast_30d["confidence_pct"])
+    pct_rank = historical_percentile if historical_percentile is not None else 50.0
+    perishability = _classify_perishability(canonical, cat_entry)
+    cur_month_name = MONTH_NAMES[anchor_date.month - 1]
+    next_month_name = MONTH_NAMES[(anchor_date.month % 12)]
+    upcoming_peak = next_month_name in seasonal_peak_months
+
+    if pct_rank >= 75.0 and chg_30 <= 1.5:
+        action = "sell"
+    elif chg_30 <= -2.5:
+        action = "sell"
+    elif chg_30 >= 3.0 or (chg_90 >= 5.0 and chg_30 >= 1.5) or (pct_rank <= 35.0 and chg_30 > 0.5):
+        action = "stagger_sell" if perishability == "perishable" and chg_30 < 6.0 else "hold"
+    else:
+        action = "stagger_sell"
+
+    labels_en = {
+        "sell": "Favorable to Sell Now",
+        "hold": "Hold if Storable",
+        "stagger_sell": "Sell Gradually / Stagger Lots",
+    }
+    labels_kn = {
+        "sell": "ಮಾರಾಟಕ್ಕೆ ಉತ್ತಮ ಸಮಯ",
+        "hold": "ಸಂಗ್ರಹಿಸಿ ಕಾಯಬಹುದು",
+        "stagger_sell": "ಹಂತ ಹಂತವಾಗಿ ಮಾರಾಟ ಮಾಡಿ",
+    }
+    labels_hi = {
+        "sell": "बेचने का अनुकूल समय",
+        "hold": "भंडारण कर प्रतीक्षा करें",
+        "stagger_sell": "चरणों में बिक्री करें",
+    }
+
+    peak_str = ", ".join(seasonal_peak_months) if seasonal_peak_months else cur_month_name
+    if action == "sell":
+        rationale_en = (
+            f"Live rate ₹{anchor_modal:,.0f}/{loc_unit} stands at the {pct_rank:.0f}th historical percentile "
+            f"(2021–2026) with a 30-day projection of {chg_30:+.1f}% (₹{pred_30:,.0f}). "
+            f"Locking in current APMC bids is favorable."
+        )
+    elif action == "hold":
+        storage_note = (
+            " Use cold/ventilated storage as shelf life is limited."
+            if perishability == "perishable"
+            else " Store dry, graded lots to capture higher bids."
+        )
+        peak_note = f" Upcoming peak window ({peak_str}) supports upside." if (upcoming_peak or seasonal_peak_months) else ""
+        rationale_en = (
+            f"30-day forecast projects {chg_30:+.1f}% to ₹{pred_30:,.0f}/{loc_unit} "
+            f"(90-day: {chg_90:+.1f}%) from the {pct_rank:.0f}th historical percentile.{peak_note}{storage_note}"
+        )
+    else:
+        rationale_en = (
+            f"Live rate ₹{anchor_modal:,.0f}/{loc_unit} is at the {pct_rank:.0f}th historical percentile "
+            f"with a moderate 30-day projection ({chg_30:+.1f}% -> ₹{pred_30:,.0f}). "
+            f"Sell part now at top APMCs and target {peak_str} for remaining stock."
+        )
+
+    if norm_lang == "kn-IN":
+        action_label = labels_kn[action]
+        rationale_loc = (
+            f"{loc_name} ಪ್ರಸ್ತುತ ದರ ₹{anchor_modal:,.0f}/{loc_unit} (ಐತಿಹಾಸಿಕ {pct_rank:.0f}% ಮಟ್ಟ). "
+            f"30 ದಿನಗಳ ಮುನ್ಸೂಚನೆ: {chg_30:+.1f}% (₹{pred_30:,.0f}). ಉತ್ತಮ ಮಾರಾಟ ತಿಂಗಳುಗಳು: {peak_str}."
+        )
+    elif norm_lang == "hi-IN":
+        action_label = labels_hi[action]
+        rationale_loc = (
+            f"{loc_name} का वर्तमान भाव ₹{anchor_modal:,.0f}/{loc_unit} (ऐतिहासिक {pct_rank:.0f}वां पर्सेंटाइल) है। "
+            f"30-दिन का अनुमान: {chg_30:+.1f}% (₹{pred_30:,.0f})। प्रमुख बिक्री माह: {peak_str}।"
+        )
+    else:
+        action_label = labels_en[action]
+        rationale_loc = rationale_en
+
+    reasons = [
+        f"30-day model projection: ₹{pred_30:,.0f}/{loc_unit} ({chg_30:+.1f}%, confidence {conf_pct:.1f}%)",
+        f"Current price sits at the {pct_rank:.0f}th percentile of 2021–2026 history",
+        f"Best historical selling months: {peak_str}" + (f" (lowest typically in {', '.join(seasonal_trough_months)})" if seasonal_trough_months else ""),
+    ]
+
+    return {
+        "action": action,
+        "action_label": action_label,
+        "confidence_pct": conf_pct,
+        "rationale": rationale_loc,
+        "reasons": reasons,
+        "best_selling_months": seasonal_peak_months,
+        "seasonal_trough_months": seasonal_trough_months,
+        "target_horizon_days": 30,
+        "expected_30d_change_pct": round(chg_30, 1),
+        "expected_90d_change_pct": round(chg_90, 1),
+        "historical_percentile": round(pct_rank, 1),
+        "perishability": perishability,
+        "storage_feasibility": loc_storage,
+    }
+
+
+def compute_commodity_price_forecast(
+    commodity_name: str,
+    state: str = "Karnataka",
+    live_modal_price: Optional[float] = None,
+    live_min_price: Optional[float] = None,
+    live_max_price: Optional[float] = None,
+    latest_date_str: Optional[str] = None,
+    monthly_history: Optional[List[Dict[str, Any]]] = None,
+    language: str = "en-IN",
+    unit: str = "quintal",
+    cat_entry: Optional[Dict[str, Any]] = None,
+    forecasts_data: Optional[Dict[str, Any]] = None,
+    forecast_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """
+    Anchor pre-trained 6-year Ridge/seasonal percentage projections onto the commodity's
+    latest live data.gov.in modal price and produce 15d/30d/90d forecasts + Hold vs. Sell Advisory.
+    """
+    canonical = resolve_canonical_commodity(commodity_name)
+    if cat_entry is None:
+        cat_entry = find_catalog_entry(canonical) or find_catalog_entry(commodity_name)
+    if cat_entry:
+        canonical = cat_entry["name"]
+
+    empty_res: Dict[str, Any] = {
+        "available": False,
+        "commodity": canonical,
+        "state": state,
+        "forecast_15d": None,
+        "forecast_30d": None,
+        "forecast_90d": None,
+        "seasonal_peak_months": [],
+        "seasonal_trough_months": [],
+        "seasonal_indices": {},
+        "seasonal_profile": [],
+        "historical_percentile": None,
+        "hold_sell_advisory": None,
+        "projection_series": [],
+    }
+
+    if live_modal_price is None or float(live_modal_price) <= 0:
+        return empty_res
+
+    loaded = forecasts_data if forecasts_data is not None else load_trained_price_forecasts(path=forecast_path)
+    model_entry = _lookup_trained_entry(loaded, canonical, state)
+    if not model_entry:
+        return empty_res
+
+    anchor_modal = round(float(live_modal_price), 1)
+    anchor_date = parse_arrival_date(latest_date_str) or utc_now().date()
+
+    models_map = model_entry.get("models") or {}
+    metrics_map = model_entry.get("metrics") or {}
+    defaults_pct = model_entry.get("default_projections_pct") or {}
+
+    m30_metrics = metrics_map.get("horizon_30d") or {}
+    m90_metrics = metrics_map.get("horizon_90d") or {}
+    mape_30 = float(m30_metrics.get("mape_pct") or metrics_map.get("mape_pct") or 8.0)
+    mape_90 = float(m90_metrics.get("mape_pct") or round(mape_30 * 1.35, 1))
+    mape_15 = round(max(1.0, mape_30 * 0.75), 1)
+
+    target_30_month = (anchor_date + timedelta(days=30)).month
+    target_90_month = (anchor_date + timedelta(days=90)).month
+
+    feat_30 = _build_inference_features(
+        live_modal=anchor_modal,
+        live_min=live_min_price,
+        live_max=live_max_price,
+        monthly_history=monthly_history,
+        model_entry=model_entry,
+        target_month=target_30_month,
+    )
+    ret_30 = _score_ridge_model(models_map.get("horizon_30d"), feat_30)
+    if ret_30 is None:
+        ret_30 = float(defaults_pct.get("30d") or 0.0) / 100.0
+    ret_30 = max(-0.35, min(0.35, ret_30))
+
+    feat_90 = _build_inference_features(
+        live_modal=anchor_modal,
+        live_min=live_min_price,
+        live_max=live_max_price,
+        monthly_history=monthly_history,
+        model_entry=model_entry,
+        target_month=target_90_month,
+    )
+    ret_90 = _score_ridge_model(models_map.get("horizon_90d"), feat_90)
+    if ret_90 is None:
+        if "90d" in defaults_pct:
+            ret_90 = float(defaults_pct["90d"]) / 100.0
+        else:
+            s_idx = model_entry.get("seasonal_indices") or {}
+            s_cur = float(s_idx.get(str(anchor_date.month), 1.0) or 1.0)
+            s_90 = float(s_idx.get(str(target_90_month), 1.0) or 1.0)
+            ret_90 = (s_90 / s_cur) - 1.0
+    ret_90 = max(-0.45, min(0.45, ret_90))
+
+    if models_map.get("horizon_30d"):
+        ret_15 = max(-0.25, min(0.25, ret_30 * 0.5))
+    else:
+        ret_15 = max(-0.25, min(0.25, float(defaults_pct.get("15d") or (ret_30 * 50.0)) / 100.0))
+
+    forecast_15d = _build_horizon_projection(
+        anchor_modal=anchor_modal,
+        anchor_date=anchor_date,
+        horizon_days=15,
+        expected_return=ret_15,
+        model_mape_pct=mape_15,
+        band_multiplier=0.75,
+    )
+    forecast_30d = _build_horizon_projection(
+        anchor_modal=anchor_modal,
+        anchor_date=anchor_date,
+        horizon_days=30,
+        expected_return=ret_30,
+        model_mape_pct=mape_30,
+        band_multiplier=1.0,
+    )
+    forecast_90d = _build_horizon_projection(
+        anchor_modal=anchor_modal,
+        anchor_date=anchor_date,
+        horizon_days=90,
+        expected_return=ret_90,
+        model_mape_pct=mape_90,
+        band_multiplier=1.35,
+    )
+
+    peak_months = list(model_entry.get("peak_months") or [])
+    trough_months = list(model_entry.get("trough_months") or [])
+    hist_pct = _compute_historical_percentile(
+        live_modal=anchor_modal,
+        model_entry=model_entry,
+        monthly_history=monthly_history,
+    )
+
+    advisory = _build_hold_sell_advisory(
+        canonical=canonical,
+        anchor_modal=anchor_modal,
+        anchor_date=anchor_date,
+        forecast_15d=forecast_15d,
+        forecast_30d=forecast_30d,
+        forecast_90d=forecast_90d,
+        seasonal_peak_months=peak_months,
+        seasonal_trough_months=trough_months,
+        historical_percentile=hist_pct,
+        language=language,
+        unit=unit,
+        cat_entry=cat_entry,
+    )
+
+    projection_series = [
+        {
+            "date": anchor_date.isoformat(),
+            "short_label": anchor_date.strftime("%d %b"),
+            "display_date": anchor_date.strftime("%d %b %Y"),
+            "forecast_modal_inr": anchor_modal,
+            "forecast_low_inr": anchor_modal,
+            "forecast_high_inr": anchor_modal,
+            "horizon_days": 0,
+            "is_forecast": True,
+        },
+        {
+            "date": forecast_15d["target_date"],
+            "short_label": date.fromisoformat(forecast_15d["target_date"]).strftime("%d %b"),
+            "display_date": date.fromisoformat(forecast_15d["target_date"]).strftime("%d %b %Y"),
+            "forecast_modal_inr": forecast_15d["predicted_modal_inr"],
+            "forecast_low_inr": forecast_15d["low_inr"],
+            "forecast_high_inr": forecast_15d["high_inr"],
+            "horizon_days": 15,
+            "is_forecast": True,
+        },
+        {
+            "date": forecast_30d["target_date"],
+            "short_label": date.fromisoformat(forecast_30d["target_date"]).strftime("%d %b"),
+            "display_date": date.fromisoformat(forecast_30d["target_date"]).strftime("%d %b %Y"),
+            "forecast_modal_inr": forecast_30d["predicted_modal_inr"],
+            "forecast_low_inr": forecast_30d["low_inr"],
+            "forecast_high_inr": forecast_30d["high_inr"],
+            "horizon_days": 30,
+            "is_forecast": True,
+        },
+    ]
+
+    return {
+        "available": True,
+        "commodity": canonical,
+        "state": state,
+        "anchor_modal_inr": anchor_modal,
+        "anchor_date": anchor_date.isoformat(),
+        "months_trained": int(model_entry.get("months_count") or 0),
+        "trained_window": (
+            f"{model_entry.get('first_month')} to {model_entry.get('latest_month')}"
+            if model_entry.get("first_month") and model_entry.get("latest_month")
+            else "2021-2026"
+        ),
+        "model_type": (models_map.get("horizon_30d") or {}).get("model_type", "Ridge"),
+        "forecast_15d": forecast_15d,
+        "forecast_30d": forecast_30d,
+        "forecast_90d": forecast_90d,
+        "seasonal_peak_months": peak_months,
+        "seasonal_trough_months": trough_months,
+        "seasonal_indices": model_entry.get("seasonal_indices") or {},
+        "seasonal_profile": model_entry.get("seasonal_profile") or [],
+        "historical_percentile": hist_pct,
+        "historical_stats": model_entry.get("historical_stats") or {},
+        "hold_sell_advisory": advisory,
+        "projection_series": projection_series,
     }

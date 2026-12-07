@@ -13,6 +13,7 @@ import {
   Legend,
 } from 'recharts'
 import { useI18n } from '../context/I18nContext'
+import PriceForecastCard from './PriceForecastCard'
 
 const CURRENCY = '₹'
 
@@ -58,6 +59,7 @@ export default function SeasonalPriceChart({
   trackingNotice = null,
   sellingAdvisory = null,
   momentum15d = null,
+  priceForecast = null,
   dataSource = 'Awaiting Agmarknet Sync',
   hasLiveSync = false,
 }) {
@@ -85,7 +87,7 @@ export default function SeasonalPriceChart({
     const dailyList = Array.isArray(daily30d) ? daily30d : []
     const histList = Array.isArray(recordedHistory) ? recordedHistory : []
     const base = dailyList.length > 0 ? dailyList : histList
-    return base.slice(-dayWindow).map((pt) => {
+    const rows = base.slice(-dayWindow).map((pt) => {
       const modal = toSafeNumber(pt?.modal_price_inr ?? pt?.modal_price ?? pt?.avg_price, 0)
       return {
         ...pt,
@@ -95,7 +97,37 @@ export default function SeasonalPriceChart({
         max_price_inr: toSafeNumber(pt?.max_price_inr ?? pt?.max_price, modal),
       }
     })
-  }, [daily30d, recordedHistory, dayWindow])
+
+    const proj = priceForecast?.available && Array.isArray(priceForecast?.projection_series)
+      ? priceForecast.projection_series
+      : []
+    const futurePts = proj.filter((pt) => Number(pt?.horizon_days || 0) > 0)
+    if (rows.length > 0 && futurePts.length > 0) {
+      const lastIdx = rows.length - 1
+      rows[lastIdx] = {
+        ...rows[lastIdx],
+        forecast_modal_inr: rows[lastIdx].modal_price_inr,
+      }
+      futurePts.forEach((pt) => {
+        rows.push({
+          date: pt.date,
+          date_label: pt.short_label || pt.date || '',
+          display_date: pt.display_date || pt.date || '',
+          forecast_modal_inr: toSafeNumber(pt.forecast_modal_inr, 0),
+          forecast_low_inr: toSafeNumber(pt.forecast_low_inr, 0),
+          forecast_high_inr: toSafeNumber(pt.forecast_high_inr, 0),
+          horizon_days: pt.horizon_days,
+          is_forecast: true,
+        })
+      })
+    }
+    return rows
+  }, [daily30d, recordedHistory, dayWindow, priceForecast])
+
+  const hasForecastSeries = useMemo(
+    () => dailyChartData.some((pt) => pt?.is_forecast && pt?.forecast_modal_inr != null),
+    [dailyChartData]
+  )
 
   const longTermChartData = useMemo(() => {
     const monthlyList = Array.isArray(monthlyHistory) ? monthlyHistory : []
@@ -355,6 +387,9 @@ export default function SeasonalPriceChart({
                   labelFormatter={(_, payload) => {
                     const row = payload?.[0]?.payload
                     if (!row) return ''
+                    if (row.is_forecast) {
+                      return `${row.display_date || row.date || row.date_label} · +${row.horizon_days}D ${t('markets_forecast_projection_label', 'Projected')}`
+                    }
                     if (isLongTermView && row.observations != null && !row.date) {
                       return `${row.label} · ${row.observations} obs`
                     }
@@ -387,11 +422,26 @@ export default function SeasonalPriceChart({
                   strokeWidth={1.8}
                   dot={{ r: 2.5 }}
                 />
+                {isDailyView && hasForecastSeries && (
+                  <Line
+                    type="monotone"
+                    dataKey="forecast_modal_inr"
+                    name={t('markets_forecast_projection_line', '15–30D Forecast')}
+                    stroke="#7c3aed"
+                    strokeWidth={2.5}
+                    strokeDasharray="6 4"
+                    dot={{ r: 4, fill: '#7c3aed', stroke: '#ffffff', strokeWidth: 1.5 }}
+                    connectNulls
+                  />
+                )}
               </LineChart>
             </ResponsiveContainer>
           </div>
         )
       )}
+
+      {/* 15-30 Day Price Forecast & Seasonal Insight Card */}
+      <PriceForecastCard priceForecast={priceForecast} unitLabel={unitLabel} />
 
       {/* Sell vs. Wait Momentum & Farmer Selling Advisory Banner */}
       {(momentum15d?.has_data || sellingAdvisory) && (

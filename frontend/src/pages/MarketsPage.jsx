@@ -368,6 +368,7 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
             trackingNotice={analytics.tracking_notice}
             sellingAdvisory={analytics.selling_advisory}
             momentum15d={analytics.momentum_15d}
+            priceForecast={analytics.price_forecast}
             dataSource={analytics.data_source}
             hasLiveSync={analytics.has_live_sync}
           />

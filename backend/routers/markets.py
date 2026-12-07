@@ -490,6 +490,19 @@ def get_commodity_analytics(
         cat_entry=cat_entry,
     )
 
+    price_forecast = agmarknet.compute_commodity_price_forecast(
+        commodity_name=active_crop_name,
+        state=canonical_state,
+        live_modal_price=state_avg_modal,
+        live_min_price=state_min_price,
+        live_max_price=state_max_price,
+        latest_date_str=history_bundle.get("latest_recorded_date"),
+        monthly_history=monthly_history,
+        language=norm_lang,
+        unit=commodity_dict.get("unit") or "quintal",
+        cat_entry=cat_entry,
+    )
+
     return {
         "state": canonical_state,
         "language": norm_lang,
@@ -514,6 +527,13 @@ def get_commodity_analytics(
         "recorded_dates_count": history_bundle.get("recorded_dates_count", 0),
         "tracking_notice": history_bundle.get("tracking_notice"),
         "selling_advisory": selling_advisory,
+        "price_forecast": price_forecast,
+        "forecast_15d": price_forecast.get("forecast_15d"),
+        "forecast_30d": price_forecast.get("forecast_30d"),
+        "forecast_90d": price_forecast.get("forecast_90d"),
+        "seasonal_peak_months": price_forecast.get("seasonal_peak_months") or [],
+        "historical_percentile": price_forecast.get("historical_percentile"),
+        "hold_sell_advisory": price_forecast.get("hold_sell_advisory"),
         "has_real_data": has_real_data,
         "data_source": history_bundle.get("data_source"),
         "has_live_sync": has_live_sync,

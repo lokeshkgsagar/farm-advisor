@@ -282,6 +282,7 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
                   trackingNotice={data.tracking_notice}
                   sellingAdvisory={data.selling_advisory}
                   momentum15d={data.momentum_15d}
+                  priceForecast={data.price_forecast}
                   dataSource={data.data_source}
                   hasLiveSync={data.has_live_sync}
                 />
