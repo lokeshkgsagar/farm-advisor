@@ -69,6 +69,8 @@ def alerts_test_env(monkeypatch):
     monkeypatch.setattr(database, "engine", test_engine)
     monkeypatch.setattr(database, "SessionLocal", TestingSessionLocal)
     monkeypatch.setattr(config, "GEMINI_API_KEY", "")
+    monkeypatch.setattr(config, "SARVAM_API_KEY", "")
+    monkeypatch.setattr(config, "ENABLE_SARVAM_TTS", False)
     monkeypatch.setattr(config, "DATA_GOV_API_KEY", "")
     monkeypatch.delenv("DATA_GOV_API_KEY", raising=False)
     monkeypatch.setattr(config, "WHATSAPP_ACCESS_TOKEN", "")
@@ -386,5 +388,46 @@ def test_dispatch_daily_endpoint_cron_secret_and_health_safety(alerts_test_env, 
     try:
         logs = db.query(models.DailyAlertDispatchLog).filter_by(phone_number=phone).all()
         assert {l.alert_type for l in logs} == {"scheme", "mandi"}
+    finally:
+        db.close()
+
+
+def test_dispatch_daily_alerts_isolates_agmarknet_db_errors_and_avoids_pending_rollback(alerts_test_env, monkeypatch):
+    """If Agmarknet sync hits IntegrityError/DB error, dispatch_daily_alerts rolls back cleanly and still sends alerts."""
+    from sqlalchemy.exc import IntegrityError
+
+    _, SessionMaker = alerts_test_env
+    phone = "919845666001"
+    _seed_kannada_farmer_with_session(SessionMaker, phone, within_24h=True)
+
+    async def fake_synthesize(text, language_code="kn-IN"):
+        return base64.b64encode(b"ID3" + b"\x00" * 600).decode("ascii")
+
+    def failing_agmarknet_sync(db=None, state="Karnataka", limit=500, **kwargs):
+        # Simulate a broken transaction state on the shared session before raising IntegrityError
+        if db is not None:
+            db.add(
+                models.DailyAlertDispatchLog(
+                    phone_number="dup_probe",
+                    alert_type="scheme",
+                    alert_date_ist=date(2026, 12, 2),
+                    delivery_status="probe",
+                )
+            )
+            db.flush()
+        raise IntegrityError("INSERT INTO market_price_history", {}, Exception("UNIQUE constraint failed"))
+
+    monkeypatch.setattr(voice, "synthesize_speech", fake_synthesize)
+    monkeypatch.setattr(alerts.agmarknet, "fetch_and_sync_agmarknet_prices", failing_agmarknet_sync)
+
+    db = SessionMaker()
+    try:
+        res = asyncio.run(
+            alerts.dispatch_daily_alerts(db=db, target_date="2026-12-02", dry_run=True)
+        )
+        assert res["status"] == "dispatched"
+        assert res["agmarknet_sync"]["live"] is False
+        assert res["scheme_alerts"]["dispatched_count"] == 1
+        assert res["mandi_alerts"]["dispatched_count"] == 1
     finally:
         db.close()

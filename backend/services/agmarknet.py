@@ -77,10 +77,16 @@ def _ipv4_only_socket_resolution() -> Iterator[None]:
 
 LIVE_SOURCE_DB_VALUE = "agmarknet_live"
 CSV_SOURCE_DB_VALUE = "agmarknet_official_csv"
-REAL_SOURCES: Tuple[str, str] = (LIVE_SOURCE_DB_VALUE, CSV_SOURCE_DB_VALUE)
+CEDA_HISTORICAL_SOURCE_DB_VALUE = "ceda_agmarknet_historical"
+REAL_SOURCES: Tuple[str, str, str] = (
+    LIVE_SOURCE_DB_VALUE,
+    CSV_SOURCE_DB_VALUE,
+    CEDA_HISTORICAL_SOURCE_DB_VALUE,
+)
 
 LIVE_SOURCE_LABEL = "Live Agmarknet Synced"
 CSV_SOURCE_LABEL = "Agmarknet Official CSV"
+CEDA_HISTORICAL_SOURCE_LABEL = "CEDA Agmarknet Historical"
 NO_DATA_LABEL = "Awaiting Agmarknet Sync"
 LIVE_SYNC_FRESH_HOURS = 6
 
@@ -377,6 +383,8 @@ def upsert_market_price_record(
             .first()
         )
     if existing:
+        if existing.source == LIVE_SOURCE_DB_VALUE and source != LIVE_SOURCE_DB_VALUE:
+            return existing
         existing.district = dist
         existing.year = yr
         existing.month = mo
@@ -450,6 +458,25 @@ def _deduplicate_and_upsert_observations(
     if not deduped:
         return {}
 
+    # When ingesting historical/CSV data, preserve any existing live observations for the same
+    # (commodity, state, market_name, arrival_date) key.
+    if source != LIVE_SOURCE_DB_VALUE:
+        live_rows = (
+            db.query(
+                models.MarketPriceHistory.commodity,
+                models.MarketPriceHistory.state,
+                models.MarketPriceHistory.market_name,
+                models.MarketPriceHistory.arrival_date,
+            )
+            .filter(models.MarketPriceHistory.source == LIVE_SOURCE_DB_VALUE)
+            .all()
+        )
+        live_keys = {(r[0], r[1], r[2], r[3]) for r in live_rows}
+        if live_keys:
+            deduped = {k: v for k, v in deduped.items() if k not in live_keys}
+        if not deduped:
+            return {}
+
     dialect_name = db.bind.dialect.name if db.bind is not None else ""
     upsert_rows = [
         {
@@ -473,9 +500,9 @@ def _deduplicate_and_upsert_observations(
         insert_fn = sqlite_insert if dialect_name == "sqlite" else pg_insert
         for row_vals in upsert_rows:
             stmt = insert_fn(models.MarketPriceHistory).values(**row_vals)
-            stmt = stmt.on_conflict_do_update(
-                index_elements=["commodity", "state", "market_name", "arrival_date"],
-                set_={
+            conflict_kwargs: Dict[str, Any] = {
+                "index_elements": ["commodity", "state", "market_name", "arrival_date"],
+                "set_": {
                     "district": stmt.excluded.district,
                     "year": stmt.excluded.year,
                     "month": stmt.excluded.month,
@@ -485,7 +512,12 @@ def _deduplicate_and_upsert_observations(
                     "source": stmt.excluded.source,
                     "recorded_at": stmt.excluded.recorded_at,
                 },
-            )
+            }
+            if source != LIVE_SOURCE_DB_VALUE:
+                conflict_kwargs["where"] = (
+                    models.MarketPriceHistory.source != LIVE_SOURCE_DB_VALUE
+                )
+            stmt = stmt.on_conflict_do_update(**conflict_kwargs)
             db.execute(stmt)
     else:
         for item in deduped.values():
@@ -631,12 +663,18 @@ def ingest_agmarknet_records(
     state: str = "Karnataka",
     key_configured: Optional[bool] = None,
     upstream_source: str = "data.gov.in",
+    source: str = LIVE_SOURCE_DB_VALUE,
+    update_ticker: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """
-    Validate, normalize official Agmarknet/e-NAM commodity names, deduplicate by
+    Validate, normalize official Agmarknet/e-NAM/CEDA commodity names, deduplicate by
     (commodity, state, market_name, arrival_date), and safely upsert into MarketPriceHistory
-    (source='agmarknet_live') + MandiPrice + Commodity ticker + MandiPriceCache.
+    (preserving existing agmarknet_live rows when ingesting historical/CSV sources) +
+    optional live ticker/cache updates.
     """
+    if source not in REAL_SOURCES:
+        raise ValueError(f"Unsupported MarketPriceHistory source '{source}'; must be one of {REAL_SOURCES}")
+    should_update_ticker = (source == LIVE_SOURCE_DB_VALUE) if update_ticker is None else bool(update_ticker)
     now = utc_now()
     effective_key_configured = config.has_data_gov() if key_configured is None else bool(key_configured)
     parsed_observations: List[Dict[str, Any]] = []
@@ -698,11 +736,12 @@ def ingest_agmarknet_records(
         aggregated_by_state = _deduplicate_and_upsert_observations(
             db=db,
             observations=parsed_observations,
-            source=LIVE_SOURCE_DB_VALUE,
+            source=source,
             now=now,
         )
         for st, agg in aggregated_by_state.items():
-            _update_ticker_and_cache(db=db, state=st, aggregated_live=agg, now=now)
+            if should_update_ticker:
+                _update_ticker_and_cache(db=db, state=st, aggregated_live=agg, now=now)
             for comm, entries in agg.items():
                 synced_comms_set.add(comm)
                 synced_count += len(entries)
@@ -732,17 +771,22 @@ def ingest_agmarknet_records(
     latest_sync = _latest_live_sync_at(db, state=state) or (now if synced_count > 0 else None)
 
     return {
-        "live": synced_count > 0,
+        "live": synced_count > 0 and source == LIVE_SOURCE_DB_VALUE,
         "key_configured": effective_key_configured,
         "state": state,
+        "source": source,
         "upstream_source": upstream_source,
         "records_fetched": len(records or []),
         "commodities_updated": len(synced_comms),
         "synced_count": synced_count,
         "commodities": synced_comms,
         "last_synced_at": latest_sync.isoformat() if latest_sync else None,
-        "data_source": LIVE_SOURCE_LABEL if (synced_count > 0 or latest_sync) else NO_DATA_LABEL,
-        "error": None if synced_count > 0 else "No catalog commodities matched upstream records",
+        "data_source": (
+            CEDA_HISTORICAL_SOURCE_LABEL
+            if source == CEDA_HISTORICAL_SOURCE_DB_VALUE and synced_count > 0
+            else (LIVE_SOURCE_LABEL if (synced_count > 0 or latest_sync) else NO_DATA_LABEL)
+        ),
+        "error": None if (synced_count > 0 or parsed_observations) else "No catalog commodities matched upstream records",
     }
 
 
@@ -1205,6 +1249,7 @@ def get_market_price_history_series(
     by_year_month: Dict[Tuple[int, int], List[models.MarketPriceHistory]] = {}
     has_commodity_live = False
     has_csv_data = False
+    has_ceda_data = False
     latest_recorded_at: Optional[datetime] = None
 
     for d in sorted_dates:
@@ -1214,6 +1259,8 @@ def get_market_price_history_series(
             has_commodity_live = True
         if any(b.source == CSV_SOURCE_DB_VALUE for b in bucket):
             has_csv_data = True
+        if any(b.source == CEDA_HISTORICAL_SOURCE_DB_VALUE for b in bucket):
+            has_ceda_data = True
 
         # Deduplicate per market_name on date (live preferred)
         per_market: Dict[str, models.MarketPriceHistory] = {}
@@ -1298,10 +1345,12 @@ def get_market_price_history_series(
     has_live_sync = bool(has_commodity_live or state_live_at is not None)
     effective_synced_at = state_live_at or latest_recorded_at
 
-    if has_commodity_live or (state_live_at is not None and not has_csv_data):
+    if has_commodity_live or (state_live_at is not None and not has_csv_data and not has_ceda_data):
         data_source_label = LIVE_SOURCE_LABEL if has_live_sync else NO_DATA_LABEL
     elif has_csv_data:
         data_source_label = CSV_SOURCE_LABEL
+    elif has_ceda_data:
+        data_source_label = CEDA_HISTORICAL_SOURCE_LABEL
     else:
         data_source_label = LIVE_SOURCE_LABEL if has_live_sync else NO_DATA_LABEL
 

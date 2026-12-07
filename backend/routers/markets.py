@@ -9,13 +9,13 @@ Zero synthetic or formula-based price curves.
 import hmac
 import logging
 import os
-import threading
 from typing import Optional, List, Dict, Any, Union
 from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from database import get_db, SessionLocal, utc_now
+import database
+from database import get_db, utc_now
 import models
 import config
 import language_config
@@ -55,11 +55,10 @@ def _fetch_agmarknet_prices(commodity_name: str, state: str = "Karnataka", db: O
     if not config.has_data_gov():
         return False
 
-    is_main_thread = (threading.current_thread() is threading.main_thread())
     created_local_db = False
     session = db
-    if session is None or not is_main_thread:
-        session = SessionLocal()
+    if session is None:
+        session = database.SessionLocal()
         created_local_db = True
 
     try:
@@ -107,6 +106,8 @@ def sync_live_agmarknet(
 class AgmarknetIngestPayload(BaseModel):
     records: List[Dict[str, Any]]
     state: Optional[str] = "Karnataka"
+    source: Optional[str] = None
+    upstream_source: Optional[str] = None
 
 
 def _verify_sync_key(x_sync_key: Optional[str]) -> None:
@@ -137,27 +138,39 @@ def _verify_sync_key(x_sync_key: Optional[str]) -> None:
 def ingest_agmarknet_payload(
     payload: Union[AgmarknetIngestPayload, List[Dict[str, Any]]] = Body(...),
     state: Optional[str] = Query("Karnataka", description="Default Indian state name"),
+    source: Optional[str] = Query(None, description="Target MarketPriceHistory source tag"),
     x_sync_key: Optional[str] = Header(default=None, alias="X-Sync-Key"),
     db: Session = Depends(get_db),
 ):
     """
-    Ingest a JSON payload of real Agmarknet records (from api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070)
+    Ingest a JSON payload of real Agmarknet records (from data.gov.in or CEDA Agmarknet backfill)
     from a relay/local sync script. Protected by X-Sync-Key matching DATA_GOV_API_KEY or ADMIN_SECRET_KEY.
     """
     _verify_sync_key(x_sync_key)
     if isinstance(payload, list):
         records = payload
         target_state = state or "Karnataka"
+        target_source = source or agmarknet.LIVE_SOURCE_DB_VALUE
+        target_upstream = "agmarknet_relay"
     else:
         records = payload.records
         target_state = payload.state or state or "Karnataka"
+        target_source = payload.source or source or agmarknet.LIVE_SOURCE_DB_VALUE
+        target_upstream = payload.upstream_source or "agmarknet_relay"
+
+    if target_source not in agmarknet.REAL_SOURCES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid source '{target_source}'. Must be one of {agmarknet.REAL_SOURCES}.",
+        )
 
     canonical_state = resolve_state(state=target_state)
     return agmarknet.ingest_agmarknet_records(
         db=db,
         records=records,
         state=canonical_state,
-        upstream_source="agmarknet_relay",
+        upstream_source=target_upstream,
+        source=target_source,
     )
 
 

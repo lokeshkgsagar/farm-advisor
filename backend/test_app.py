@@ -336,7 +336,7 @@ def test_market_analytics_paddy_and_areca(commodity, canonical_name, market_name
     assert data["min_max_spread"] is not None
     assert "selling_advisory" in data
     for row in data["recorded_history"]:
-        assert row["source"] in ("agmarknet_live", "agmarknet_official_csv")
+        assert row["source"] in agmarknet.REAL_SOURCES
 
 
 # 5. Agricultural News (All 9 Categories)

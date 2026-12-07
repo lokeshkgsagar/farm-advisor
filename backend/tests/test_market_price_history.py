@@ -831,3 +831,214 @@ def test_duplicate_lots_same_mandi_same_day_deduplicate_without_integrity_error(
         assert rows[0].modal_price_inr == 53000.0
     finally:
         db.close()
+
+
+def test_ceda_historical_backfill_aggregation_outliers_and_live_preservation(markets_test_env, monkeypatch):
+    """CEDA historical backfill aggregates daily records by month, drops >5x outliers, and preserves agmarknet_live."""
+    from scripts import backfill_historical_agmarknet as backfill
+
+    client, SessionMaker = markets_test_env
+    monkeypatch.setattr(config, "DATA_GOV_API_KEY", "test-backfill-sync-key")
+
+    # 1. Verify all 17 core commodities match cleanly in CEDA's verified commodity_id/commodity_name schema
+    fake_ceda_commodities = [
+        {
+            "commodity_id": idx + 1,
+            "commodity_name": ("Arecanut(Betelnut/Supari)" if name == "Arecanut" else name),
+        }
+        for idx, name in enumerate(backfill.CORE_AGMARKNET_COMMODITIES)
+    ]
+    for target in backfill.CORE_AGMARKNET_COMMODITIES:
+        matched = backfill.match_ceda_commodity(target, fake_ceda_commodities)
+        assert matched is not None, f"Failed to match {target}"
+        assert matched["commodity_id"] >= 1
+
+    # 1b. Verify CedaAgmarknetClient parses output.data + census_state_id / census_state_name
+    class FakeCedaResponse:
+        def __init__(self, data_obj, status_code=200):
+            self._data = data_obj
+            self.status_code = status_code
+            self.headers = {}
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._data
+
+    class FakeCedaHttpxClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def get(self, url):
+            if url.endswith("/agmarknet/commodities"):
+                return FakeCedaResponse({"output": {"type": "success", "data": fake_ceda_commodities}})
+            if url.endswith("/agmarknet/geographies"):
+                return FakeCedaResponse({
+                    "output": {
+                        "type": "success",
+                        "data": [
+                            {
+                                "census_state_id": 27,
+                                "census_state_name": "Maharashtra",
+                                "census_district_id": 500,
+                                "census_district_name": "Pune",
+                            },
+                            {
+                                "census_state_id": 29,
+                                "census_state_name": "Karnataka",
+                                "census_district_id": 555,
+                                "census_district_name": "Belgaum",
+                            },
+                            {
+                                "census_state_id": 29,
+                                "census_state_name": "Karnataka",
+                                "census_district_id": 565,
+                                "census_district_name": "Shimoga",
+                            },
+                        ],
+                    }
+                })
+            raise AssertionError(f"Unexpected GET {url}")
+
+        def post(self, url, json=None):
+            assert url.endswith("/agmarknet/prices")
+            assert json["state_id"] == 29
+            assert json["from_date"] == "2021-01-01"
+            assert json["to_date"] == "2026-12-06"
+            return FakeCedaResponse({
+                "output": {
+                    "type": "success",
+                    "data": [
+                        {"date": "2023-05-02T00:00:00.000Z", "commodity_id": 1, "census_state_id": 29, "min_price": 42000, "max_price": 46000, "modal_price": 44000},
+                        {"date": "2023-05-10T00:00:00.000Z", "commodity_id": 1, "census_state_id": 29, "min_price": 43000, "max_price": 47000, "modal_price": 45000},
+                        {"date": "2023-05-18T00:00:00.000Z", "commodity_id": 1, "census_state_id": 29, "min_price": 44000, "max_price": 48000, "modal_price": 46000},
+                        {"date": "2023-05-25T00:00:00.000Z", "commodity_id": 1, "census_state_id": 29, "min_price": 450000, "max_price": 510000, "modal_price": 480000},
+                    ],
+                }
+            })
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr(backfill.httpx, "Client", FakeCedaHttpxClient)
+    with backfill.CedaAgmarknetClient(api_key="test-ceda-key", request_delay=0.0) as ceda_cli:
+        client_monthly, client_summary = backfill.fetch_ceda_historical_monthly(
+            client=ceda_cli,
+            commodities=["Arecanut"],
+            state="Karnataka",
+            from_date=date(2021, 1, 1),
+            to_date=date(2026, 12, 6),
+        )
+    assert client_summary["state_id"] == 29
+    assert client_summary["commodities_matched"] == 1
+    assert len(client_monthly) == 1
+    assert client_monthly[0]["commodity"] == "Areca Nut (Chali)"
+    assert client_monthly[0]["modal_price"] == 45000.0
+
+    # 2. Verify monthly aggregation & >5x median outlier filtering
+    raw_daily = [
+        {"date": "2023-05-02T00:00:00.000Z", "min_price": 42000, "max_price": 46000, "modal_price": 44000},
+        {"date": "2023-05-10T00:00:00.000Z", "min_price": 43000, "max_price": 47000, "modal_price": 45000},
+        {"date": "2023-05-18T00:00:00.000Z", "min_price": 44000, "max_price": 48000, "modal_price": 46000},
+        # Obvious clerical typo (>5x median of 45,000)
+        {"date": "2023-05-25T00:00:00.000Z", "min_price": 450000, "max_price": 510000, "modal_price": 480000},
+        # Partial final month (Dec 2026 up to 2026-12-06)
+        {"date": "2026-12-03T00:00:00.000Z", "min_price": 48000, "max_price": 52000, "modal_price": 50000},
+        {"date": "2026-12-06T00:00:00.000Z", "min_price": 49000, "max_price": 53000, "modal_price": 51000},
+    ]
+    monthly, stats = backfill.aggregate_daily_records_to_monthly(
+        raw_records=raw_daily,
+        commodity_label="Arecanut",
+        state="Karnataka",
+        to_date=date(2026, 12, 6),
+    )
+    assert stats["valid_daily"] == 6
+    assert stats["outliers_dropped"] == 1
+    assert len(monthly) == 2
+
+    may_2023 = monthly[0]
+    assert may_2023["commodity"] == "Areca Nut (Chali)"
+    assert may_2023["market"] == "Shivamogga APMC"
+    assert may_2023["arrival_date"] == "2023-05-15"
+    assert may_2023["modal_price"] == 45000.0
+    assert may_2023["min_price"] == 43000.0
+    assert may_2023["max_price"] == 47000.0
+
+    dec_2026 = monthly[1]
+    assert dec_2026["arrival_date"] == "2026-12-06"
+    assert dec_2026["modal_price"] == 50500.0
+
+    # 3. Seed an existing agmarknet_live row on 2026-12-06 at Shivamogga APMC
+    db = SessionMaker()
+    try:
+        agmarknet.upsert_market_price_record(
+            db=db,
+            commodity="Areca Nut (Chali)",
+            modal_price_inr=52900.0,
+            min_price_inr=49500.0,
+            max_price_inr=54500.0,
+            market_name="Shivamogga APMC",
+            district="Shivamogga",
+            state="Karnataka",
+            arrival_date=date(2026, 12, 6),
+            source="agmarknet_live",
+        )
+    finally:
+        db.close()
+
+    # 4. Ingest historical monthly records via /api/markets/ingest-agmarknet with source=ceda_agmarknet_historical
+    resp = client.post(
+        "/api/markets/ingest-agmarknet",
+        json={
+            "state": "Karnataka",
+            "source": "ceda_agmarknet_historical",
+            "upstream_source": "ceda_agmarknet",
+            "records": monthly,
+        },
+        headers={"X-Sync-Key": "test-backfill-sync-key"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["source"] == "ceda_agmarknet_historical"
+    assert body["synced_count"] == 1  # Only May 2023 upserted; 2026-12-06 live row preserved
+
+    db = SessionMaker()
+    try:
+        live_row = (
+            db.query(models.MarketPriceHistory)
+            .filter(
+                models.MarketPriceHistory.commodity == "Areca Nut (Chali)",
+                models.MarketPriceHistory.market_name == "Shivamogga APMC",
+                models.MarketPriceHistory.arrival_date == date(2026, 12, 6),
+            )
+            .first()
+        )
+        assert live_row is not None
+        assert live_row.source == "agmarknet_live"
+        assert live_row.modal_price_inr == 52900.0
+
+        hist_row = (
+            db.query(models.MarketPriceHistory)
+            .filter(
+                models.MarketPriceHistory.commodity == "Areca Nut (Chali)",
+                models.MarketPriceHistory.arrival_date == date(2023, 5, 15),
+            )
+            .first()
+        )
+        assert hist_row is not None
+        assert hist_row.source == "ceda_agmarknet_historical"
+        assert hist_row.modal_price_inr == 45000.0
+
+        # purge_synthetic_market_price_history preserves ceda_agmarknet_historical
+        assert agmarknet.purge_synthetic_market_price_history(db) == 0
+    finally:
+        db.close()
+
+    # 5. Verify /api/markets/history returns both the 2023 historical month and 2026 live date
+    hist_resp = client.get("/api/markets/history", params={"commodity": "Areca Nut (Chali)", "sync_live": False})
+    assert hist_resp.status_code == 200
+    h_json = hist_resp.json()
+    assert h_json["has_real_data"] is True
+    assert h_json["recorded_dates_count"] == 2
+    assert [m["label"] for m in h_json["monthly_history"]] == ["May '23", "Dec '26"]
