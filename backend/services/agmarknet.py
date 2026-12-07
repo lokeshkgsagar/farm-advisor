@@ -26,7 +26,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 import httpx
-from sqlalchemy import case, insert, tuple_, update
+from sqlalchemy import case, insert, text, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -98,6 +98,153 @@ NO_DATA_LABEL = "Awaiting Agmarknet Sync"
 LIVE_SYNC_FRESH_HOURS = 6
 
 MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+ARECA_NUT_COMMODITY_NAME = "Areca Nut (Chali)"
+ARECA_MALNAD_VARIETIES: Tuple[str, ...] = (
+    "Rashi Idi",
+    "Rashi Old",
+    "Rashi New",
+    "Handbette",
+    "Kempgotu",
+    "Chali",
+    "Kalvara",
+    "B.Gotu",
+    "Sippegotu",
+    "Sippegotu Old",
+)
+
+ARECA_VARIETY_ALIASES: Dict[str, str] = {
+    "rashi idi": "Rashi Idi",
+    "rashiidi": "Rashi Idi",
+    "rashi-idi": "Rashi Idi",
+    "idi": "Rashi Idi",
+    "rashi idi / saraku": "Rashi Idi",
+    "rashi old": "Rashi Old",
+    "rashiold": "Rashi Old",
+    "rashi-old": "Rashi Old",
+    "old rashi": "Rashi Old",
+    "hale rashi": "Rashi Old",
+    "rashi (old)": "Rashi Old",
+    "rashi new": "Rashi New",
+    "rashinew": "Rashi New",
+    "rashi-new": "Rashi New",
+    "new rashi": "Rashi New",
+    "hosa rashi": "Rashi New",
+    "rashi (new)": "Rashi New",
+    "rashi": "Rashi New",
+    "handbette": "Handbette",
+    "hand bette": "Handbette",
+    "hand-bette": "Handbette",
+    "hand bettu": "Handbette",
+    "bette": "Handbette",
+    "api bette": "Handbette",
+    "kempgotu": "Kempgotu",
+    "kempugotu": "Kempgotu",
+    "kemp gotu": "Kempgotu",
+    "kempu gotu": "Kempgotu",
+    "red gotu": "Kempgotu",
+    "chali": "Chali",
+    "white chali": "Chali",
+    "white supari": "Chali",
+    "chali (white)": "Chali",
+    "kalvara": "Kalvara",
+    "kalwara": "Kalvara",
+    "kalavara": "Kalvara",
+    "b.gotu": "B.Gotu",
+    "b gotu": "B.Gotu",
+    "bgotu": "B.Gotu",
+    "b-gotu": "B.Gotu",
+    "b. gotu": "B.Gotu",
+    "barik gotu": "B.Gotu",
+    "sippegotu old": "Sippegotu Old",
+    "sippegotuold": "Sippegotu Old",
+    "sippegotu-old": "Sippegotu Old",
+    "sippe gotu old": "Sippegotu Old",
+    "old sippegotu": "Sippegotu Old",
+    "sippegotu (old)": "Sippegotu Old",
+    "sippegotu": "Sippegotu",
+    "sippe gotu": "Sippegotu",
+    "sippe-gotu": "Sippegotu",
+    "sippegottu": "Sippegotu",
+}
+
+_CHECKED_VARIETY_ENGINES: set[int] = set()
+_VARIETY_SCHEMA_LOCK = threading.Lock()
+
+
+def ensure_market_price_history_variety_column(db: Session) -> None:
+    """SQLite fallback: add nullable variety column if an older local DB lacks it."""
+    bind = db.get_bind()
+    if bind is None or bind.dialect.name != "sqlite":
+        return
+    eng_id = id(bind)
+    if eng_id in _CHECKED_VARIETY_ENGINES:
+        return
+    with _VARIETY_SCHEMA_LOCK:
+        if eng_id in _CHECKED_VARIETY_ENGINES:
+            return
+        try:
+            res = db.execute(text("PRAGMA table_info(market_price_history)")).fetchall()
+            cols = {row[1] for row in res}
+            if cols and "variety" not in cols:
+                db.execute(text("ALTER TABLE market_price_history ADD COLUMN variety VARCHAR(100)"))
+                db.execute(
+                    text("CREATE INDEX IF NOT EXISTS ix_market_price_history_variety ON market_price_history (variety)")
+                )
+                db.commit()
+            _CHECKED_VARIETY_ENGINES.add(eng_id)
+        except Exception as exc:
+            logger.warning("[Agmarknet] SQLite variety column check skipped: %s", exc)
+
+
+def normalize_areca_variety(raw_variety: Optional[str]) -> Optional[str]:
+    """Normalize Karnataka/Malnad Areca Nut variety strings (never maps Pepper to Areca)."""
+    if raw_variety is None:
+        return None
+    orig = re.sub(r"\s+", " ", str(raw_variety).strip())
+    if not orig:
+        return None
+    low = orig.lower()
+    if low in {"all", "all varieties", "any", "none", "null", "nr", "na", "n/a", "-", "--", "arecanut", "areca", "areca nut", "betelnut", "supari", "arecanut(betelnut/supari)"}:
+        return None
+    if "pepper" in low:
+        return None
+    if low in ARECA_VARIETY_ALIASES:
+        return ARECA_VARIETY_ALIASES[low]
+    # Check multi-word / specific aliases before generic substrings (Sippegotu Old before Sippegotu)
+    for alias in (
+        "sippegotu old",
+        "sippe gotu old",
+        "rashi idi",
+        "rashi old",
+        "rashi new",
+        "handbette",
+        "hand bette",
+        "kempgotu",
+        "kempugotu",
+        "kalvara",
+        "b.gotu",
+        "b gotu",
+        "sippegotu",
+        "chali",
+    ):
+        if alias in low:
+            return ARECA_VARIETY_ALIASES[alias]
+    if low in {"other", "faq", "local", "desi"}:
+        return None
+    return orig[:100]
+
+
+def normalize_variety(commodity: str, raw_variety: Optional[str]) -> Optional[str]:
+    """Normalize commodity variety; uses Malnad catalog for Areca Nut."""
+    if raw_variety is None:
+        return None
+    if commodity == ARECA_NUT_COMMODITY_NAME:
+        return normalize_areca_variety(raw_variety)
+    cleaned = re.sub(r"\s+", " ", str(raw_variety).strip())
+    if not cleaned or cleaned.lower() in {"all", "all varieties", "any", "none", "null", "nr", "na", "n/a", "-", "--"}:
+        return None
+    return cleaned[:100]
 
 # Primary Karnataka APMC fallback metadata (only used if upstream record omits market/district)
 PRIMARY_MANDI_META: Dict[str, Tuple[str, str]] = {
@@ -337,14 +484,17 @@ def upsert_market_price_record(
     arrival_date: Optional[Any] = None,
     year: Optional[int] = None,
     month: Optional[int] = None,
+    variety: Optional[str] = None,
     source: str = LIVE_SOURCE_DB_VALUE,
     commit: bool = True,
 ) -> models.MarketPriceHistory:
     """Upsert a verified real mandi observation into MarketPriceHistory keyed by (commodity, state, market_name, arrival_date)."""
     if source not in REAL_SOURCES:
         raise ValueError(f"Unsupported MarketPriceHistory source '{source}'; must be one of {REAL_SOURCES}")
+    ensure_market_price_history_variety_column(db)
 
     canonical = resolve_canonical_commodity(commodity)
+    norm_variety = normalize_variety(canonical, variety)
     cat_entry = find_catalog_entry(canonical)
     default_mkt, default_dist, _ = _primary_mandi_for(canonical, cat_entry)
     mkt = (market_name or default_mkt).strip()
@@ -395,6 +545,8 @@ def upsert_market_price_record(
         existing.district = dist
         existing.year = yr
         existing.month = mo
+        if norm_variety is not None:
+            existing.variety = norm_variety
         existing.modal_price_inr = modal_val
         existing.min_price_inr = min_val
         existing.max_price_inr = max_val
@@ -404,6 +556,7 @@ def upsert_market_price_record(
     else:
         row = models.MarketPriceHistory(
             commodity=canonical,
+            variety=norm_variety,
             market_name=mkt,
             district=dist,
             state=state,
@@ -533,10 +686,12 @@ def _deduplicate_and_upsert_observations(
     deduped: Dict[Tuple[str, str, str, date], Dict[str, Any]] = {}
     for obs in observations:
         key = (obs["commodity"], obs["state"], obs["market"], obs["arrival_date"])
+        obs_var = obs.get("variety")
         prev = deduped.get(key)
         if prev is None:
             deduped[key] = {
                 "commodity": obs["commodity"],
+                "variety": obs_var,
                 "state": obs["state"],
                 "market": obs["market"],
                 "district": obs["district"],
@@ -555,6 +710,8 @@ def _deduplicate_and_upsert_observations(
             prev["modal"] = round(prev["modal_sum"] / prev["modal_count"], 1)
             if obs["district"] and obs["district"] != "Bengaluru Urban":
                 prev["district"] = obs["district"]
+            if obs_var and (not prev.get("variety") or obs_var in ARECA_MALNAD_VARIETIES):
+                prev["variety"] = obs_var
 
     if not deduped:
         return {}
@@ -582,6 +739,7 @@ def _deduplicate_and_upsert_observations(
     upsert_rows = [
         {
             "commodity": item["commodity"],
+            "variety": item.get("variety"),
             "market_name": item["market"],
             "district": item["district"],
             "state": item["state"],
@@ -599,8 +757,8 @@ def _deduplicate_and_upsert_observations(
 
     if use_dialect_upsert:
         insert_fn = sqlite_insert if dialect_name == "sqlite" else pg_insert
-        # 12 columns per row: keep SQLite under 999 bind params (75*12=900) while sending up to 500/stmt on Postgres
-        chunk_size = 75 if dialect_name == "sqlite" else 500
+        # 13 columns per row: keep SQLite under 999 bind params (70*13=910) while sending up to 500/stmt on Postgres
+        chunk_size = 70 if dialect_name == "sqlite" else 500
         for i in range(0, len(upsert_rows), chunk_size):
             chunk = upsert_rows[i : i + chunk_size]
             stmt = insert_fn(models.MarketPriceHistory).values(chunk)
@@ -608,6 +766,7 @@ def _deduplicate_and_upsert_observations(
                 "index_elements": ["commodity", "state", "market_name", "arrival_date"],
                 "set_": {
                     "district": stmt.excluded.district,
+                    "variety": stmt.excluded.variety,
                     "year": stmt.excluded.year,
                     "month": stmt.excluded.month,
                     "modal_price_inr": stmt.excluded.modal_price_inr,
@@ -631,6 +790,8 @@ def _deduplicate_and_upsert_observations(
                 if existing.source == LIVE_SOURCE_DB_VALUE and source != LIVE_SOURCE_DB_VALUE:
                     continue
                 existing.district = item["district"]
+                if item.get("variety") is not None:
+                    existing.variety = item.get("variety")
                 existing.year = item["arrival_date"].year
                 existing.month = item["arrival_date"].month
                 existing.modal_price_inr = item["modal"]
@@ -642,6 +803,7 @@ def _deduplicate_and_upsert_observations(
                 new_rows.append(
                     models.MarketPriceHistory(
                         commodity=item["commodity"],
+                        variety=item.get("variety"),
                         market_name=item["market"],
                         district=item["district"],
                         state=item["state"],
@@ -886,6 +1048,7 @@ def ingest_agmarknet_records(
     """
     if source not in REAL_SOURCES:
         raise ValueError(f"Unsupported MarketPriceHistory source '{source}'; must be one of {REAL_SOURCES}")
+    ensure_market_price_history_variety_column(db)
     should_update_ticker = (source == LIVE_SOURCE_DB_VALUE) if update_ticker is None else bool(update_ticker)
     now = utc_now()
     effective_key_configured = config.has_data_gov() if key_configured is None else bool(key_configured)
@@ -914,9 +1077,16 @@ def ingest_agmarknet_records(
         district = str(rec.get("district") or "").strip() or "Bengaluru Urban"
         raw_date = rec.get("arrival_date") or rec.get("created_at") or rec.get("date")
         arr_date = parse_arrival_date(raw_date, fallback=now.date()) or now.date()
+        raw_variety = rec.get("variety") or rec.get("variety_name")
+        norm_variety = normalize_variety(canonical, raw_variety)
+        if norm_variety is None and not raw_variety and canonical == ARECA_NUT_COMMODITY_NAME:
+            inferred = normalize_areca_variety(raw_comm)
+            if inferred in ARECA_MALNAD_VARIETIES:
+                norm_variety = inferred
 
         parsed_observations.append({
             "commodity": canonical,
+            "variety": norm_variety,
             "state": rec_state,
             "market": market,
             "district": district,
@@ -1275,6 +1445,7 @@ def import_agmarknet_csv(
     Parse official multi-year CSV data downloaded from agmarknet.gov.in and upsert real observations
     into MarketPriceHistory with source='agmarknet_official_csv'.
     """
+    ensure_market_price_history_variety_column(db)
     reader, fieldnames = _extract_csv_reader(csv_text)
     if not reader or not fieldnames:
         raise ValueError("CSV file is empty or missing headers")
@@ -1345,9 +1516,12 @@ def import_agmarknet_csv(
         row_state = row_state.strip() or default_state
         market = _pick_csv_field(norm_row, ("market", "market name", "apmc"), ("market",)) or f"{row_state} APMC"
         district = _pick_csv_field(norm_row, ("district", "district name"), ("district",)) or "Bengaluru Urban"
+        raw_csv_var = _pick_csv_field(norm_row, ("variety", "variety name"), ("variety",))
+        norm_csv_var = normalize_variety(canonical, raw_csv_var)
 
         parsed_observations.append({
             "commodity": canonical,
+            "variety": norm_csv_var,
             "state": row_state,
             "market": market,
             "district": district,
@@ -1503,18 +1677,77 @@ def _compute_momentum_15d(
     }
 
 
+def _compute_available_varieties(
+    canonical: str,
+    rows: Sequence[models.MarketPriceHistory],
+) -> List[Dict[str, Any]]:
+    """Build variety breakdown summary (all 10 Malnad varieties for Areca Nut + any reported varieties)."""
+    grouped: Dict[str, List[models.MarketPriceHistory]] = {}
+    for r in rows:
+        norm_v = normalize_variety(canonical, getattr(r, "variety", None))
+        if norm_v:
+            grouped.setdefault(norm_v, []).append(r)
+
+    ordered_names: List[str] = []
+    if canonical == ARECA_NUT_COMMODITY_NAME:
+        ordered_names.extend(ARECA_MALNAD_VARIETIES)
+    for name in sorted(grouped.keys()):
+        if name not in ordered_names:
+            ordered_names.append(name)
+
+    out: List[Dict[str, Any]] = []
+    for var_name in ordered_names:
+        v_rows = grouped.get(var_name) or []
+        if not v_rows:
+            if canonical == ARECA_NUT_COMMODITY_NAME:
+                out.append({
+                    "variety": var_name,
+                    "has_data": False,
+                    "min_price": None,
+                    "max_price": None,
+                    "modal_price": None,
+                    "latest_date": None,
+                    "top_market": None,
+                    "market_count": 0,
+                    "observations_count": 0,
+                })
+            continue
+        latest_d = max(r.arrival_date for r in v_rows)
+        latest_rows = [r for r in v_rows if r.arrival_date == latest_d]
+        modal_p = round(sum(r.modal_price_inr for r in latest_rows) / len(latest_rows), 1)
+        min_p = round(min(r.min_price_inr for r in latest_rows), 1)
+        max_p = round(max(r.max_price_inr for r in latest_rows), 1)
+        top_r = max(latest_rows, key=lambda r: r.modal_price_inr)
+        out.append({
+            "variety": var_name,
+            "has_data": True,
+            "min_price": min_p,
+            "max_price": max_p,
+            "modal_price": modal_p,
+            "latest_date": latest_d.isoformat(),
+            "top_market": top_r.market_name,
+            "market_count": len({r.market_name for r in latest_rows}),
+            "observations_count": len(v_rows),
+        })
+    return out
+
+
 def get_market_price_history_series(
     db: Session,
     commodity_name: str,
     state: str = "Karnataka",
     years: int = 6,
     sync_live: Optional[bool] = None,
+    variety: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Return 100% real recorded APMC price series and latest cross-mandi observations from
-    MarketPriceHistory (only source in ('agmarknet_live', 'agmarknet_official_csv')).
+    MarketPriceHistory (only source in ('agmarknet_live', 'agmarknet_official_csv', 'ceda_agmarknet_historical')).
+    Supports optional `variety` filtering (e.g. Malnad Areca Nut varieties) with fallback to overall
+    commodity rates for mandis that do not report sub-varieties.
     Never generates or seeds synthetic trajectories.
     """
+    ensure_market_price_history_variety_column(db)
     canonical = resolve_canonical_commodity(commodity_name)
     cat_entry = find_catalog_entry(canonical) or find_catalog_entry(commodity_name)
     if cat_entry:
@@ -1525,7 +1758,7 @@ def get_market_price_history_series(
     elif sync_live is None:
         sync_if_stale(db, state=state, max_age_hours=LIVE_SYNC_FRESH_HOURS)
 
-    rows = (
+    all_rows = (
         db.query(models.MarketPriceHistory)
         .filter(
             models.MarketPriceHistory.commodity == canonical,
@@ -1539,10 +1772,50 @@ def get_market_price_history_series(
         .all()
     )
 
-    if rows and years:
-        max_yr = max(r.arrival_date.year for r in rows)
+    if all_rows and years:
+        max_yr = max(r.arrival_date.year for r in all_rows)
         min_yr = max_yr - years + 1
-        rows = [r for r in rows if r.arrival_date.year >= min_yr]
+        all_rows = [r for r in all_rows if r.arrival_date.year >= min_yr]
+
+    available_varieties = _compute_available_varieties(canonical, all_rows)
+    selected_variety = normalize_variety(canonical, variety)
+    variety_fallback_used = False
+    fallback_mandi_latest: List[models.MarketPriceHistory] = []
+
+    if selected_variety:
+        matched_rows = [
+            r for r in all_rows
+            if normalize_variety(canonical, getattr(r, "variety", None)) == selected_variety
+        ]
+        if matched_rows:
+            rows = matched_rows
+            matched_markets = {r.market_name for r in matched_rows}
+            # Fallback for mandis that do not report sub-varieties (variety IS NULL)
+            markets_with_any_variety = {
+                r.market_name
+                for r in all_rows
+                if normalize_variety(canonical, getattr(r, "variety", None)) is not None
+            }
+            untagged_by_market: Dict[str, models.MarketPriceHistory] = {}
+            for r in all_rows:
+                if (
+                    r.market_name not in matched_markets
+                    and r.market_name not in markets_with_any_variety
+                    and normalize_variety(canonical, getattr(r, "variety", None)) is None
+                ):
+                    prev_r = untagged_by_market.get(r.market_name)
+                    if prev_r is None or r.arrival_date >= prev_r.arrival_date:
+                        untagged_by_market[r.market_name] = r
+            fallback_mandi_latest = sorted(
+                untagged_by_market.values(),
+                key=lambda x: x.modal_price_inr,
+                reverse=True,
+            )
+        else:
+            rows = all_rows
+            variety_fallback_used = bool(all_rows)
+    else:
+        rows = all_rows
 
     # Group real observations by arrival_date
     by_date: Dict[date, List[models.MarketPriceHistory]] = {}
@@ -1602,6 +1875,7 @@ def get_market_price_history_series(
             "market_count": len(chosen),
             "market_name": top_mkt.market_name,
             "district": top_mkt.district,
+            "variety": normalize_variety(canonical, getattr(top_mkt, "variety", None)),
             "source": rep_source,
             "recorded_at": top_mkt.recorded_at.isoformat() if top_mkt.recorded_at else None,
         })
@@ -1644,7 +1918,22 @@ def get_market_price_history_series(
                 "min_price": round(item.min_price_inr, 1),
                 "max_price": round(item.max_price_inr, 1),
                 "modal_price": round(item.modal_price_inr, 1),
+                "variety": normalize_variety(canonical, getattr(item, "variety", None)),
+                "is_variety_fallback": bool(variety_fallback_used),
                 "source": item.source,
+            })
+        for fb in fallback_mandi_latest:
+            latest_mandi_rates.append({
+                "market_name": fb.market_name,
+                "district": fb.district,
+                "state": fb.state,
+                "arrival_date": fb.arrival_date.isoformat(),
+                "min_price": round(fb.min_price_inr, 1),
+                "max_price": round(fb.max_price_inr, 1),
+                "modal_price": round(fb.modal_price_inr, 1),
+                "variety": None,
+                "is_variety_fallback": True,
+                "source": fb.source,
             })
 
     state_live_at = _latest_live_sync_at(db, state=state)
@@ -1666,6 +1955,11 @@ def get_market_price_history_series(
             f"No Agmarknet records synced yet for {canonical} in {state} — "
             "daily mandi prices are recorded automatically once synced."
         )
+    elif variety_fallback_used and selected_variety:
+        tracking_notice = (
+            f"No separate '{selected_variety}' sub-variety rates recorded yet — "
+            f"showing overall {canonical} APMC rates."
+        )
     elif recorded_dates_count < 2:
         tracking_notice = (
             f"Live Agmarknet tracking active since {first_recorded_date} — "
@@ -1674,7 +1968,8 @@ def get_market_price_history_series(
     else:
         tracking_notice = None
 
-    primary_market = latest_mandi_rates[0]["market_name"] if latest_mandi_rates else None
+    exact_mandis = [m for m in latest_mandi_rates if not m.get("is_variety_fallback")] or latest_mandi_rates
+    primary_market = exact_mandis[0]["market_name"] if exact_mandis else None
     unit_val = cat_entry.get("unit", "quintal") if cat_entry else "quintal"
 
     # Recent daily series (last 30 recorded daily dates within 60 days of latest date, excluding older monthly averages)
@@ -1693,10 +1988,10 @@ def get_market_price_history_series(
     anchor_modal = None
     anchor_min = None
     anchor_max = None
-    if latest_mandi_rates:
-        anchor_modal = round(sum(m["modal_price"] for m in latest_mandi_rates) / len(latest_mandi_rates), 1)
-        anchor_min = round(min(m["min_price"] for m in latest_mandi_rates), 1)
-        anchor_max = round(max(m["max_price"] for m in latest_mandi_rates), 1)
+    if exact_mandis:
+        anchor_modal = round(sum(m["modal_price"] for m in exact_mandis) / len(exact_mandis), 1)
+        anchor_min = round(min(m["min_price"] for m in exact_mandis), 1)
+        anchor_max = round(max(m["max_price"] for m in exact_mandis), 1)
     elif history:
         anchor_modal = float(history[-1]["modal_price_inr"])
         anchor_min = float(history[-1]["min_price_inr"])
@@ -1717,6 +2012,9 @@ def get_market_price_history_series(
     return {
         "commodity": canonical,
         "state": state,
+        "selected_variety": selected_variety,
+        "variety_fallback_used": variety_fallback_used,
+        "available_varieties": available_varieties,
         "market_name": primary_market,
         "data_source": data_source_label,
         "has_live_sync": has_live_sync,
@@ -1739,6 +2037,108 @@ def get_market_price_history_series(
         "seasonal_peak_months": price_forecast.get("seasonal_peak_months") or [],
         "historical_percentile": price_forecast.get("historical_percentile"),
         "hold_sell_advisory": price_forecast.get("hold_sell_advisory"),
+    }
+
+
+def get_mandi_price_history(
+    db: Session,
+    commodity_name: str,
+    market_name: str,
+    state: str = "Karnataka",
+    days: int = 30,
+    variety: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Return chronological 15-day or 30-day daily price history for a specific APMC mandi
+    (optionally filtered by variety with fallback to all varieties at that mandi).
+    """
+    ensure_market_price_history_variety_column(db)
+    canonical = resolve_canonical_commodity(commodity_name)
+    cat_entry = find_catalog_entry(canonical) or find_catalog_entry(commodity_name)
+    if cat_entry:
+        canonical = cat_entry["name"]
+
+    unit_val = cat_entry.get("unit", "quintal") if cat_entry else "quintal"
+    selected_variety = normalize_variety(canonical, variety)
+    target_mkt = (market_name or "").strip()
+
+    all_rows = (
+        db.query(models.MarketPriceHistory)
+        .filter(
+            models.MarketPriceHistory.commodity == canonical,
+            models.MarketPriceHistory.state == state,
+            models.MarketPriceHistory.market_name.ilike(target_mkt),
+            models.MarketPriceHistory.source.in_(REAL_SOURCES),
+        )
+        .order_by(
+            models.MarketPriceHistory.arrival_date.asc(),
+            models.MarketPriceHistory.recorded_at.desc(),
+        )
+        .all()
+    )
+
+    variety_fallback_used = False
+    if selected_variety and all_rows:
+        matched = [
+            r for r in all_rows
+            if normalize_variety(canonical, getattr(r, "variety", None)) == selected_variety
+        ]
+        if matched:
+            rows = matched
+        else:
+            rows = all_rows
+            variety_fallback_used = True
+    else:
+        rows = all_rows
+
+    # Deduplicate by arrival_date (live source preferred)
+    by_date: Dict[date, models.MarketPriceHistory] = {}
+    for r in rows:
+        prev = by_date.get(r.arrival_date)
+        if prev is None or (r.source == LIVE_SOURCE_DB_VALUE and prev.source != LIVE_SOURCE_DB_VALUE):
+            by_date[r.arrival_date] = r
+
+    sorted_dates = sorted(by_date.keys())
+    if sorted_dates:
+        max_d = sorted_dates[-1]
+        cutoff = max_d - timedelta(days=max(int(days) + 15, 45))
+        window_dates = [d for d in sorted_dates if d >= cutoff][-int(days):]
+    else:
+        window_dates = []
+
+    series: List[Dict[str, Any]] = []
+    for d in window_dates:
+        rec = by_date[d]
+        series.append({
+            "arrival_date": d.isoformat(),
+            "date": d.isoformat(),
+            "short_label": d.strftime("%d %b"),
+            "display_date": d.strftime("%d %b %Y"),
+            "min_price_inr": round(float(rec.min_price_inr), 1),
+            "max_price_inr": round(float(rec.max_price_inr), 1),
+            "modal_price_inr": round(float(rec.modal_price_inr), 1),
+            "variety": normalize_variety(canonical, getattr(rec, "variety", None)),
+            "source": rec.source,
+        })
+
+    resolved_market = rows[-1].market_name if rows else target_mkt
+    resolved_district = rows[-1].district if rows else ""
+    mandi_momentum = _compute_momentum_15d(series[-30:], unit=unit_val)
+
+    return {
+        "commodity": canonical,
+        "market_name": resolved_market,
+        "district": resolved_district,
+        "state": state,
+        "selected_variety": selected_variety,
+        "variety_fallback_used": variety_fallback_used,
+        "days": int(days),
+        "count": len(series),
+        "first_date": series[0]["arrival_date"] if series else None,
+        "latest_date": series[-1]["arrival_date"] if series else None,
+        "latest_modal_inr": series[-1]["modal_price_inr"] if series else None,
+        "momentum_15d": mandi_momentum,
+        "history": series,
     }
 
 

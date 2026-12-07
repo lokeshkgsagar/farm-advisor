@@ -1307,3 +1307,266 @@ def test_ingest_agmarknet_records_batches_300_records_without_per_record_queries
     finally:
         event.remove(engine, "before_cursor_execute", _count_sql)
         db.close()
+
+
+def test_malnad_areca_varieties_normalization_and_filtering(markets_test_env, monkeypatch):
+    """All 10 Malnad Areca Nut varieties normalize, store on MarketPriceHistory, filter analytics/history, and keep Pepper separate."""
+    from scripts import sync_agmarknet_local as sync_script
+
+    client, SessionMaker = markets_test_env
+    monkeypatch.setattr(config, "DATA_GOV_API_KEY", "test-areca-variety-key")
+
+    # 1. Verify normalization of all 10 official Karnataka/Malnad Areca varieties and Pepper separation
+    expected_pairs = [
+        ("rashi idi", "Rashi Idi"),
+        ("Rashi Old", "Rashi Old"),
+        ("rashi new", "Rashi New"),
+        ("Handbette", "Handbette"),
+        ("kempgotu", "Kempgotu"),
+        ("Chali", "Chali"),
+        ("kalvara", "Kalvara"),
+        ("b gotu", "B.Gotu"),
+        ("Sippegotu", "Sippegotu"),
+        ("sippegotu old", "Sippegotu Old"),
+    ]
+    for raw_v, canonical_v in expected_pairs:
+        assert agmarknet.normalize_areca_variety(raw_v) == canonical_v
+
+    assert agmarknet.resolve_canonical_commodity("Pepper") == "Black Pepper"
+    assert agmarknet.resolve_canonical_commodity("Pepper garbled") == "Black Pepper"
+    assert agmarknet.normalize_areca_variety("Pepper") is None
+
+    # 2. Ingest cooperative society + APMC records with varieties (plus 1 overall Areca mandi without variety & 1 Pepper row)
+    raw_feed = [
+        {
+            "state": "Karnataka",
+            "district": "Shivamogga",
+            "market": "Sagar / APSCOS",
+            "commodity": "Arecanut(Betelnut/Supari)",
+            "variety": "rashi idi",
+            "arrival_date": "07/12/2026",
+            "min_price": "51500",
+            "max_price": "55800",
+            "modal_price": "54200",
+        },
+        {
+            "state": "Karnataka",
+            "district": "Shivamogga",
+            "market": "APMC THIRTHAHALLI",
+            "commodity": "Arecanut",
+            "variety": "Rashi Idi",
+            "arrival_date": "07/12/2026",
+            "min_price": "51000",
+            "max_price": "55200",
+            "modal_price": "53600",
+        },
+        {
+            "state": "Karnataka",
+            "district": "Shivamogga",
+            "market": "MAMCOS Shivamogga",
+            "commodity": "Arecanut",
+            "variety": "rashi old",
+            "arrival_date": "07/12/2026",
+            "min_price": "49500",
+            "max_price": "53200",
+            "modal_price": "51800",
+        },
+        {
+            "state": "Karnataka",
+            "district": "Uttara Kannada",
+            "market": "TSS Sirsi",
+            "commodity": "Arecanut",
+            "variety": "Chali",
+            "arrival_date": "07/12/2026",
+            "min_price": "46000",
+            "max_price": "49500",
+            "modal_price": "48100",
+        },
+        {
+            "state": "Karnataka",
+            "district": "Chitradurga",
+            "market": "Holalkere APMC",
+            "commodity": "Arecanut",
+            "variety": "",
+            "arrival_date": "07/12/2026",
+            "min_price": "47000",
+            "max_price": "51000",
+            "modal_price": "49200",
+        },
+        {
+            "state": "Karnataka",
+            "district": "Uttara Kannada",
+            "market": "TSS Sirsi",
+            "commodity": "Pepper",
+            "variety": "Malabar",
+            "arrival_date": "07/12/2026",
+            "min_price": "62000",
+            "max_price": "66000",
+            "modal_price": "64500",
+        },
+    ]
+
+    normalized_feed = sync_script.normalize_relay_records(raw_feed)
+    assert normalized_feed[0]["variety"] == "Rashi Idi"
+    assert normalized_feed[2]["variety"] == "Rashi Old"
+
+    resp = client.post(
+        "/api/markets/ingest-agmarknet",
+        json={"state": "Karnataka", "records": normalized_feed},
+        headers={"X-Sync-Key": "test-areca-variety-key"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["synced_count"] == 6
+
+    db = SessionMaker()
+    try:
+        sagar_row = (
+            db.query(models.MarketPriceHistory)
+            .filter(models.MarketPriceHistory.market_name == "Sagar / APSCOS")
+            .first()
+        )
+        assert sagar_row is not None
+        assert sagar_row.commodity == "Areca Nut (Chali)"
+        assert sagar_row.variety == "Rashi Idi"
+
+        pepper_row = (
+            db.query(models.MarketPriceHistory)
+            .filter(models.MarketPriceHistory.commodity == "Black Pepper")
+            .first()
+        )
+        assert pepper_row is not None
+        assert pepper_row.modal_price_inr == 64500.0
+    finally:
+        db.close()
+
+    # 3. Query /api/markets/history with variety=Rashi Idi
+    hist_resp = client.get(
+        "/api/markets/history",
+        params={"commodity": "Areca Nut (Chali)", "variety": "Rashi Idi", "sync_live": False},
+    )
+    assert hist_resp.status_code == 200
+    h = hist_resp.json()
+    assert h["selected_variety"] == "Rashi Idi"
+    assert h["variety_fallback_used"] is False
+    assert [v["variety"] for v in h["available_varieties"][:10]] == list(agmarknet.ARECA_MALNAD_VARIETIES)
+
+    by_var = {v["variety"]: v for v in h["available_varieties"]}
+    assert by_var["Rashi Idi"]["has_data"] is True
+    assert by_var["Rashi Idi"]["modal_price"] == 53900.0  # avg of 54200 & 53600
+    assert by_var["Rashi Old"]["modal_price"] == 51800.0
+    assert by_var["Chali"]["modal_price"] == 48100.0
+    assert by_var["Kalvara"]["has_data"] is False
+
+    # Cross-mandi comparison includes Rashi Idi mandis + fallback overall mandi (Holalkere), excludes Chali/Rashi Old
+    mandi_names = {m["market_name"]: m for m in h["latest_mandis"]}
+    assert "Sagar / APSCOS" in mandi_names
+    assert "APMC THIRTHAHALLI" in mandi_names
+    assert "Holalkere APMC" in mandi_names
+    assert mandi_names["Holalkere APMC"]["is_variety_fallback"] is True
+    assert "TSS Sirsi" not in mandi_names
+    assert "MAMCOS Shivamogga" not in mandi_names
+
+    # 4. Query /api/markets/Areca?variety=Rashi Idi filters summary cards cleanly
+    a_resp = client.get("/api/markets/Areca", params={"variety": "Rashi Idi", "language": "en-IN"})
+    assert a_resp.status_code == 200
+    a = a_resp.json()
+    assert a["selected_variety"] == "Rashi Idi"
+    assert a["best_mandi"] == "Sagar / APSCOS"
+    assert a["highest_modal_price"] == 54200.0
+    assert a["state_avg_modal_price"] == 53900.0
+    assert len(a["available_varieties"]) == 10
+
+    # 5. Unreported Malnad variety falls back cleanly to overall Areca Nut
+    fallback_resp = client.get("/api/markets/Areca", params={"variety": "Kalvara", "language": "en-IN"})
+    assert fallback_resp.status_code == 200
+    fb = fallback_resp.json()
+    assert fb["selected_variety"] == "Kalvara"
+    assert fb["variety_fallback_used"] is True
+    assert len(fb["cross_mandi_comparison"]) == 5
+
+
+def test_per_mandi_15d_and_30d_drilldown_history(markets_test_env, monkeypatch):
+    """GET /api/markets/mandi-history and /api/markets/history?market_name=... return 15D and 30D chronological daily series."""
+    from datetime import timedelta
+
+    client, _SessionMaker = markets_test_env
+    monkeypatch.setattr(config, "DATA_GOV_API_KEY", "test-mandi-drill-key")
+
+    start_d = date(2026, 11, 8)
+    records = []
+    for offset in range(30):
+        d = start_d + timedelta(days=offset)
+        th_modal = 50000 + offset * 150
+        records.append({
+            "state": "Karnataka",
+            "district": "Shivamogga",
+            "market": "APMC THIRTHAHALLI",
+            "commodity": "Arecanut",
+            "variety": "Rashi Idi",
+            "arrival_date": d.isoformat(),
+            "min_price": str(th_modal - 1200),
+            "max_price": str(th_modal + 1200),
+            "modal_price": str(th_modal),
+        })
+        sh_modal = 47000 + offset * 80
+        records.append({
+            "state": "Karnataka",
+            "district": "Shivamogga",
+            "market": "Shikaripura APMC",
+            "commodity": "Arecanut",
+            "variety": "Chali",
+            "arrival_date": d.isoformat(),
+            "min_price": str(sh_modal - 900),
+            "max_price": str(sh_modal + 900),
+            "modal_price": str(sh_modal),
+        })
+
+    ingest_resp = client.post(
+        "/api/markets/ingest-agmarknet",
+        json={"state": "Karnataka", "records": records},
+        headers={"X-Sync-Key": "test-mandi-drill-key"},
+    )
+    assert ingest_resp.status_code == 200
+    assert ingest_resp.json()["synced_count"] == 60
+
+    # 30-day drill-down for APMC THIRTHAHALLI
+    resp_30 = client.get(
+        "/api/markets/mandi-history",
+        params={
+            "commodity": "Areca Nut (Chali)",
+            "market_name": "APMC THIRTHAHALLI",
+            "days": 30,
+            "variety": "Rashi Idi",
+        },
+    )
+    assert resp_30.status_code == 200
+    d30 = resp_30.json()
+    assert d30["market_name"] == "APMC THIRTHAHALLI"
+    assert d30["district"] == "Shivamogga"
+    assert d30["selected_variety"] == "Rashi Idi"
+    assert d30["variety_fallback_used"] is False
+    assert d30["count"] == 30
+    assert d30["history"][0]["arrival_date"] == "2026-11-08"
+    assert d30["history"][-1]["arrival_date"] == "2026-12-07"
+    assert d30["history"][0]["modal_price_inr"] == 50000.0
+    assert d30["history"][-1]["modal_price_inr"] == 54350.0
+    assert d30["momentum_15d"]["has_data"] is True
+    assert d30["momentum_15d"]["pct_change_15d"] > 0
+
+    # 15-day drill-down via /api/markets/history?market_name=...
+    resp_15 = client.get(
+        "/api/markets/history",
+        params={
+            "commodity": "Areca Nut (Chali)",
+            "market_name": "Shikaripura APMC",
+            "days": 15,
+        },
+    )
+    assert resp_15.status_code == 200
+    d15 = resp_15.json()
+    assert d15["market_name"] == "Shikaripura APMC"
+    assert d15["count"] == 15
+    assert d15["history"][0]["arrival_date"] == "2026-11-23"
+    assert d15["history"][-1]["arrival_date"] == "2026-12-07"
+    assert d15["history"][-1]["variety"] == "Chali"
+

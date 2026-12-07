@@ -7,6 +7,8 @@ import { marketApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
 import { useLocationContext } from '../context/LocationContext'
 import SeasonalPriceChart from './SeasonalPriceChart'
+import ArecaVarietySection from './ArecaVarietySection'
+import CrossMandiComparisonCard from './CrossMandiComparisonCard'
 
 const CURRENCY = '₹'
 
@@ -20,6 +22,7 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
   const { lang, t, getCommodityName, getMonthLabel, getUnitLabel } = useI18n()
   const { location } = useLocationContext()
   const [data, setData] = useState(null)
+  const [selectedVariety, setSelectedVariety] = useState(null)
   const [loading, setLoading] = useState(true)
   const [chartView, setChartView] = useState('daily_recent') // 'daily_recent', 'apmc_comparison', or 'recorded_history'
   const [dayWindow, setDayWindow] = useState(30)
@@ -48,6 +51,10 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
   }, [data?.daily_30d, data?.two_week_history, dayWindow])
 
   useEffect(() => {
+    setSelectedVariety(null)
+  }, [commodityName])
+
+  useEffect(() => {
     if (!commodityName) return
     let active = true
     setLoading(true)
@@ -58,7 +65,8 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
       location?.location_name,
       location?.lat,
       location?.lon,
-      lang
+      lang,
+      selectedVariety
     )
       .then(res => {
         if (!active) return
@@ -70,7 +78,7 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
         setLoading(false)
       })
     return () => { active = false }
-  }, [commodityName, location?.state, location?.district, location?.location_name, location?.lat, location?.lon, lang])
+  }, [commodityName, selectedVariety, location?.state, location?.district, location?.location_name, location?.lat, location?.lon, lang])
 
   if (!commodityName) return null
 
@@ -265,122 +273,58 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
 
               {/* OVERVIEW TAB */}
               {(activeTab === 'overview' || activeTab === 'seasonal') && (
-                <SeasonalPriceChart
-                  chartView={chartView}
-                  onChartViewChange={setChartView}
-                  dayWindow={dayWindow}
-                  onDayWindowChange={setDayWindow}
-                  stateName={data.state || location?.state || 'Karnataka'}
-                  unitLabel={localizedUnit}
-                  crossMandiComparison={data.cross_mandi_comparison}
-                  daily30d={data.daily_30d}
-                  monthlyHistory={data.monthly_history}
-                  recordedHistory={data.recorded_history}
-                  recordedDatesCount={data.recorded_dates_count}
-                  firstRecordedDate={data.first_recorded_date}
-                  latestRecordedDate={data.latest_recorded_date}
-                  trackingNotice={data.tracking_notice}
-                  sellingAdvisory={data.selling_advisory}
-                  momentum15d={data.momentum_15d}
-                  priceForecast={data.price_forecast}
-                  dataSource={data.data_source}
-                  hasLiveSync={data.has_live_sync}
-                />
+                <>
+                  <ArecaVarietySection
+                    commodityName={canonicalCropName}
+                    availableVarieties={data.available_varieties}
+                    selectedVariety={selectedVariety}
+                    onSelectVariety={setSelectedVariety}
+                    varietyFallbackUsed={Boolean(data.variety_fallback_used)}
+                    unitLabel={localizedUnit}
+                  />
+                  <SeasonalPriceChart
+                    chartView={chartView}
+                    onChartViewChange={setChartView}
+                    dayWindow={dayWindow}
+                    onDayWindowChange={setDayWindow}
+                    stateName={data.state || location?.state || 'Karnataka'}
+                    unitLabel={localizedUnit}
+                    crossMandiComparison={data.cross_mandi_comparison}
+                    daily30d={data.daily_30d}
+                    monthlyHistory={data.monthly_history}
+                    recordedHistory={data.recorded_history}
+                    recordedDatesCount={data.recorded_dates_count}
+                    firstRecordedDate={data.first_recorded_date}
+                    latestRecordedDate={data.latest_recorded_date}
+                    trackingNotice={data.tracking_notice}
+                    sellingAdvisory={data.selling_advisory}
+                    momentum15d={data.momentum_15d}
+                    priceForecast={data.price_forecast}
+                    dataSource={data.data_source}
+                    hasLiveSync={data.has_live_sync}
+                  />
+                </>
               )}
 
               {/* CROSS-MANDI COMPARISON TAB */}
               {(activeTab === 'overview' || activeTab === 'mandi') && (
-                <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 shadow-sm space-y-3">
-                  <div className="flex items-center justify-between pb-2 border-b border-gray-100">
-                    <div>
-                      <h3 className="font-bold text-gray-800 flex items-center gap-2">
-                        <Building2 className="w-4 h-4 text-blue-600" />
-                        {t('markets_cross_mandi_title', 'Cross-Mandi Selling Price Comparison (Today)')}
-                      </h3>
-                      <p className="text-xs text-gray-500">
-                        {t('markets_cross_mandi_subtitle', 'Side-by-side selling prices across regional APMC markets for {commodity} (₹/{unit})')
-                          .replace('{commodity}', displayCropName)
-                          .replace('{unit}', localizedUnit)}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {data.cross_mandi_comparison?.length > 0 && (
-                        <span className="text-xs bg-emerald-50 text-emerald-800 px-2.5 py-1 rounded-full font-semibold border border-emerald-200">
-                          {data.cross_mandi_comparison.length} {t('markets_apmcs_label', 'APMCs')}
-                        </span>
-                      )}
-                      <span className="text-xs bg-blue-50 text-blue-700 px-2.5 py-1 rounded-full font-semibold border border-blue-200">
-                        {data.data_source || t('markets_live_apmc_feeds', 'Live APMC Feeds')}
-                      </span>
-                    </div>
-                  </div>
-
-                  {!data.cross_mandi_comparison?.length ? (
-                    <div className="py-6 text-center text-xs text-gray-500">
-                      {data.tracking_notice || t('markets_no_mandi_records', 'No live APMC rates recorded yet for this crop.')}
-                    </div>
-                  ) : (
-                    <>
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-xs sm:text-sm">
-                          <thead>
-                            <tr className="bg-gray-50 text-gray-500 text-left uppercase text-[11px]">
-                              <th className="py-2.5 px-3 rounded-l-lg">{t('markets_col_apmc_market', 'APMC Market')}</th>
-                              <th className="py-2.5 px-3">{t('markets_col_district', 'District')}</th>
-                              <th className="py-2.5 px-3 text-right">{t('markets_col_min_rate', 'Min Rate')}</th>
-                              <th className="py-2.5 px-3 text-right">{t('markets_col_max_rate', 'Max Rate')}</th>
-                              <th className="py-2.5 px-3 text-right font-bold">{t('markets_col_modal_price', 'Modal Price')}</th>
-                              <th className="py-2.5 px-3 text-right">{t('markets_col_date', 'Date')}</th>
-                              <th className="py-2.5 px-3 text-right rounded-r-lg">{t('markets_col_diff_base', 'Diff vs Avg')}</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-gray-100">
-                            {data.cross_mandi_comparison.map((m) => (
-                              <tr
-                                key={`${m.market_name}-${m.arrival_date}`}
-                                className={`transition-colors ${m.is_highest ? 'bg-emerald-50/70 font-semibold' : 'hover:bg-gray-50'}`}
-                              >
-                                <td className="py-3 px-3">
-                                  <div className="flex items-center gap-1.5">
-                                    <span>{m.market_name}</span>
-                                    {m.is_highest && (
-                                      <span className="bg-emerald-600 text-white text-[10px] px-1.5 py-0.5 rounded font-bold">
-                                        {t('markets_highest_badge', 'HIGHEST')}
-                                      </span>
-                                    )}
-                                  </div>
-                                </td>
-                                <td className="py-3 px-3 text-gray-500 text-xs">{m.district}</td>
-                                <td className="py-3 px-3 text-right text-gray-600">
-                                  {m.min_price != null ? `${CURRENCY}${Number(m.min_price).toLocaleString('en-IN')}` : '—'}
-                                </td>
-                                <td className="py-3 px-3 text-right text-gray-600">
-                                  {m.max_price != null ? `${CURRENCY}${Number(m.max_price).toLocaleString('en-IN')}` : '—'}
-                                </td>
-                                <td className={`py-3 px-3 text-right text-base font-bold ${m.is_highest ? 'text-emerald-700' : 'text-gray-900'}`}>
-                                  {m.modal_price != null ? `${CURRENCY}${Number(m.modal_price).toLocaleString('en-IN')}` : '—'}
-                                </td>
-                                <td className="py-3 px-3 text-right text-gray-500 text-xs">{m.arrival_date}</td>
-                                <td className={`py-3 px-3 text-right text-xs font-semibold ${m.diff_from_base > 0 ? 'text-emerald-600' : m.diff_from_base < 0 ? 'text-red-500' : 'text-gray-400'}`}>
-                                  {m.diff_from_base > 0 ? `+${CURRENCY}${m.diff_from_base}` : m.diff_from_base < 0 ? `-${CURRENCY}${Math.abs(m.diff_from_base)}` : t('markets_base', 'Avg')}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-
-                      {data.best_mandi && data.highest_modal_price != null && data.commodity?.current_price != null && (
-                        <p className="text-[11px] text-gray-400 pt-1">
-                          {t('markets_cross_mandi_tip', '💡 Farmers in neighboring taluks can divert produce to {mandi} for up to {margin} per {unit} above the state average.')
-                            .replace('{mandi}', data.best_mandi)
-                            .replace('{margin}', `${CURRENCY}${Math.max(0, Math.round(data.highest_modal_price - data.commodity.current_price))}`)
-                            .replace('{unit}', localizedUnit)}
-                        </p>
-                      )}
-                    </>
-                  )}
-                </div>
+                <CrossMandiComparisonCard
+                  commodityName={canonicalCropName}
+                  displayCommodityName={displayCropName}
+                  unitLabel={localizedUnit}
+                  stateName={data.state || location?.state || 'Karnataka'}
+                  districtName={location?.district}
+                  locationName={location?.location_name}
+                  lat={location?.lat}
+                  lon={location?.lon}
+                  selectedVariety={selectedVariety}
+                  crossMandiComparison={data.cross_mandi_comparison}
+                  bestMandi={data.best_mandi}
+                  highestModalPrice={data.highest_modal_price}
+                  currentPrice={data.commodity?.current_price}
+                  dataSource={data.data_source}
+                  trackingNotice={data.tracking_notice}
+                />
               )}
 
               {/* RECORDED HISTORY TAB */}

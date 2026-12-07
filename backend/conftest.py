@@ -1,4 +1,5 @@
-"""Pytest configuration ensuring backend sys.path and Alembic head schema before app imports."""
+"""Pytest configuration ensuring backend sys.path, isolated SQLite DB, and Alembic head schema before app imports."""
+import os
 from pathlib import Path
 import sys
 
@@ -10,6 +11,9 @@ from sqlalchemy import inspect, text
 BACKEND_DIR = Path(__file__).resolve().parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
+
+# Prevent pytest collection/seed() from hitting remote Neon PostgreSQL configured in backend/.env
+os.environ.setdefault("DATABASE_URL", f"sqlite:///{(BACKEND_DIR / 'farm_advisor.db').as_posix()}")
 
 import database  # noqa: E402
 

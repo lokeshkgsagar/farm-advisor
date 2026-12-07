@@ -108,6 +108,27 @@ def _post_batch_with_retry(
     raise RuntimeError(f"Batch {batch_idx}/{total_batches} failed unexpectedly after retries")
 
 
+def normalize_relay_records(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Capture and normalize Agmarknet / cooperative society variety names (keeping Pepper separate from Areca Nut)."""
+    normalized: List[Dict[str, Any]] = []
+    for rec in records or []:
+        if not isinstance(rec, dict):
+            continue
+        item = dict(rec)
+        raw_comm = str(item.get("commodity") or item.get("commodity_name") or "").strip()
+        canonical = agmarknet.resolve_canonical_commodity(raw_comm) if raw_comm else ""
+        raw_var = item.get("variety") or item.get("variety_name")
+        norm_var = agmarknet.normalize_variety(canonical, raw_var) if canonical else None
+        if norm_var is None and not raw_var and canonical == agmarknet.ARECA_NUT_COMMODITY_NAME:
+            inferred = agmarknet.normalize_areca_variety(raw_comm)
+            if inferred in agmarknet.ARECA_MALNAD_VARIETIES:
+                norm_var = inferred
+        if norm_var is not None:
+            item["variety"] = norm_var
+        normalized.append(item)
+    return normalized
+
+
 def post_records_to_backend(
     target_url: str,
     sync_key: str,
@@ -118,8 +139,9 @@ def post_records_to_backend(
     retry_delay_seconds: float = 2.0,
 ) -> Dict[str, Any]:
     """POST records in chunks of `batch_size` to /api/markets/ingest-agmarknet with timeout & cold-start retry."""
+    prepared_records = normalize_relay_records(records)
     effective_batch_size = max(1, int(batch_size))
-    batches = [records[i : i + effective_batch_size] for i in range(0, len(records), effective_batch_size)]
+    batches = [prepared_records[i : i + effective_batch_size] for i in range(0, len(prepared_records), effective_batch_size)]
     if not batches:
         return {
             "live": False,
@@ -187,7 +209,7 @@ def sync_direct_to_db(records: List[Dict[str, Any]], state: str = "Karnataka") -
     try:
         return agmarknet.ingest_agmarknet_records(
             db=db,
-            records=records,
+            records=normalize_relay_records(records),
             state=state,
             key_configured=True,
             upstream_source="local_direct_db",

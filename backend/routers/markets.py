@@ -208,22 +208,61 @@ def get_market_history(
     lat: Optional[float] = Query(None),
     lon: Optional[float] = Query(None),
     years: int = Query(6, ge=1, le=20),
+    variety: Optional[str] = Query(None, description="Optional variety filter (e.g. Rashi Idi)"),
+    market_name: Optional[str] = Query(None, description="Optional APMC mandi name for per-mandi history"),
+    days: int = Query(30, ge=1, le=90, description="Day window when market_name is specified"),
     sync_live: Optional[bool] = Query(None, description="Force live Agmarknet sync (True), skip (False), or auto 6h TTL (None)"),
     db: Session = Depends(get_db),
 ):
     """
     Return 100% real recorded APMC observations from MarketPriceHistory
-    (only rows with source in ('agmarknet_live', 'agmarknet_official_csv')),
-    auto-syncing with data.gov.in Agmarknet if stale (>6h) when configured.
+    (only rows with source in ('agmarknet_live', 'agmarknet_official_csv', 'ceda_agmarknet_historical')),
+    supporting optional variety filtering and per-mandi 15/30-day drill-down.
     """
     canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
     canonical_name = _resolve_commodity_name(commodity)
+    if market_name and market_name.strip():
+        return agmarknet.get_mandi_price_history(
+            db=db,
+            commodity_name=canonical_name,
+            market_name=market_name.strip(),
+            state=canonical_state,
+            days=days,
+            variety=variety,
+        )
     return agmarknet.get_market_price_history_series(
         db=db,
         commodity_name=canonical_name,
         state=canonical_state,
         years=years,
         sync_live=sync_live,
+        variety=variety,
+    )
+
+
+@router.get("/mandi-history")
+def get_mandi_history_endpoint(
+    commodity: str = Query(..., description="Commodity name or alias"),
+    market_name: str = Query(..., description="APMC mandi / society name"),
+    state: Optional[str] = Query("Karnataka", description="Indian state name"),
+    district: Optional[str] = Query(None, description="District name"),
+    location_name: Optional[str] = Query(None, description="Location name"),
+    lat: Optional[float] = Query(None),
+    lon: Optional[float] = Query(None),
+    days: int = Query(30, ge=1, le=90, description="Number of daily observations (15 or 30)"),
+    variety: Optional[str] = Query(None, description="Optional variety filter"),
+    db: Session = Depends(get_db),
+):
+    """Return chronological 15-day or 30-day daily price series for a clicked APMC mandi."""
+    canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
+    canonical_name = _resolve_commodity_name(commodity)
+    return agmarknet.get_mandi_price_history(
+        db=db,
+        commodity_name=canonical_name,
+        market_name=market_name,
+        state=canonical_state,
+        days=days,
+        variety=variety,
     )
 
 
@@ -293,6 +332,7 @@ def get_commodity_analytics(
     location_name: Optional[str] = Query(None, description="Location name"),
     lat: Optional[float] = Query(None),
     lon: Optional[float] = Query(None),
+    variety: Optional[str] = Query(None, description="Optional variety filter (e.g. Rashi Idi)"),
     language: Optional[str] = Query("kn-IN", description="Language code"),
     lang: Optional[str] = Query(None, description="Language code alias"),
     db: Session = Depends(get_db)
@@ -381,6 +421,7 @@ def get_commodity_analytics(
         state=canonical_state,
         years=6,
         sync_live=False,
+        variety=variety,
     )
     recorded_history = history_bundle["history"]
     daily_30d = history_bundle.get("daily_30d") or []
@@ -401,12 +442,13 @@ def get_commodity_analytics(
     min_max_spread: Optional[float] = None
 
     if latest_mandis:
-        state_avg_modal = round(sum(m["modal_price"] for m in latest_mandis) / len(latest_mandis), 1)
-        state_min_price = round(min(m["min_price"] for m in latest_mandis), 1)
-        state_max_price = round(max(m["max_price"] for m in latest_mandis), 1)
+        exact_mandis = [m for m in latest_mandis if not m.get("is_variety_fallback")] or latest_mandis
+        state_avg_modal = round(sum(m["modal_price"] for m in exact_mandis) / len(exact_mandis), 1)
+        state_min_price = round(min(m["min_price"] for m in exact_mandis), 1)
+        state_max_price = round(max(m["max_price"] for m in exact_mandis), 1)
         min_max_spread = round(state_max_price - state_min_price, 1)
 
-        top_m = latest_mandis[0]  # Already sorted by modal_price descending
+        top_m = exact_mandis[0]  # Already sorted by modal_price descending
         best_market = top_m["market_name"]
         best_market_district = top_m["district"]
         max_rate = top_m["modal_price"]
@@ -422,10 +464,12 @@ def get_commodity_analytics(
                 "min_price": m["min_price"],
                 "max_price": m["max_price"],
                 "modal_price": m["modal_price"],
+                "variety": m.get("variety"),
+                "is_variety_fallback": bool(m.get("is_variety_fallback")),
                 "source": m["source"],
                 "diff_from_base": diff_from_avg,
                 "diff_pct": diff_pct,
-                "is_highest": idx == 0,
+                "is_highest": m["market_name"] == best_market and idx == 0,
             })
 
         # Sync commodity_dict metrics with the real fetched mandi records so summary cards never contradict the chart
@@ -507,6 +551,9 @@ def get_commodity_analytics(
         "state": canonical_state,
         "language": norm_lang,
         "commodity": commodity_dict,
+        "selected_variety": history_bundle.get("selected_variety"),
+        "variety_fallback_used": bool(history_bundle.get("variety_fallback_used")),
+        "available_varieties": history_bundle.get("available_varieties") or [],
         "by_products": commodity_dict.get("by_products", []),
         "cross_mandi_comparison": cross_mandi_data,
         "best_mandi": best_market,

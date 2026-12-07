@@ -102,6 +102,7 @@ class MarketPriceHistory(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     commodity = Column(String(150), nullable=False, index=True)
+    variety = Column(String(100), nullable=True, index=True)
     market_name = Column(String(150), nullable=False, default="APMC Yeshwanthpur")
     district = Column(String(150), nullable=False, default="Bengaluru Urban", index=True)
     state = Column(String(150), nullable=False, default="Karnataka", index=True)
