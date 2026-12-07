@@ -18,6 +18,7 @@ import argparse
 import os
 from pathlib import Path
 import sys
+import time
 from typing import Any, Dict, List
 
 import httpx
@@ -37,6 +38,8 @@ import config  # noqa: E402
 from services import agmarknet  # noqa: E402
 
 DEFAULT_RENDER_INGEST_URL = "https://farm-advisor-1.onrender.com/api/markets/ingest-agmarknet"
+DEFAULT_RELAY_BATCH_SIZE = 75
+RETRYABLE_STATUS_CODES = {502, 503, 504}
 
 
 def fetch_data_gov_records(api_key: str, state: str = "Karnataka", limit: int = 500) -> List[Dict[str, Any]]:
@@ -67,23 +70,114 @@ def fetch_data_gov_records(api_key: str, state: str = "Karnataka", limit: int = 
     return list(records)
 
 
+def _post_batch_with_retry(
+    client: httpx.Client,
+    target_url: str,
+    state: str,
+    batch: List[Dict[str, Any]],
+    batch_idx: int,
+    total_batches: int,
+    max_retries: int = 1,
+    retry_delay_seconds: float = 2.0,
+) -> Dict[str, Any]:
+    """POST one relay batch, retrying once on timeout or Render cold-start 502/503/504."""
+    payload = {"state": state, "records": batch}
+    for attempt in range(max_retries + 1):
+        try:
+            resp = client.post(target_url, json=payload)
+            if resp.status_code in RETRYABLE_STATUS_CODES and attempt < max_retries:
+                print(
+                    f"      Batch {batch_idx}/{total_batches} hit HTTP {resp.status_code} (cold start); retrying...",
+                    flush=True,
+                )
+                if retry_delay_seconds > 0:
+                    time.sleep(retry_delay_seconds)
+                continue
+            resp.raise_for_status()
+            return resp.json()
+        except (httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError) as exc:
+            if attempt < max_retries:
+                print(
+                    f"      Batch {batch_idx}/{total_batches} timed out/disconnected ({type(exc).__name__}); retrying...",
+                    flush=True,
+                )
+                if retry_delay_seconds > 0:
+                    time.sleep(retry_delay_seconds)
+                continue
+            raise
+    raise RuntimeError(f"Batch {batch_idx}/{total_batches} failed unexpectedly after retries")
+
+
 def post_records_to_backend(
     target_url: str,
     sync_key: str,
     records: List[Dict[str, Any]],
     state: str = "Karnataka",
+    batch_size: int = DEFAULT_RELAY_BATCH_SIZE,
+    max_retries: int = 1,
+    retry_delay_seconds: float = 2.0,
 ) -> Dict[str, Any]:
-    timeout = httpx.Timeout(connect=10.0, read=30.0, write=15.0, pool=10.0)
+    """POST records in chunks of `batch_size` to /api/markets/ingest-agmarknet with timeout & cold-start retry."""
+    effective_batch_size = max(1, int(batch_size))
+    batches = [records[i : i + effective_batch_size] for i in range(0, len(records), effective_batch_size)]
+    if not batches:
+        return {
+            "live": False,
+            "batches": 0,
+            "records_fetched": 0,
+            "synced_count": 0,
+            "commodities_updated": 0,
+            "commodities": [],
+            "last_synced_at": None,
+        }
+
+    timeout = httpx.Timeout(connect=15.0, read=90.0, write=30.0, pool=15.0)
     headers = {
         "User-Agent": "Mozilla/5.0",
         "Accept": "application/json",
         "Content-Type": "application/json",
         "X-Sync-Key": sync_key,
     }
+    total_synced = 0
+    total_fetched = 0
+    commodities_updated: set[str] = set()
+    any_live = False
+    last_synced_at: str | None = None
+
     with httpx.Client(timeout=timeout, headers=headers) as client:
-        resp = client.post(target_url, json={"state": state, "records": records})
-        resp.raise_for_status()
-        return resp.json()
+        for idx, batch in enumerate(batches, start=1):
+            res = _post_batch_with_retry(
+                client=client,
+                target_url=target_url,
+                state=state,
+                batch=batch,
+                batch_idx=idx,
+                total_batches=len(batches),
+                max_retries=max_retries,
+                retry_delay_seconds=retry_delay_seconds,
+            )
+            batch_synced = int(res.get("synced_count") or 0)
+            batch_commodities = res.get("commodities") or []
+            total_synced += batch_synced
+            total_fetched += int(res.get("records_fetched") or len(batch))
+            commodities_updated.update(batch_commodities)
+            any_live = any_live or bool(res.get("live"))
+            last_synced_at = res.get("last_synced_at") or last_synced_at
+            print(
+                f"      Batch {idx}/{len(batches)} relayed: synced_count={batch_synced}, "
+                f"commodities={len(batch_commodities)}",
+                flush=True,
+            )
+
+    return {
+        "live": any_live,
+        "batches": len(batches),
+        "records_fetched": total_fetched,
+        "synced_count": total_synced,
+        "commodities_updated": len(commodities_updated),
+        "commodities": sorted(commodities_updated),
+        "last_synced_at": last_synced_at,
+    }
 
 
 def sync_direct_to_db(records: List[Dict[str, Any]], state: str = "Karnataka") -> Dict[str, Any]:
@@ -110,6 +204,12 @@ def main(argv: List[str] | None = None) -> int:
         "--target-url",
         default=os.getenv("AGMARKNET_INGEST_URL", DEFAULT_RENDER_INGEST_URL),
         help=f"Backend ingest endpoint URL (default: {DEFAULT_RENDER_INGEST_URL})",
+    )
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=DEFAULT_RELAY_BATCH_SIZE,
+        help=f"Records per remote POST batch (default: {DEFAULT_RELAY_BATCH_SIZE})",
     )
     parser.add_argument("--direct-db", action="store_true", help="Also ingest directly into DATABASE_URL from backend/.env")
     parser.add_argument("--skip-remote", action="store_true", help="Skip HTTP relay (use with --direct-db)")
@@ -145,15 +245,17 @@ def main(argv: List[str] | None = None) -> int:
         )
 
     if not args.skip_remote:
-        print(f"[3/3] Relaying {len(records)} records to {args.target_url}...")
+        print(f"[3/3] Relaying {len(records)} records in batches of {args.batch_size} to {args.target_url}...")
         remote_res = post_records_to_backend(
             target_url=args.target_url,
             sync_key=sync_key,
             records=records,
             state=args.state,
+            batch_size=args.batch_size,
         )
         print(
-            f"      Remote ingest OK: live={remote_res.get('live')}, "
+            f"      Remote ingest OK: batches={remote_res.get('batches')}, "
+            f"live={remote_res.get('live')}, "
             f"synced_count={remote_res.get('synced_count')}, "
             f"commodities_updated={remote_res.get('commodities_updated')}"
         )

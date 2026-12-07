@@ -1159,3 +1159,151 @@ def test_daily_30d_momentum_15d_and_multi_apmc_latest_mandis(markets_test_env, m
     assert len(a["cross_mandi_comparison"]) == 3
     assert a["momentum_15d"]["signal"] == "sell"
     assert a["best_mandi"] == "Sirsi APMC"
+
+
+def test_sync_agmarknet_local_chunks_75_retries_timeout_and_aggregates(monkeypatch, capsys):
+    """sync_agmarknet_local.post_records_to_backend chunks 288 records into batches of 75, uses 90s read timeout, and retries once on ReadTimeout."""
+    from scripts import sync_agmarknet_local as sync_script
+
+    records = [
+        {
+            "state": "Karnataka",
+            "district": "Shivamogga",
+            "market": f"APMC {idx}",
+            "commodity": "Tomato" if idx % 2 == 0 else "Onion",
+            "arrival_date": "07/12/2026",
+            "min_price": "1800",
+            "max_price": "2400",
+            "modal_price": "2100",
+        }
+        for idx in range(288)
+    ]
+
+    captured_timeout = []
+    batch_sizes = []
+    call_count = {"n": 0}
+
+    class FakeResp:
+        def __init__(self, status_code, body):
+            self.status_code = status_code
+            self._body = body
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise sync_script.httpx.HTTPStatusError(
+                    f"HTTP {self.status_code}",
+                    request=None,
+                    response=self,
+                )
+
+        def json(self):
+            return self._body
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            captured_timeout.append(kwargs.get("timeout"))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, json=None):
+            call_count["n"] += 1
+            batch = (json or {}).get("records") or []
+            # Simulate ReadTimeout on first attempt of Batch 1, and HTTP 503 cold start on first attempt of Batch 3
+            if call_count["n"] == 1:
+                raise sync_script.httpx.ReadTimeout("timed out")
+            if call_count["n"] == 4:
+                return FakeResp(503, {"detail": "cold start"})
+            batch_sizes.append(len(batch))
+            return FakeResp(
+                200,
+                {
+                    "live": True,
+                    "records_fetched": len(batch),
+                    "synced_count": len(batch),
+                    "commodities": ["Tomato", "Onion"],
+                    "last_synced_at": "2026-12-07T08:00:00",
+                },
+            )
+
+    monkeypatch.setattr(sync_script.httpx, "Client", FakeClient)
+
+    res = sync_script.post_records_to_backend(
+        target_url="https://example.invalid/api/markets/ingest-agmarknet",
+        sync_key="secret",
+        records=records,
+        state="Karnataka",
+        retry_delay_seconds=0.0,
+    )
+
+    assert len(captured_timeout) == 1
+    t = captured_timeout[0]
+    assert (t.connect, t.read, t.write, t.pool) == (15.0, 90.0, 30.0, 15.0)
+    assert batch_sizes == [75, 75, 75, 63]
+    assert call_count["n"] == 6  # 4 batches + 1 ReadTimeout retry + 1 503 retry
+    assert res["batches"] == 4
+    assert res["synced_count"] == 288
+    assert res["commodities_updated"] == 2
+    assert res["live"] is True
+
+    stdout = capsys.readouterr().out
+    assert "Batch 1/4 relayed: synced_count=75" in stdout
+    assert "Batch 4/4 relayed: synced_count=63" in stdout
+
+
+def test_ingest_agmarknet_records_batches_300_records_without_per_record_queries(markets_test_env):
+    """ingest_agmarknet_records prefetches in a single SELECT and executes chunked batch upserts for 300 records."""
+    from sqlalchemy import event
+
+    _client, SessionMaker = markets_test_env
+    records_300 = [
+        {
+            "state": "Karnataka",
+            "district": f"District {idx % 10}",
+            "market": f"APMC Market {idx}",
+            "commodity": "Arecanut" if idx % 3 == 0 else ("Tomato" if idx % 3 == 1 else "Onion"),
+            "arrival_date": "07/12/2026",
+            "min_price": str(2000 + idx),
+            "max_price": str(2500 + idx),
+            "modal_price": str(2250 + idx),
+        }
+        for idx in range(300)
+    ]
+
+    db = SessionMaker()
+    sql_statements = []
+    engine = db.get_bind()
+
+    def _count_sql(conn, cursor, statement, parameters, context, executemany):
+        sql_statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", _count_sql)
+    try:
+        res1 = agmarknet.ingest_agmarknet_records(db=db, records=records_300, state="Karnataka")
+        assert res1["live"] is True
+        assert res1["synced_count"] == 300
+        assert res1["commodities_updated"] == 3
+        first_pass_queries = len(sql_statements)
+        # Expect far fewer than 300 SQL statements (prefetch + chunked multi-row inserts/updates)
+        assert first_pass_queries <= 20, f"Too many SQL queries ({first_pass_queries}): {sql_statements}"
+
+        # Re-ingest updated prices for all 300 records -> bulk CASE updates without N+1 queries
+        sql_statements.clear()
+        for idx, r in enumerate(records_300):
+            r["modal_price"] = str(2350 + idx)
+        res2 = agmarknet.ingest_agmarknet_records(db=db, records=records_300, state="Karnataka")
+        assert res2["live"] is True
+        assert res2["synced_count"] == 300
+        second_pass_queries = len(sql_statements)
+        assert second_pass_queries <= 25, f"Too many SQL queries on update ({second_pass_queries}): {sql_statements}"
+
+        total_rows = db.query(models.MarketPriceHistory).count()
+        assert total_rows == 300
+        total_mandis = db.query(models.MandiPrice).count()
+        assert total_mandis == 300
+    finally:
+        event.remove(engine, "before_cursor_execute", _count_sql)
+        db.close()

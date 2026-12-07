@@ -22,6 +22,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import httpx
+from sqlalchemy import case, insert, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -417,6 +418,99 @@ def upsert_market_price_record(
     return row
 
 
+def _prefetch_existing_market_history(
+    db: Session,
+    deduped: Dict[Tuple[str, str, str, date], Dict[str, Any]],
+    select_full_rows: bool = False,
+) -> Dict[Tuple[str, str, str, date], Any]:
+    """
+    Prefetch existing MarketPriceHistory rows/sources for the batch's (commodity, state, arrival_date)
+    keys in a single SELECT to avoid per-record queries during batch upsert.
+    """
+    triples = list({(item["commodity"], item["state"], item["arrival_date"]) for item in deduped.values()})
+    if not triples:
+        return {}
+
+    if select_full_rows:
+        query = db.query(models.MarketPriceHistory)
+    else:
+        query = db.query(
+            models.MarketPriceHistory.commodity,
+            models.MarketPriceHistory.state,
+            models.MarketPriceHistory.market_name,
+            models.MarketPriceHistory.arrival_date,
+            models.MarketPriceHistory.source,
+        )
+
+    if len(triples) <= 250:
+        query = query.filter(
+            tuple_(
+                models.MarketPriceHistory.commodity,
+                models.MarketPriceHistory.state,
+                models.MarketPriceHistory.arrival_date,
+            ).in_(triples)
+        )
+    else:
+        commodities = sorted({t[0] for t in triples})
+        states = sorted({t[1] for t in triples})
+        arrival_dates = sorted({t[2] for t in triples})
+        query = query.filter(
+            models.MarketPriceHistory.commodity.in_(commodities),
+            models.MarketPriceHistory.state.in_(states),
+            models.MarketPriceHistory.arrival_date.in_(arrival_dates),
+        )
+
+    rows = query.all()
+    if select_full_rows:
+        return {(r.commodity, r.state, r.market_name, r.arrival_date): r for r in rows}
+    return {(r[0], r[1], r[2], r[3]): r[4] for r in rows}
+
+
+def _bulk_insert_dicts(
+    db: Session,
+    model: Any,
+    rows: List[Dict[str, Any]],
+    dialect_name: str,
+    sqlite_chunk_size: int = 75,
+) -> None:
+    """Insert multiple rows in chunked multi-row VALUES statements to avoid row-by-row INSERT round-trips."""
+    if not rows:
+        return
+    chunk_size = 500 if dialect_name == "postgresql" else sqlite_chunk_size
+    for i in range(0, len(rows), chunk_size):
+        db.execute(insert(model).values(rows[i : i + chunk_size]))
+
+
+def _bulk_update_rows_by_id(
+    db: Session,
+    model: Any,
+    updates: List[Dict[str, Any]],
+    columns: Tuple[str, ...],
+    dialect_name: str,
+) -> None:
+    """Update multiple ORM rows by primary key `id` using chunked single-statement SQL CASE updates."""
+    if not updates:
+        return
+    chunk_size = 300 if dialect_name == "postgresql" else 50
+    for i in range(0, len(updates), chunk_size):
+        chunk = updates[i : i + chunk_size]
+        ids = [row["id"] for row in chunk]
+        values_map = {
+            col: case(
+                *[(model.id == row["id"], row[col]) for row in chunk],
+                else_=getattr(model, col),
+            )
+            for col in columns
+        }
+        stmt = (
+            update(model)
+            .where(model.id.in_(ids))
+            .values(**values_map)
+            .execution_options(synchronize_session=False)
+        )
+        db.execute(stmt)
+
+
 def _deduplicate_and_upsert_observations(
     db: Session,
     observations: List[Dict[str, Any]],
@@ -424,8 +518,9 @@ def _deduplicate_and_upsert_observations(
     now: datetime,
 ) -> Dict[str, Dict[str, List[Dict[str, Any]]]]:
     """
-    Deduplicate incoming mandi observations in memory by (commodity, state, market, arrival_date)
-    and perform a dialect-aware ON CONFLICT DO UPDATE upsert (or safe query-and-update fallback)
+    Deduplicate incoming mandi observations in memory by (commodity, state, market, arrival_date),
+    prefetch existing rows for the batch's (commodity, state, arrival_date) keys in a single SELECT,
+    and perform a chunked multi-row ON CONFLICT DO UPDATE upsert (or prefetched ORM fallback)
     so multi-lot records on the same day never trigger UNIQUE constraint failures.
     Returns {state: {commodity: [entry, ...]}}.
     """
@@ -458,26 +553,26 @@ def _deduplicate_and_upsert_observations(
     if not deduped:
         return {}
 
+    dialect_name = db.bind.dialect.name if db.bind is not None else ""
+    use_dialect_upsert = dialect_name in ("sqlite", "postgresql")
+    prefetched = _prefetch_existing_market_history(
+        db=db,
+        deduped=deduped,
+        select_full_rows=not use_dialect_upsert,
+    )
+
     # When ingesting historical/CSV data, preserve any existing live observations for the same
     # (commodity, state, market_name, arrival_date) key.
-    if source != LIVE_SOURCE_DB_VALUE:
-        live_rows = (
-            db.query(
-                models.MarketPriceHistory.commodity,
-                models.MarketPriceHistory.state,
-                models.MarketPriceHistory.market_name,
-                models.MarketPriceHistory.arrival_date,
-            )
-            .filter(models.MarketPriceHistory.source == LIVE_SOURCE_DB_VALUE)
-            .all()
-        )
-        live_keys = {(r[0], r[1], r[2], r[3]) for r in live_rows}
+    if source != LIVE_SOURCE_DB_VALUE and prefetched:
+        if use_dialect_upsert:
+            live_keys = {k for k, existing_src in prefetched.items() if existing_src == LIVE_SOURCE_DB_VALUE}
+        else:
+            live_keys = {k for k, existing_obj in prefetched.items() if existing_obj.source == LIVE_SOURCE_DB_VALUE}
         if live_keys:
             deduped = {k: v for k, v in deduped.items() if k not in live_keys}
         if not deduped:
             return {}
 
-    dialect_name = db.bind.dialect.name if db.bind is not None else ""
     upsert_rows = [
         {
             "commodity": item["commodity"],
@@ -496,10 +591,13 @@ def _deduplicate_and_upsert_observations(
         for item in deduped.values()
     ]
 
-    if dialect_name in ("sqlite", "postgresql"):
+    if use_dialect_upsert:
         insert_fn = sqlite_insert if dialect_name == "sqlite" else pg_insert
-        for row_vals in upsert_rows:
-            stmt = insert_fn(models.MarketPriceHistory).values(**row_vals)
+        # 12 columns per row: keep SQLite under 999 bind params (75*12=900) while sending up to 500/stmt on Postgres
+        chunk_size = 75 if dialect_name == "sqlite" else 500
+        for i in range(0, len(upsert_rows), chunk_size):
+            chunk = upsert_rows[i : i + chunk_size]
+            stmt = insert_fn(models.MarketPriceHistory).values(chunk)
             conflict_kwargs: Dict[str, Any] = {
                 "index_elements": ["commodity", "state", "market_name", "arrival_date"],
                 "set_": {
@@ -520,20 +618,39 @@ def _deduplicate_and_upsert_observations(
             stmt = stmt.on_conflict_do_update(**conflict_kwargs)
             db.execute(stmt)
     else:
-        for item in deduped.values():
-            upsert_market_price_record(
-                db=db,
-                commodity=item["commodity"],
-                modal_price_inr=item["modal"],
-                min_price_inr=item["min"],
-                max_price_inr=item["max"],
-                market_name=item["market"],
-                district=item["district"],
-                state=item["state"],
-                arrival_date=item["arrival_date"],
-                source=source,
-                commit=False,
-            )
+        new_rows: List[models.MarketPriceHistory] = []
+        for key, item in deduped.items():
+            existing = prefetched.get(key)
+            if existing is not None:
+                if existing.source == LIVE_SOURCE_DB_VALUE and source != LIVE_SOURCE_DB_VALUE:
+                    continue
+                existing.district = item["district"]
+                existing.year = item["arrival_date"].year
+                existing.month = item["arrival_date"].month
+                existing.modal_price_inr = item["modal"]
+                existing.min_price_inr = item["min"]
+                existing.max_price_inr = item["max"]
+                existing.source = source
+                existing.recorded_at = now
+            else:
+                new_rows.append(
+                    models.MarketPriceHistory(
+                        commodity=item["commodity"],
+                        market_name=item["market"],
+                        district=item["district"],
+                        state=item["state"],
+                        arrival_date=item["arrival_date"],
+                        year=item["arrival_date"].year,
+                        month=item["arrival_date"].month,
+                        modal_price_inr=item["modal"],
+                        min_price_inr=item["min"],
+                        max_price_inr=item["max"],
+                        source=source,
+                        recorded_at=now,
+                    )
+                )
+        if new_rows:
+            db.add_all(new_rows)
 
     aggregated_by_state: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
     for item in deduped.values():
@@ -564,7 +681,50 @@ def _update_ticker_and_cache(
     aggregated_live: Dict[str, List[Dict[str, Any]]],
     now: datetime,
 ) -> None:
-    """Update MandiPrice, Commodity (Karnataka ticker), and MandiPriceCache from real synced observations."""
+    """Update MandiPrice, Commodity (Karnataka ticker), and MandiPriceCache from real synced observations using prefetched batch queries."""
+    if not aggregated_live:
+        return
+
+    commodities = list(aggregated_live.keys())
+    dialect_name = db.bind.dialect.name if db.bind is not None else ""
+
+    existing_mandis: Dict[Tuple[str, str], models.MandiPrice] = {}
+    for row in (
+        db.query(models.MandiPrice)
+        .filter(
+            models.MandiPrice.state == state,
+            models.MandiPrice.commodity_name.in_(commodities),
+        )
+        .all()
+    ):
+        existing_mandis.setdefault((row.commodity_name, row.market_name), row)
+
+    existing_commodities: Dict[str, models.Commodity] = {}
+    if state == "Karnataka":
+        for row in (
+            db.query(models.Commodity)
+            .filter(models.Commodity.name.in_(commodities))
+            .all()
+        ):
+            existing_commodities.setdefault(row.name, row)
+
+    existing_caches: Dict[str, models.MandiPriceCache] = {}
+    for row in (
+        db.query(models.MandiPriceCache)
+        .filter(
+            models.MandiPriceCache.state == state,
+            models.MandiPriceCache.commodity.in_(commodities),
+        )
+        .all()
+    ):
+        existing_caches.setdefault(row.commodity, row)
+
+    new_mandis: List[Dict[str, Any]] = []
+    mandi_updates: List[Dict[str, Any]] = []
+    commodity_updates: List[Dict[str, Any]] = []
+    new_caches: List[Dict[str, Any]] = []
+    cache_updates: List[Dict[str, Any]] = []
+
     for canonical, entries in aggregated_live.items():
         # Use latest arrival_date observations for ticker/mandi snapshot
         max_date = max(e["arrival_date"] for e in entries)
@@ -580,81 +740,127 @@ def _update_ticker_and_cache(
         by_prods = cat_entry.get("by_products", []) if cat_entry else []
 
         for e in latest_entries:
-            existing_mandi = (
-                db.query(models.MandiPrice)
-                .filter(
-                    models.MandiPrice.commodity_name == canonical,
-                    models.MandiPrice.market_name == e["market"],
-                    models.MandiPrice.state == state,
-                )
-                .first()
-            )
-            if existing_mandi:
-                existing_mandi.district = e["district"]
-                existing_mandi.min_price = e["min"]
-                existing_mandi.max_price = e["max"]
-                existing_mandi.modal_price = e["modal"]
-                existing_mandi.recorded_date = e["arrival_date"].isoformat()
+            arrival_str = e["arrival_date"].isoformat()
+            existing_mandi = existing_mandis.get((canonical, e["market"]))
+            if existing_mandi is not None:
+                if (
+                    existing_mandi.district != e["district"]
+                    or existing_mandi.min_price != e["min"]
+                    or existing_mandi.max_price != e["max"]
+                    or existing_mandi.modal_price != e["modal"]
+                    or existing_mandi.recorded_date != arrival_str
+                ):
+                    mandi_updates.append({
+                        "id": existing_mandi.id,
+                        "district": e["district"],
+                        "min_price": e["min"],
+                        "max_price": e["max"],
+                        "modal_price": e["modal"],
+                        "recorded_date": arrival_str,
+                    })
             else:
-                db.add(
-                    models.MandiPrice(
-                        commodity_name=canonical,
-                        market_name=e["market"],
-                        district=e["district"],
-                        state=state,
-                        min_price=e["min"],
-                        max_price=e["max"],
-                        modal_price=e["modal"],
-                        arrivals_tonnes=0.0,
-                        recorded_date=e["arrival_date"].isoformat(),
-                    )
-                )
+                new_mandis.append({
+                    "commodity_name": canonical,
+                    "market_name": e["market"],
+                    "district": e["district"],
+                    "state": state,
+                    "min_price": e["min"],
+                    "max_price": e["max"],
+                    "modal_price": e["modal"],
+                    "arrivals_tonnes": 0.0,
+                    "recorded_date": arrival_str,
+                })
 
         if state == "Karnataka":
-            comm_row = db.query(models.Commodity).filter(models.Commodity.name == canonical).first()
-            if comm_row:
-                if abs(comm_row.current_price - avg_modal) > 0.01:
-                    comm_row.previous_price = comm_row.current_price
-                comm_row.current_price = avg_modal
-                comm_row.min_price = min_rate
-                comm_row.max_price = max_rate
-                comm_row.market = top_rep["market"]
+            comm_row = existing_commodities.get(canonical)
+            if comm_row is not None:
+                new_prev = (
+                    comm_row.current_price
+                    if abs(comm_row.current_price - avg_modal) > 0.01
+                    else comm_row.previous_price
+                )
+                commodity_updates.append({
+                    "id": comm_row.id,
+                    "previous_price": new_prev,
+                    "current_price": avg_modal,
+                    "min_price": min_rate,
+                    "max_price": max_rate,
+                    "market": top_rep["market"],
+                    "updated_at": now,
+                })
 
-        cache_row = (
-            db.query(models.MandiPriceCache)
-            .filter(models.MandiPriceCache.state == state, models.MandiPriceCache.commodity == canonical)
-            .first()
-        )
-        if cache_row:
-            if abs(cache_row.modal_price - avg_modal) > 0.01:
-                cache_row.previous_price = cache_row.modal_price
-            cache_row.min_price = min_rate
-            cache_row.max_price = max_rate
-            cache_row.modal_price = avg_modal
-            cache_row.market = top_rep["market"]
-            cache_row.district = top_rep["district"]
-            cache_row.source = "data_gov"
-            cache_row.cached_at = now
+        cache_row = existing_caches.get(canonical)
+        if cache_row is not None:
+            new_prev = (
+                cache_row.modal_price
+                if abs(cache_row.modal_price - avg_modal) > 0.01
+                else cache_row.previous_price
+            )
+            cache_updates.append({
+                "id": cache_row.id,
+                "previous_price": new_prev,
+                "min_price": min_rate,
+                "max_price": max_rate,
+                "modal_price": avg_modal,
+                "market": top_rep["market"],
+                "district": top_rep["district"],
+                "source": "data_gov",
+                "cached_at": now,
+            })
         else:
             cid = 10000 + (abs(hash(f"{state}_{canonical}")) % 90000)
-            db.add(
-                models.MandiPriceCache(
-                    state=state,
-                    commodity=canonical,
-                    commodity_id=cid,
-                    category=norm_cat,
-                    unit=unit_val,
-                    district=top_rep["district"],
-                    market=top_rep["market"],
-                    min_price=min_rate,
-                    max_price=max_rate,
-                    modal_price=avg_modal,
-                    previous_price=avg_modal,
-                    by_products=by_prods,
-                    source="data_gov",
-                    cached_at=now,
-                )
-            )
+            new_caches.append({
+                "state": state,
+                "commodity": canonical,
+                "commodity_id": cid,
+                "category": norm_cat,
+                "unit": unit_val,
+                "district": top_rep["district"],
+                "market": top_rep["market"],
+                "min_price": min_rate,
+                "max_price": max_rate,
+                "modal_price": avg_modal,
+                "previous_price": avg_modal,
+                "by_products": by_prods,
+                "source": "data_gov",
+                "cached_at": now,
+            })
+
+    _bulk_insert_dicts(
+        db=db,
+        model=models.MandiPrice,
+        rows=new_mandis,
+        dialect_name=dialect_name,
+        sqlite_chunk_size=100,
+    )
+    _bulk_insert_dicts(
+        db=db,
+        model=models.MandiPriceCache,
+        rows=new_caches,
+        dialect_name=dialect_name,
+        sqlite_chunk_size=65,
+    )
+    _bulk_update_rows_by_id(
+        db=db,
+        model=models.MandiPrice,
+        updates=mandi_updates,
+        columns=("district", "min_price", "max_price", "modal_price", "recorded_date"),
+        dialect_name=dialect_name,
+    )
+    _bulk_update_rows_by_id(
+        db=db,
+        model=models.Commodity,
+        updates=commodity_updates,
+        columns=("previous_price", "current_price", "min_price", "max_price", "market", "updated_at"),
+        dialect_name=dialect_name,
+    )
+    _bulk_update_rows_by_id(
+        db=db,
+        model=models.MandiPriceCache,
+        updates=cache_updates,
+        columns=("previous_price", "min_price", "max_price", "modal_price", "market", "district", "source", "cached_at"),
+        dialect_name=dialect_name,
+    )
 
 
 def ingest_agmarknet_records(
