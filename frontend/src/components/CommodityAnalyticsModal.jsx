@@ -15,7 +15,8 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
   const { location } = useLocationContext()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [chartView, setChartView] = useState('apmc_comparison') // 'apmc_comparison' or 'recorded_history'
+  const [chartView, setChartView] = useState('daily_recent') // 'daily_recent', 'apmc_comparison', or 'recorded_history'
+  const [dayWindow, setDayWindow] = useState(30)
   const [activeTab, setActiveTab] = useState('overview') // 'overview', 'mandi', 'seasonal', 'history'
 
   useEffect(() => {
@@ -40,7 +41,35 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
         if (!active) return
         setLoading(false)
       })
-    return () => { active = false }
+    const recentDailyTableRows = React.useMemo(() => {
+    const src = data?.daily_30d
+    if (src && src.length > 0) {
+      return [...src].slice(-dayWindow).reverse().map((pt, idx) => ({
+        day_offset: idx,
+        date: pt.display_date || pt.date,
+        iso_date: pt.date,
+        min_price: pt.min_price_inr,
+        max_price: pt.max_price_inr,
+        modal_price: pt.modal_price_inr,
+        market_count: pt.market_count,
+        source: pt.source,
+      }))
+    }
+    return data?.two_week_history || []
+  }, [data?.daily_30d, data?.two_week_history, dayWindow])
+
+  const mom = data?.momentum_15d || {}
+  const trend15dPct = mom.has_data && mom.pct_change_15d != null ? mom.pct_change_15d : data?.commodity?.change_pct
+  const trend15dUp = Number(trend15dPct) > 0
+  const trend15dDown = Number(trend15dPct) < 0
+  const sellWaitTone =
+    mom.signal === 'sell'
+      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+      : mom.signal === 'hold'
+      ? 'bg-amber-50 border-amber-200 text-amber-950'
+      : 'bg-purple-50 border-purple-100 text-purple-950'
+
+  return () => { active = false }
   }, [commodityName, location?.state, location?.district, location?.location_name, location?.lat, location?.lon, lang])
 
   if (!commodityName) return null
@@ -67,6 +96,34 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
     }
     return dateStr
   }
+
+  const recentDailyTableRows = React.useMemo(() => {
+    const src = data?.daily_30d
+    if (src && src.length > 0) {
+      return [...src].slice(-dayWindow).reverse().map((pt, idx) => ({
+        day_offset: idx,
+        date: pt.display_date || pt.date,
+        iso_date: pt.date,
+        min_price: pt.min_price_inr,
+        max_price: pt.max_price_inr,
+        modal_price: pt.modal_price_inr,
+        market_count: pt.market_count,
+        source: pt.source,
+      }))
+    }
+    return data?.two_week_history || []
+  }, [data?.daily_30d, data?.two_week_history, dayWindow])
+
+  const mom = data?.momentum_15d || {}
+  const trend15dPct = mom.has_data && mom.pct_change_15d != null ? mom.pct_change_15d : data?.commodity?.change_pct
+  const trend15dUp = Number(trend15dPct) > 0
+  const trend15dDown = Number(trend15dPct) < 0
+  const sellWaitTone =
+    mom.signal === 'sell'
+      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+      : mom.signal === 'hold'
+      ? 'bg-amber-50 border-amber-200 text-amber-950'
+      : 'bg-purple-50 border-purple-100 text-purple-950'
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4">
@@ -157,7 +214,7 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
             </div>
           ) : (
             <>
-              {/* Top Quick Metrics (Computed Dynamically from Real Fetched Mandi Records) */}
+              {/* Top Quick Metrics (15D Trend %, 15D High/Low, Top Mandi & Spread, Sell vs. Wait) */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-3">
                   <p className="text-[11px] font-semibold text-emerald-700 uppercase tracking-wide">
@@ -171,10 +228,26 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
                       : '—'}
                     <span className="text-xs font-normal text-gray-500 ml-1">/{localizedUnit}</span>
                   </p>
-                  <p className={`text-xs mt-1 font-medium ${data.commodity.trend === 'up' ? 'text-emerald-700' : data.commodity.trend === 'down' ? 'text-red-600' : 'text-gray-500'}`}>
-                    {data.recorded_dates_count >= 2
-                      ? `${data.commodity.trend === 'up' ? '▲ +' : data.commodity.trend === 'down' ? '▼ -' : '— '}${Math.abs(data.commodity.change_pct)}%`
+                  <p className={`text-xs mt-1 font-semibold ${trend15dUp ? 'text-emerald-700' : trend15dDown ? 'text-red-600' : 'text-gray-500'}`}>
+                    {mom.days_15d >= 2 || data.recorded_dates_count >= 2
+                      ? `15D: ${trend15dUp ? '▲ +' : trend15dDown ? '▼ -' : '— '}${Math.abs(Number(trend15dPct || 0))}%`
                       : (data.latest_recorded_date || t('markets_awaiting_sync', 'Awaiting Sync'))}
+                  </p>
+                </div>
+
+                <div className="bg-amber-50 border border-amber-100 rounded-xl p-3">
+                  <p className="text-[11px] font-semibold text-amber-800 uppercase tracking-wide">
+                    {t('markets_15d_high_low', '15-Day High / Low')}
+                  </p>
+                  <p className="text-base sm:text-lg font-bold text-amber-950 mt-1 truncate">
+                    {mom.high_15d != null && mom.low_15d != null
+                      ? `${CURRENCY}${mom.high_15d.toLocaleString('en-IN')} / ${CURRENCY}${mom.low_15d.toLocaleString('en-IN')}`
+                      : '—'}
+                  </p>
+                  <p className="text-[11px] text-amber-700 mt-1 truncate">
+                    {data.min_max_spread != null
+                      ? `${t('markets_spread_short', 'Spread')}: ${CURRENCY}${data.min_max_spread.toLocaleString('en-IN')}`
+                      : t('markets_no_spread_yet', 'Sync live rates to compute')}
                   </p>
                 </div>
 
@@ -192,30 +265,14 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
                   </p>
                 </div>
 
-                <div className="bg-amber-50 border border-amber-100 rounded-xl p-3">
-                  <p className="text-[11px] font-semibold text-amber-800 uppercase tracking-wide">
-                    {t('markets_min_max_spread', 'Min–Max Spread')}
+                <div className={`border rounded-xl p-3 ${sellWaitTone}`}>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide opacity-80">
+                    {t('markets_sell_vs_wait', 'Sell vs. Wait Advisory')}
                   </p>
-                  <p className="text-lg font-bold text-amber-950 mt-1 truncate">
-                    {data.min_max_spread != null
-                      ? `${CURRENCY}${data.min_max_spread.toLocaleString('en-IN')}`
-                      : '—'}
+                  <p className="text-sm font-bold mt-1 truncate">
+                    {mom.action_label || data.selling_advisory?.best_selling_window || t('markets_awaiting_sync', 'Awaiting Sync')}
                   </p>
-                  <p className="text-[11px] text-amber-700 mt-1 truncate">
-                    {data.state_min_price != null && data.state_max_price != null
-                      ? `${CURRENCY}${data.state_min_price.toLocaleString('en-IN')} – ${CURRENCY}${data.state_max_price.toLocaleString('en-IN')}`
-                      : t('markets_no_spread_yet', 'Sync live rates to compute')}
-                  </p>
-                </div>
-
-                <div className="bg-purple-50 border border-purple-100 rounded-xl p-3">
-                  <p className="text-[11px] font-semibold text-purple-700 uppercase tracking-wide">
-                    {t('markets_farmer_selling_advisory', 'Farmer Selling Advisory')}
-                  </p>
-                  <p className="text-sm font-bold text-purple-950 mt-1 truncate">
-                    {data.selling_advisory?.best_selling_window || t('markets_awaiting_sync', 'Awaiting Sync')}
-                  </p>
-                  <p className="text-[11px] text-purple-700 mt-1">
+                  <p className="text-[11px] mt-1 opacity-85 truncate">
                     {data.cross_mandi_comparison?.length
                       ? `${data.cross_mandi_comparison.length} ${t('markets_apmcs_reporting', 'APMC(s) reporting')}`
                       : t('markets_awaiting_sync', 'Awaiting Sync')}
@@ -228,15 +285,20 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
                 <SeasonalPriceChart
                   chartView={chartView}
                   onChartViewChange={setChartView}
+                  dayWindow={dayWindow}
+                  onDayWindowChange={setDayWindow}
                   stateName={data.state || location?.state || 'Karnataka'}
                   unitLabel={localizedUnit}
                   crossMandiComparison={data.cross_mandi_comparison}
+                  daily30d={data.daily_30d}
+                  monthlyHistory={data.monthly_history}
                   recordedHistory={data.recorded_history}
                   recordedDatesCount={data.recorded_dates_count}
                   firstRecordedDate={data.first_recorded_date}
                   latestRecordedDate={data.latest_recorded_date}
                   trackingNotice={data.tracking_notice}
                   sellingAdvisory={data.selling_advisory}
+                  momentum15d={data.momentum_15d}
                   dataSource={data.data_source}
                   hasLiveSync={data.has_live_sync}
                 />
@@ -257,9 +319,16 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
                           .replace('{unit}', localizedUnit)}
                       </p>
                     </div>
-                    <span className="text-xs bg-blue-50 text-blue-700 px-2.5 py-1 rounded-full font-semibold border border-blue-200">
-                      {data.data_source || t('markets_live_apmc_feeds', 'Live APMC Feeds')}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {data.cross_mandi_comparison?.length > 0 && (
+                        <span className="text-xs bg-emerald-50 text-emerald-800 px-2.5 py-1 rounded-full font-semibold border border-emerald-200">
+                          {data.cross_mandi_comparison.length} {t('markets_apmcs_label', 'APMCs')}
+                        </span>
+                      )}
+                      <span className="text-xs bg-blue-50 text-blue-700 px-2.5 py-1 rounded-full font-semibold border border-blue-200">
+                        {data.data_source || t('markets_live_apmc_feeds', 'Live APMC Feeds')}
+                      </span>
+                    </div>
                   </div>
 
                   {!data.cross_mandi_comparison?.length ? (
@@ -347,7 +416,7 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
                     </div>
                   )}
 
-                  {data.two_week_history?.length > 0 && (
+                  {recentDailyTableRows.length > 0 && (
                     <div className="overflow-x-auto">
                       <table className="w-full text-xs sm:text-sm">
                         <thead>
@@ -360,7 +429,7 @@ export default function CommodityAnalyticsModal({ commodityName, onClose }) {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100">
-                          {data.two_week_history.map((h, i) => (
+                          {recentDailyTableRows.map((h, i) => (
                             <tr key={h.iso_date || h.day_offset} className="hover:bg-gray-50">
                               <td className="py-2 px-3 font-medium text-gray-700">
                                 {formatHistoryDate(h.date)} {i === 0 ? <span className="text-emerald-600 text-xs font-bold ml-1">({t('markets_latest', 'Latest')})</span> : ''}

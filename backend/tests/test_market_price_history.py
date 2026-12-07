@@ -955,7 +955,9 @@ def test_ceda_historical_backfill_aggregation_outliers_and_live_preservation(mar
     )
     assert stats["valid_daily"] == 6
     assert stats["outliers_dropped"] == 1
-    assert len(monthly) == 2
+    assert stats["months_output"] == 1
+    assert stats["recent_daily_output"] == 2
+    assert len(monthly) == 3
 
     may_2023 = monthly[0]
     assert may_2023["commodity"] == "Areca Nut (Chali)"
@@ -965,9 +967,13 @@ def test_ceda_historical_backfill_aggregation_outliers_and_live_preservation(mar
     assert may_2023["min_price"] == 43000.0
     assert may_2023["max_price"] == 47000.0
 
-    dec_2026 = monthly[1]
-    assert dec_2026["arrival_date"] == "2026-12-06"
-    assert dec_2026["modal_price"] == 50500.0
+    dec_03 = monthly[1]
+    assert dec_03["arrival_date"] == "2026-12-03"
+    assert dec_03["modal_price"] == 50000.0
+
+    dec_06 = monthly[2]
+    assert dec_06["arrival_date"] == "2026-12-06"
+    assert dec_06["modal_price"] == 51000.0
 
     # 3. Seed an existing agmarknet_live row on 2026-12-06 at Shivamogga APMC
     db = SessionMaker()
@@ -987,7 +993,7 @@ def test_ceda_historical_backfill_aggregation_outliers_and_live_preservation(mar
     finally:
         db.close()
 
-    # 4. Ingest historical monthly records via /api/markets/ingest-agmarknet with source=ceda_agmarknet_historical
+    # 4. Ingest historical + recent daily records via /api/markets/ingest-agmarknet with source=ceda_agmarknet_historical
     resp = client.post(
         "/api/markets/ingest-agmarknet",
         json={
@@ -1001,7 +1007,7 @@ def test_ceda_historical_backfill_aggregation_outliers_and_live_preservation(mar
     assert resp.status_code == 200
     body = resp.json()
     assert body["source"] == "ceda_agmarknet_historical"
-    assert body["synced_count"] == 1  # Only May 2023 upserted; 2026-12-06 live row preserved
+    assert body["synced_count"] == 2  # May 2023 + Dec 3 upserted; Dec 6 live row preserved
 
     db = SessionMaker()
     try:
@@ -1035,10 +1041,121 @@ def test_ceda_historical_backfill_aggregation_outliers_and_live_preservation(mar
     finally:
         db.close()
 
-    # 5. Verify /api/markets/history returns both the 2023 historical month and 2026 live date
+    # 5. Verify /api/markets/history returns both the 2023 historical month and 2026 daily dates
     hist_resp = client.get("/api/markets/history", params={"commodity": "Areca Nut (Chali)", "sync_live": False})
     assert hist_resp.status_code == 200
     h_json = hist_resp.json()
     assert h_json["has_real_data"] is True
-    assert h_json["recorded_dates_count"] == 2
+    assert h_json["recorded_dates_count"] == 3
     assert [m["label"] for m in h_json["monthly_history"]] == ["May '23", "Dec '26"]
+    assert [d["date"] for d in h_json["daily_30d"]] == ["2026-12-03", "2026-12-06"]
+
+
+def test_daily_30d_momentum_15d_and_multi_apmc_latest_mandis(markets_test_env, monkeypatch):
+    """GET /api/markets/history and /api/markets/{commodity} return 30D daily series, 15D momentum, and all latest APMCs."""
+    from datetime import timedelta
+    from scripts import backfill_historical_agmarknet as backfill
+
+    client, _SessionMaker = markets_test_env
+    monkeypatch.setattr(config, "DATA_GOV_API_KEY", "test-momentum-key")
+
+    # Verify backfill preserves multi-APMC daily rows in the recent 30-day window without collapsing
+    start_day = date(2026, 11, 10)
+    recent_ceda_rows = []
+    for offset in range(28):
+        d = start_day + timedelta(days=offset)
+        base_p = 44000.0 + offset * 300.0  # Rising trend up to 52,100
+        recent_ceda_rows.append({
+            "date": d.isoformat(),
+            "market": "Shivamogga APMC",
+            "district": "Shivamogga",
+            "min_price": base_p - 1500.0,
+            "max_price": base_p + 1500.0,
+            "modal_price": base_p,
+        })
+    # Add 2 more Karnataka APMCs on the latest day (2026-12-07)
+    latest_d_str = (start_day + timedelta(days=27)).isoformat()
+    recent_ceda_rows.extend([
+        {
+            "date": latest_d_str,
+            "market": "Sirsi APMC",
+            "district": "Uttara Kannada",
+            "min_price": 51000.0,
+            "max_price": 55200.0,
+            "modal_price": 53800.0,
+        },
+        {
+            "date": latest_d_str,
+            "market": "Channagiri APMC",
+            "district": "Davanagere",
+            "min_price": 49500.0,
+            "max_price": 53100.0,
+            "modal_price": 51600.0,
+        },
+    ])
+    # Also include an older >60-day historical month that must be excluded from daily_30d
+    recent_ceda_rows.append({
+        "date": "2024-03-10",
+        "min_price": 38000.0,
+        "max_price": 41000.0,
+        "modal_price": 39500.0,
+    })
+
+    prepared, stats = backfill.aggregate_daily_records_to_monthly(
+        raw_records=recent_ceda_rows,
+        commodity_label="Arecanut",
+        state="Karnataka",
+        to_date=date(2026, 12, 7),
+        recent_cutoff_days=60,
+    )
+    assert stats["months_output"] == 1
+    assert stats["recent_daily_output"] == 30  # 28 days at Shivamogga + 2 extra APMCs on latest day
+
+    resp = client.post(
+        "/api/markets/ingest-agmarknet",
+        json={
+            "state": "Karnataka",
+            "source": "ceda_agmarknet_historical",
+            "upstream_source": "ceda_agmarknet",
+            "records": prepared,
+        },
+        headers={"X-Sync-Key": "test-momentum-key"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["synced_count"] == 31
+
+    # Query /api/markets/history
+    hist_resp = client.get("/api/markets/history", params={"commodity": "Areca Nut (Chali)", "sync_live": False})
+    assert hist_resp.status_code == 200
+    h = hist_resp.json()
+
+    assert len(h["daily_30d"]) == 28  # 28 daily dates, 2024-03-15 monthly aggregate excluded
+    assert h["daily_30d"][0]["date"] == "2026-11-10"
+    assert h["daily_30d"][-1]["date"] == latest_d_str
+    assert h["daily_30d"][-1]["market_count"] == 3
+
+    assert len(h["latest_mandis"]) == 3
+    assert [m["market_name"] for m in h["latest_mandis"]] == [
+        "Sirsi APMC",
+        "Shivamogga APMC",
+        "Channagiri APMC",
+    ]
+
+    mom = h["momentum_15d"]
+    assert mom["has_data"] is True
+    assert mom["days_15d"] == 15
+    assert mom["days_30d"] == 28
+    assert mom["high_15d"] > mom["low_15d"]
+    assert mom["pct_change_15d"] > 0
+    assert mom["signal"] == "sell"
+    assert mom["action_label"] == "Favorable to Sell"
+
+    # Query /api/markets/Areca analytics endpoint
+    a_resp = client.get("/api/markets/Areca", params={"language": "en-IN"})
+    assert a_resp.status_code == 200
+    a = a_resp.json()
+    assert len(a["daily_30d"]) == 28
+    assert len(a["latest_mandis"]) == 3
+    assert len(a["cross_mandi_comparison"]) == 3
+    assert a["momentum_15d"]["signal"] == "sell"
+    assert a["best_mandi"] == "Sirsi APMC"

@@ -27,7 +27,8 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
   const [selectedCommodity, setSelectedCommodity] = useState(defaultCommodity)
   const [analytics, setAnalytics] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [chartView, setChartView] = useState('apmc_comparison') // 'apmc_comparison' or 'recorded_history'
+  const [chartView, setChartView] = useState('daily_recent') // 'daily_recent', 'apmc_comparison', or 'recorded_history'
+  const [dayWindow, setDayWindow] = useState(30)
   const [activeCategory, setActiveCategory] = useState('all')
   const [search, setSearch] = useState('')
 
@@ -49,7 +50,35 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
         }
       })
       .catch(() => {})
-    return () => { active = false }
+    const recentDailyTableRows = React.useMemo(() => {
+    const src = analytics?.daily_30d
+    if (src && src.length > 0) {
+      return [...src].slice(-dayWindow).reverse().map((pt, idx) => ({
+        day_offset: idx,
+        date: pt.display_date || pt.date,
+        iso_date: pt.date,
+        min_price: pt.min_price_inr,
+        max_price: pt.max_price_inr,
+        modal_price: pt.modal_price_inr,
+        market_count: pt.market_count,
+        source: pt.source,
+      }))
+    }
+    return analytics?.two_week_history || []
+  }, [analytics?.daily_30d, analytics?.two_week_history, dayWindow])
+
+  const mom = analytics?.momentum_15d || {}
+  const trend15dPct = mom.has_data && mom.pct_change_15d != null ? mom.pct_change_15d : analytics?.commodity?.change_pct
+  const trend15dUp = Number(trend15dPct) > 0
+  const trend15dDown = Number(trend15dPct) < 0
+  const sellWaitTone =
+    mom.signal === 'sell'
+      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+      : mom.signal === 'hold'
+      ? 'bg-amber-50 border-amber-200 text-amber-950'
+      : 'bg-purple-50 border-purple-100 text-purple-950'
+
+  return () => { active = false }
   }, [location?.state, location?.district, location?.location_name, location?.lat, location?.lon, lang])
 
   // Load analytics for selected commodity
@@ -75,7 +104,35 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
         if (!active) return
         setLoading(false)
       })
-    return () => { active = false }
+    const recentDailyTableRows = React.useMemo(() => {
+    const src = analytics?.daily_30d
+    if (src && src.length > 0) {
+      return [...src].slice(-dayWindow).reverse().map((pt, idx) => ({
+        day_offset: idx,
+        date: pt.display_date || pt.date,
+        iso_date: pt.date,
+        min_price: pt.min_price_inr,
+        max_price: pt.max_price_inr,
+        modal_price: pt.modal_price_inr,
+        market_count: pt.market_count,
+        source: pt.source,
+      }))
+    }
+    return analytics?.two_week_history || []
+  }, [analytics?.daily_30d, analytics?.two_week_history, dayWindow])
+
+  const mom = analytics?.momentum_15d || {}
+  const trend15dPct = mom.has_data && mom.pct_change_15d != null ? mom.pct_change_15d : analytics?.commodity?.change_pct
+  const trend15dUp = Number(trend15dPct) > 0
+  const trend15dDown = Number(trend15dPct) < 0
+  const sellWaitTone =
+    mom.signal === 'sell'
+      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+      : mom.signal === 'hold'
+      ? 'bg-amber-50 border-amber-200 text-amber-950'
+      : 'bg-purple-50 border-purple-100 text-purple-950'
+
+  return () => { active = false }
   }, [selectedCommodity, location?.state, location?.district, location?.location_name, location?.lat, location?.lon, lang])
 
   const filteredCommodities = commodities.filter(c => {
@@ -129,6 +186,34 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
     return dateStr
   }
 
+  const recentDailyTableRows = React.useMemo(() => {
+    const src = analytics?.daily_30d
+    if (src && src.length > 0) {
+      return [...src].slice(-dayWindow).reverse().map((pt, idx) => ({
+        day_offset: idx,
+        date: pt.display_date || pt.date,
+        iso_date: pt.date,
+        min_price: pt.min_price_inr,
+        max_price: pt.max_price_inr,
+        modal_price: pt.modal_price_inr,
+        market_count: pt.market_count,
+        source: pt.source,
+      }))
+    }
+    return analytics?.two_week_history || []
+  }, [analytics?.daily_30d, analytics?.two_week_history, dayWindow])
+
+  const mom = analytics?.momentum_15d || {}
+  const trend15dPct = mom.has_data && mom.pct_change_15d != null ? mom.pct_change_15d : analytics?.commodity?.change_pct
+  const trend15dUp = Number(trend15dPct) > 0
+  const trend15dDown = Number(trend15dPct) < 0
+  const sellWaitTone =
+    mom.signal === 'sell'
+      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+      : mom.signal === 'hold'
+      ? 'bg-amber-50 border-amber-200 text-amber-950'
+      : 'bg-purple-50 border-purple-100 text-purple-950'
+
   return (
     <div className="px-2.5 sm:px-6 py-4 space-y-5 max-w-4xl mx-auto">
       {/* Page Header */}
@@ -164,7 +249,35 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
             ? commodities.length
             : commodities.filter(c => c.category === cat.id).length
           const isCatActive = activeCategory === cat.id
-          return (
+          const recentDailyTableRows = React.useMemo(() => {
+    const src = analytics?.daily_30d
+    if (src && src.length > 0) {
+      return [...src].slice(-dayWindow).reverse().map((pt, idx) => ({
+        day_offset: idx,
+        date: pt.display_date || pt.date,
+        iso_date: pt.date,
+        min_price: pt.min_price_inr,
+        max_price: pt.max_price_inr,
+        modal_price: pt.modal_price_inr,
+        market_count: pt.market_count,
+        source: pt.source,
+      }))
+    }
+    return analytics?.two_week_history || []
+  }, [analytics?.daily_30d, analytics?.two_week_history, dayWindow])
+
+  const mom = analytics?.momentum_15d || {}
+  const trend15dPct = mom.has_data && mom.pct_change_15d != null ? mom.pct_change_15d : analytics?.commodity?.change_pct
+  const trend15dUp = Number(trend15dPct) > 0
+  const trend15dDown = Number(trend15dPct) < 0
+  const sellWaitTone =
+    mom.signal === 'sell'
+      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+      : mom.signal === 'hold'
+      ? 'bg-amber-50 border-amber-200 text-amber-950'
+      : 'bg-purple-50 border-purple-100 text-purple-950'
+
+  return (
             <button
               key={cat.id}
               onClick={() => handleCategoryChange(cat.id)}
@@ -199,7 +312,35 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
           const shortUnit = c.unit === 'tonne'
             ? `/${getUnitLabel('tonne')}`
             : `/${getUnitLabel('q')}`
-          return (
+          const recentDailyTableRows = React.useMemo(() => {
+    const src = analytics?.daily_30d
+    if (src && src.length > 0) {
+      return [...src].slice(-dayWindow).reverse().map((pt, idx) => ({
+        day_offset: idx,
+        date: pt.display_date || pt.date,
+        iso_date: pt.date,
+        min_price: pt.min_price_inr,
+        max_price: pt.max_price_inr,
+        modal_price: pt.modal_price_inr,
+        market_count: pt.market_count,
+        source: pt.source,
+      }))
+    }
+    return analytics?.two_week_history || []
+  }, [analytics?.daily_30d, analytics?.two_week_history, dayWindow])
+
+  const mom = analytics?.momentum_15d || {}
+  const trend15dPct = mom.has_data && mom.pct_change_15d != null ? mom.pct_change_15d : analytics?.commodity?.change_pct
+  const trend15dUp = Number(trend15dPct) > 0
+  const trend15dDown = Number(trend15dPct) < 0
+  const sellWaitTone =
+    mom.signal === 'sell'
+      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+      : mom.signal === 'hold'
+      ? 'bg-amber-50 border-amber-200 text-amber-950'
+      : 'bg-purple-50 border-purple-100 text-purple-950'
+
+  return (
             <button
               key={c.id || c.name}
               onClick={() => setSelectedCommodity(c.name)}
@@ -235,7 +376,7 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
         <div className="text-center py-12 text-gray-400">{t('markets_load_failed', 'Failed to load analytics data.')}</div>
       ) : (
         <>
-          {/* Key Metric Highlights (Computed Dynamically from Real Fetched Mandi Records) */}
+          {/* Key Metric Highlights (15D Trend %, 15D High/Low, Top Mandi & Spread, Sell vs. Wait) */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4">
               <span className="text-[11px] font-bold text-emerald-800 uppercase tracking-wide">
@@ -249,9 +390,9 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
                   : '—'}
               </p>
               <div className="flex items-center gap-1.5 mt-1 text-xs">
-                {analytics.recorded_dates_count >= 2 ? (
-                  <span className={`font-semibold ${analytics.commodity.trend === 'up' ? 'text-emerald-700' : analytics.commodity.trend === 'down' ? 'text-red-600' : 'text-gray-600'}`}>
-                    {analytics.commodity.trend === 'up' ? '▲ +' : analytics.commodity.trend === 'down' ? '▼ -' : '— '}{Math.abs(analytics.commodity.change_pct)}%
+                {mom.days_15d >= 2 || analytics.recorded_dates_count >= 2 ? (
+                  <span className={`font-semibold ${trend15dUp ? 'text-emerald-700' : trend15dDown ? 'text-red-600' : 'text-gray-600'}`}>
+                    15D: {trend15dUp ? '▲ +' : trend15dDown ? '▼ -' : '— '}{Math.abs(Number(trend15dPct || 0))}%
                   </span>
                 ) : (
                   <span className="text-emerald-700 font-medium">
@@ -260,6 +401,22 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
                 )}
                 <span className="text-gray-500 font-medium">₹/{localizedActiveUnit}</span>
               </div>
+            </div>
+
+            <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4">
+              <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wide">
+                {t('markets_15d_high_low', '15-Day High / Low')}
+              </span>
+              <p className="text-lg sm:text-xl font-black text-amber-950 mt-1 truncate">
+                {mom.high_15d != null && mom.low_15d != null
+                  ? `${CURRENCY}${mom.high_15d.toLocaleString('en-IN')} / ${CURRENCY}${mom.low_15d.toLocaleString('en-IN')}`
+                  : '—'}
+              </p>
+              <p className="text-[11px] text-amber-800 mt-1 truncate">
+                {analytics.min_max_spread != null
+                  ? `${t('markets_spread_short', 'Spread')}: ${CURRENCY}${analytics.min_max_spread.toLocaleString('en-IN')}`
+                  : t('markets_no_spread_yet', 'Sync live rates to compute')}
+              </p>
             </div>
 
             <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4">
@@ -276,30 +433,14 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
               </p>
             </div>
 
-            <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4">
-              <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wide">
-                {t('markets_min_max_spread', 'Min–Max Spread')}
+            <div className={`border rounded-2xl p-4 ${sellWaitTone}`}>
+              <span className="text-[11px] font-bold uppercase tracking-wide opacity-80">
+                {t('markets_sell_vs_wait', 'Sell vs. Wait Advisory')}
               </span>
-              <p className="text-xl font-black text-amber-950 mt-1">
-                {analytics.min_max_spread != null
-                  ? `${CURRENCY}${analytics.min_max_spread.toLocaleString('en-IN')}`
-                  : '—'}
+              <p className="text-sm font-bold mt-1 truncate">
+                {mom.action_label || analytics.selling_advisory?.best_selling_window || t('markets_awaiting_sync', 'Awaiting Sync')}
               </p>
-              <p className="text-[11px] text-amber-800 mt-1 truncate">
-                {analytics.state_min_price != null && analytics.state_max_price != null
-                  ? `${CURRENCY}${analytics.state_min_price.toLocaleString('en-IN')} – ${CURRENCY}${analytics.state_max_price.toLocaleString('en-IN')}`
-                  : t('markets_no_spread_yet', 'Sync live rates to compute')}
-              </p>
-            </div>
-
-            <div className="bg-purple-50 border border-purple-100 rounded-2xl p-4">
-              <span className="text-[11px] font-bold text-purple-800 uppercase tracking-wide">
-                {t('markets_farmer_selling_advisory', 'Farmer Selling Advisory')}
-              </span>
-              <p className="text-sm font-bold text-purple-950 mt-1 truncate">
-                {analytics.selling_advisory?.best_selling_window || t('markets_awaiting_sync', 'Awaiting Sync')}
-              </p>
-              <p className="text-[11px] text-purple-700 mt-1">
+              <p className="text-[11px] mt-1 opacity-85 truncate">
                 {analytics.cross_mandi_comparison?.length
                   ? `${analytics.cross_mandi_comparison.length} ${t('markets_apmcs_reporting', 'APMC(s) reporting')}`
                   : t('markets_awaiting_sync', 'Awaiting Sync')}
@@ -307,19 +448,24 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
             </div>
           </div>
 
-          {/* PANEL 1: Real APMC Comparison & Recorded Price History */}
+          {/* PANEL 1: Past 15-30 Days Daily Trend (Default), Across APMCs, & 6-Year Trend */}
           <SeasonalPriceChart
             chartView={chartView}
             onChartViewChange={setChartView}
+            dayWindow={dayWindow}
+            onDayWindowChange={setDayWindow}
             stateName={localizedRegionTitle}
             unitLabel={localizedActiveUnit}
             crossMandiComparison={analytics.cross_mandi_comparison}
+            daily30d={analytics.daily_30d}
+            monthlyHistory={analytics.monthly_history}
             recordedHistory={analytics.recorded_history}
             recordedDatesCount={analytics.recorded_dates_count}
             firstRecordedDate={analytics.first_recorded_date}
             latestRecordedDate={analytics.latest_recorded_date}
             trackingNotice={analytics.tracking_notice}
             sellingAdvisory={analytics.selling_advisory}
+            momentum15d={analytics.momentum_15d}
             dataSource={analytics.data_source}
             hasLiveSync={analytics.has_live_sync}
           />
@@ -338,9 +484,16 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
                     .replace('{unit}', localizedActiveUnit)}
                 </p>
               </div>
-              <span className="text-xs bg-blue-100 text-blue-800 px-2.5 py-0.5 rounded-full font-semibold">
-                {analytics.data_source || t('markets_agmarknet_badge', 'Agmarknet')}
-              </span>
+              <div className="flex items-center gap-2">
+                {analytics.cross_mandi_comparison?.length > 0 && (
+                  <span className="text-xs bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full font-semibold">
+                    {analytics.cross_mandi_comparison.length} {t('markets_apmcs_label', 'APMCs')}
+                  </span>
+                )}
+                <span className="text-xs bg-blue-100 text-blue-800 px-2.5 py-0.5 rounded-full font-semibold">
+                  {analytics.data_source || t('markets_agmarknet_badge', 'Agmarknet')}
+                </span>
+              </div>
             </div>
 
             {!analytics.cross_mandi_comparison?.length ? (
@@ -415,7 +568,7 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
               </div>
             )}
 
-            {analytics.two_week_history?.length > 0 && (
+            {recentDailyTableRows.length > 0 && (
               <div className="overflow-x-auto">
                 <table className="w-full text-xs sm:text-sm">
                   <thead>
@@ -428,7 +581,7 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
-                    {analytics.two_week_history.map((h, i) => (
+                    {recentDailyTableRows.map((h, i) => (
                       <tr key={h.iso_date || h.day_offset} className="hover:bg-gray-50">
                         <td className="py-2.5 px-3 font-medium text-gray-700">
                           {formatHistoryDate(h.date)} {i === 0 ? <span className="text-emerald-600 text-xs font-bold ml-1">({t('markets_latest', 'Latest')})</span> : ''}

@@ -383,8 +383,10 @@ def get_commodity_analytics(
         sync_live=False,
     )
     recorded_history = history_bundle["history"]
+    daily_30d = history_bundle.get("daily_30d") or []
     monthly_history = history_bundle["monthly_history"]
     latest_mandis = history_bundle["latest_mandi_rates"]
+    momentum_15d = history_bundle.get("momentum_15d") or {}
     has_real_data = bool(history_bundle.get("has_real_data"))
     has_live_sync = bool(history_bundle.get("has_live_sync") or agmarknet_live)
 
@@ -451,7 +453,8 @@ def get_commodity_analytics(
         commodity_dict["trend"] = "stable"
         commodity_dict["change_pct"] = 0.0
 
-    # Real recorded daily observations (up to 14 most recent real dates, newest first)
+    # Real recorded daily observations (newest first, up to 14/30 recent daily dates)
+    recent_source_pts = daily_30d if daily_30d else recorded_history
     two_week_data = [
         {
             "day_offset": idx,
@@ -463,7 +466,7 @@ def get_commodity_analytics(
             "market_count": pt["market_count"],
             "source": pt["source"],
         }
-        for idx, pt in enumerate(reversed(recorded_history[-14:]))
+        for idx, pt in enumerate(reversed(recent_source_pts[-14:]))
     ]
 
     # Dynamic Farmer Selling Advisory grounded strictly in the real fetched mandi records
@@ -501,6 +504,9 @@ def get_commodity_analytics(
         "state_max_price": state_max_price,
         "min_max_spread": min_max_spread,
         "two_week_history": two_week_data,
+        "daily_30d": daily_30d,
+        "latest_mandis": latest_mandis,
+        "momentum_15d": momentum_15d,
         "recorded_history": recorded_history,
         "monthly_history": monthly_history,
         "first_recorded_date": history_bundle.get("first_recorded_date"),

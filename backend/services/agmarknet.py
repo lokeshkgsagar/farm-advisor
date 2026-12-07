@@ -1198,6 +1198,99 @@ def sync_if_stale(
     return fetch_and_sync_agmarknet_prices(db=db, state=state, limit=500)
 
 
+def _compute_momentum_15d(
+    daily_30d: List[Dict[str, Any]],
+    unit: str = "quintal",
+) -> Dict[str, Any]:
+    """
+    Compute real 15-day price momentum (pct_change_15d, high_15d, low_15d) and a
+    Sell vs. Hold insight from where today's modal price sits in the 15-30 day range.
+    """
+    if not daily_30d:
+        return {
+            "has_data": False,
+            "days_15d": 0,
+            "days_30d": 0,
+            "latest_date": None,
+            "latest_modal": None,
+            "pct_change_15d": None,
+            "high_15d": None,
+            "low_15d": None,
+            "high_30d": None,
+            "low_30d": None,
+            "range_position_pct": None,
+            "signal": "awaiting_data",
+            "action_label": "Awaiting Daily Data",
+            "insight": "Sync live Agmarknet daily prices to compute 15-day price momentum and Sell/Hold guidance.",
+        }
+
+    window_15d = daily_30d[-15:]
+    latest_pt = window_15d[-1]
+    first_15d = window_15d[0]
+    latest_modal = round(float(latest_pt["modal_price_inr"]), 1)
+
+    modals_15d = [float(p["modal_price_inr"]) for p in window_15d]
+    modals_30d = [float(p["modal_price_inr"]) for p in daily_30d]
+    high_15d = round(max(modals_15d), 1)
+    low_15d = round(min(modals_15d), 1)
+    high_30d = round(max(modals_30d), 1)
+    low_30d = round(min(modals_30d), 1)
+
+    base_15d = float(first_15d["modal_price_inr"])
+    pct_change_15d = round(((latest_modal - base_15d) / base_15d) * 100, 1) if (len(window_15d) >= 2 and base_15d > 0) else 0.0
+
+    span_30d = high_30d - low_30d
+    range_pos = round(((latest_modal - low_30d) / span_30d) * 100, 1) if span_30d > 0 else 50.0
+
+    if len(daily_30d) < 2:
+        signal = "tracking"
+        action_label = "Building Daily Trend"
+        insight = (
+            f"Latest modal rate is ₹{latest_modal:,.0f}/{unit} on {latest_pt['date']}. "
+            "Hold vs. Sell momentum activates once 2+ daily trading dates are recorded."
+        )
+    elif range_pos >= 75.0 or (pct_change_15d >= 3.0 and range_pos >= 65.0):
+        signal = "sell"
+        action_label = "Favorable to Sell"
+        insight = (
+            f"Today's modal price (₹{latest_modal:,.0f}/{unit}) is in the upper {range_pos:.0f}% of the "
+            f"{len(daily_30d)}-day range (₹{low_30d:,.0f}–₹{high_30d:,.0f}) with {pct_change_15d:+.1f}% 15-day momentum — "
+            "strong window to sell graded lots at top-paying APMCs."
+        )
+    elif range_pos <= 30.0 or (pct_change_15d <= -3.0 and range_pos <= 40.0):
+        signal = "hold"
+        action_label = "Hold if Storable"
+        insight = (
+            f"Today's modal price (₹{latest_modal:,.0f}/{unit}) is in the lower {range_pos:.0f}% of the "
+            f"{len(daily_30d)}-day range (₹{low_30d:,.0f}–₹{high_30d:,.0f}) ({pct_change_15d:+.1f}% over 15D) — "
+            "consider holding dry, storable produce for a market rebound."
+        )
+    else:
+        signal = "neutral"
+        action_label = "Sell Gradually / Watch"
+        insight = (
+            f"Today's modal price (₹{latest_modal:,.0f}/{unit}) sits mid-range ({range_pos:.0f}% of "
+            f"₹{low_30d:,.0f}–₹{high_30d:,.0f}, {pct_change_15d:+.1f}% over 15D) — stagger sales to higher-bidding APMCs."
+        )
+
+    return {
+        "has_data": True,
+        "days_15d": len(window_15d),
+        "days_30d": len(daily_30d),
+        "latest_date": latest_pt["date"],
+        "latest_modal": latest_modal,
+        "pct_change_15d": pct_change_15d,
+        "high_15d": high_15d,
+        "low_15d": low_15d,
+        "high_30d": high_30d,
+        "low_30d": low_30d,
+        "range_position_pct": range_pos,
+        "signal": signal,
+        "action_label": action_label,
+        "insight": insight,
+    }
+
+
 def get_market_price_history_series(
     db: Session,
     commodity_name: str,
@@ -1285,6 +1378,7 @@ def get_market_price_history_series(
         history.append({
             "date": d.isoformat(),
             "label": d.strftime("%d %b %y"),
+            "short_label": d.strftime("%d %b"),
             "display_date": d.strftime("%d %b %Y"),
             "year": d.year,
             "month": d.month,
@@ -1369,6 +1463,20 @@ def get_market_price_history_series(
         tracking_notice = None
 
     primary_market = latest_mandi_rates[0]["market_name"] if latest_mandi_rates else None
+    unit_val = cat_entry.get("unit", "quintal") if cat_entry else "quintal"
+
+    # Recent daily series (last 30 recorded daily dates within 60 days of latest date, excluding older monthly averages)
+    daily_30d: List[Dict[str, Any]] = []
+    if sorted_dates:
+        latest_d = sorted_dates[-1]
+        daily_cutoff = latest_d - timedelta(days=60)
+        daily_30d = [
+            pt
+            for pt in history
+            if date.fromisoformat(pt["date"]) >= daily_cutoff
+        ][-30:]
+
+    momentum_15d = _compute_momentum_15d(daily_30d, unit=unit_val)
 
     return {
         "commodity": canonical,
@@ -1383,6 +1491,9 @@ def get_market_price_history_series(
         "recorded_dates_count": recorded_dates_count,
         "tracking_notice": tracking_notice,
         "latest_mandi_rates": latest_mandi_rates,
+        "latest_mandis": latest_mandi_rates,
+        "daily_30d": daily_30d,
+        "momentum_15d": momentum_15d,
         "history": history,
         "monthly_history": monthly_history,
     }
