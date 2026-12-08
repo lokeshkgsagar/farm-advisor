@@ -810,3 +810,31 @@ class DailyAlertDispatchLog(Base):
     scheme_code = Column(String(150), nullable=True)
     delivery_status = Column(String(50), nullable=False, default="dispatched")
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+# ============================================================================
+# ANONYMIZED AGRI-INPUT DEMAND & OUTBREAK INTELLIGENCE
+# ============================================================================
+
+class AgriDemandSignal(Base):
+    """
+    Anonymized demand and crop-health intelligence captured from scans, voice/text
+    queries, and WhatsApp interactions. Strictly excludes all farmer PII (no
+    user IDs, names, phone numbers, coordinates, or raw user text).
+    """
+
+    __tablename__ = "agri_demand_signals"
+    __table_args__ = (
+        Index("ix_agri_demand_signals_district_crop_created", "district", "crop_name", "created_at"),
+        Index("ix_agri_demand_signals_district_created", "district", "created_at"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    signal_source = Column(String(64), nullable=False, index=True)
+    crop_name = Column(String(150), nullable=True, index=True)
+    detected_issue_or_topic = Column(String(200), nullable=True, index=True)
+    input_category = Column(String(64), nullable=True, index=True)
+    recommended_molecule_or_product = Column(String(250), nullable=True)
+    district = Column(String(150), nullable=True, index=True)
+    taluk = Column(String(150), nullable=True, index=True)
+    created_at = Column(DateTime, nullable=False, default=utc_now, index=True)

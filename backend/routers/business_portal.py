@@ -7,7 +7,7 @@ Supports:
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from database import get_db, utc_now
 import models
 from routers.auth import require_role
+from services import demand_intelligence
 
 router = APIRouter(prefix="/api", tags=["shop-inventory"])
 
@@ -351,6 +352,7 @@ def query_ranked_shop_offers(
 
 @router.get("/catalog/search-offers")
 def search_catalog_offers(
+    background_tasks: BackgroundTasks,
     q: Optional[str] = Query(None, description="Search tool, machine, brand, or shop name"),
     district: Optional[str] = Query(None, description="Filter by seller district/city"),
     category: Optional[str] = Query(None, description="Filter by category: machinery, tools, water_pump, inputs"),
@@ -369,6 +371,13 @@ def search_catalog_offers(
         district=district,
         category=category,
     )
+    if q and q.strip():
+        background_tasks.add_task(
+            demand_intelligence.record_query_signal_bg,
+            signal_source="text_search",
+            query_text=q.strip(),
+            district=district,
+        )
     return {
         "total": len(offers),
         "offers": offers,

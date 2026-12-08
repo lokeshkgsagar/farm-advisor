@@ -3323,6 +3323,67 @@ def seed_shop_inventory(db):
     db.commit()
 
 
+def seed_agri_demand_signals(db):
+    """Seed realistic anonymized demand & outbreak signals when table is empty (no PII)."""
+    if db.query(models.AgriDemandSignal).count() > 0:
+        return
+
+    now = utc_now()
+    rows = []
+
+    def _add_batch(
+        count: int,
+        days_ago_list: list[int],
+        signal_source: str,
+        crop_name: str,
+        issue: str,
+        input_category: str,
+        molecule: str,
+        district: str,
+        taluk: str,
+    ):
+        for i in range(count):
+            d_ago = days_ago_list[i % len(days_ago_list)]
+            rows.append(
+                models.AgriDemandSignal(
+                    signal_source=signal_source,
+                    crop_name=crop_name,
+                    detected_issue_or_topic=issue,
+                    input_category=input_category,
+                    recommended_molecule_or_product=molecule,
+                    district=district,
+                    taluk=taluk,
+                    created_at=now - timedelta(days=d_ago, hours=(i * 3) % 20),
+                )
+            )
+
+    # Hassan (surging Areca Nut Koleroga & Paddy Leaf Blast + steady Neem Cake + low-vol Tomato thrips)
+    _add_batch(8, [1, 1, 2, 2, 3, 4, 5, 6], "scanner_disease", "Areca Nut", "Fruit Rot / Koleroga", "fungicide", "Bordeaux Mixture / Copper Oxychloride", "Hassan", "Sakleshpur")
+    _add_batch(6, [10, 14, 18, 22, 27, 32], "scanner_disease", "Areca Nut", "Fruit Rot / Koleroga", "fungicide", "Bordeaux Mixture / Copper Oxychloride", "Hassan", "Sakleshpur")
+    _add_batch(6, [1, 2, 3, 4, 5, 6], "whatsapp_query", "Paddy", "Leaf Blast", "fungicide", "Tricyclazole 75% WP", "Hassan", "Arkalgud")
+    _add_batch(5, [12, 16, 20, 25, 31], "voice_search", "Paddy", "Leaf Blast", "fungicide", "Tricyclazole 75% WP", "Hassan", "Arkalgud")
+    _add_batch(7, [1, 2, 3, 3, 4, 5, 6], "scanner_chemical", "Coconut", "Nitrogen Deficiency", "fertilizer", "NPK 19:19:19", "Hassan", "Arsikere")
+    _add_batch(10, [9, 12, 15, 18, 21, 24, 27, 29, 31, 34], "text_search", "Coconut", "Nitrogen Deficiency", "fertilizer", "NPK 19:19:19", "Hassan", "Arsikere")
+    _add_batch(6, [1, 2, 4, 5, 6, 6], "scanner_soil", "Areca Nut", "Low Soil Organic Matter", "manure_organic", "Neem Cake", "Hassan", "Belur")
+    _add_batch(12, [9, 11, 13, 15, 17, 19, 21, 23, 25, 28, 30, 33], "text_search", "Areca Nut", "Low Soil Organic Matter", "manure_organic", "Neem Cake", "Hassan", "Belur")
+    _add_batch(3, [1, 3, 5], "scanner_disease", "Tomato", "Sucking Pests (Thrips/Aphids)", "insecticide", "Imidacloprid 17.8% SL", "Hassan", "Channarayapatna")
+
+    # Shivamogga (Areca Nut Koleroga & Ginger Rhizome Rot surge)
+    _add_batch(9, [1, 1, 2, 2, 3, 4, 4, 5, 6], "scanner_disease", "Areca Nut", "Fruit Rot / Koleroga", "fungicide", "Bordeaux Mixture / Copper Oxychloride", "Shivamogga", "Sagara")
+    _add_batch(7, [10, 14, 18, 22, 26, 30, 34], "whatsapp_query", "Areca Nut", "Fruit Rot / Koleroga", "fungicide", "Bordeaux Mixture / Copper Oxychloride", "Shivamogga", "Thirthahalli")
+    _add_batch(6, [1, 2, 3, 4, 5, 6], "scanner_disease", "Ginger", "Root / Rhizome Rot", "fungicide", "Metalaxyl + Mancozeb", "Shivamogga", "Sagara")
+    _add_batch(5, [11, 16, 21, 26, 32], "voice_search", "Ginger", "Root / Rhizome Rot", "fungicide", "Metalaxyl + Mancozeb", "Shivamogga", "Sagara")
+
+    # Dharwad (Onion / Chilli Blight & Fertilizer demand)
+    _add_batch(7, [1, 2, 2, 3, 4, 5, 6], "scanner_disease", "Chilli", "Sucking Pests (Thrips/Aphids)", "insecticide", "Imidacloprid 17.8% SL", "Dharwad", "Hubballi")
+    _add_batch(6, [10, 15, 20, 24, 29, 33], "text_search", "Chilli", "Sucking Pests (Thrips/Aphids)", "insecticide", "Imidacloprid 17.8% SL", "Dharwad", "Hubballi")
+    _add_batch(5, [1, 2, 4, 5, 6], "scanner_chemical", "Onion", "Early / Late Blight", "fungicide", "Mancozeb 75% WP", "Dharwad", "Dharwad")
+    _add_batch(6, [11, 15, 19, 23, 28, 33], "whatsapp_query", "Onion", "Early / Late Blight", "fungicide", "Mancozeb 75% WP", "Dharwad", "Dharwad")
+
+    db.add_all(rows)
+    db.commit()
+
+
 def seed():
     db = SessionLocal()
     try:
@@ -3342,6 +3403,7 @@ def seed():
         seed_wealth_plan_profile(db)
         seed_catalog_and_success_rates(db)
         seed_shop_inventory(db)
+        seed_agri_demand_signals(db)
         print("✅ Farm Advisor Sprint 1, 2, 3 & 5 database successfully seeded!")
     finally:
         db.close()

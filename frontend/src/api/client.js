@@ -382,6 +382,18 @@ export const catalogOffersApi = {
     }),
 }
 
+export const insightsApi = {
+  getDemandRadar: ({ district, taluk, days = 15, seller_user_id } = {}) =>
+    api.get('/insights/demand-radar', {
+      params: {
+        ...(district && district !== 'ALL' ? { district } : {}),
+        ...(taluk ? { taluk } : {}),
+        days,
+        ...(seller_user_id ? { seller_user_id } : {}),
+      },
+    }),
+}
+
 export const livestockPetsApi = {
   getListings: ({ category, min_price, max_price, sort_by } = {}) =>
     api.get('/livestock-pets', {

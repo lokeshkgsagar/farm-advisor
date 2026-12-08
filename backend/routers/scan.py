@@ -11,7 +11,7 @@ import logging
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 import config
@@ -19,6 +19,7 @@ import database
 import language_config
 import location_service
 import scheme_service
+from services import demand_intelligence
 
 logger = logging.getLogger("scan")
 
@@ -1014,6 +1015,7 @@ def get_scan_modes():
 @router.post("")
 @router.post("/")
 async def scan_image(
+    background_tasks: BackgroundTasks,
     file: Optional[UploadFile] = File(None),
     image: Optional[UploadFile] = File(None),
     mode: str = Form("auto"),
@@ -1049,7 +1051,7 @@ async def scan_image(
     effective_question = question or caption
 
     try:
-        return process_scan_bytes(
+        response_payload = process_scan_bytes(
             image_bytes=image_bytes,
             mode=norm_mode,
             filename=filename,
@@ -1060,6 +1062,17 @@ async def scan_image(
             location_name=location_name,
             user_id=user_id,
         )
+        background_tasks.add_task(
+            demand_intelligence.record_scan_signal_bg,
+            scan_payload=response_payload,
+            requested_mode=norm_mode,
+            question=effective_question,
+            lat=lat,
+            lon=lon,
+            location_name=location_name,
+            user_id=user_id,
+        )
+        return response_payload
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except RuntimeError as exc:
@@ -1248,10 +1261,22 @@ def _call_gemini_scan_followup(req: ScanFollowUpRequest) -> dict:
 
 
 @router.post("/follow-up")
-async def scan_follow_up(req: ScanFollowUpRequest):
+async def scan_follow_up(req: ScanFollowUpRequest, background_tasks: BackgroundTasks):
     """Continue a multi-turn agronomic conversation grounded in a completed Smart Crop Scanner result."""
     try:
-        return _call_gemini_scan_followup(req)
+        res = _call_gemini_scan_followup(req)
+        background_tasks.add_task(
+            demand_intelligence.record_query_signal_bg,
+            signal_source="text_search",
+            query_text=req.question,
+            response_text=res.get("reply"),
+            lat=req.lat,
+            lon=req.lon,
+            location_name=req.location_name,
+            user_id=req.user_id,
+            scan_context=json.dumps(req.scan_context or {}, ensure_ascii=False)[:1500],
+        )
+        return res
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except RuntimeError as exc:

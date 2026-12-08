@@ -16,7 +16,7 @@ from typing import Optional
 
 import edge_tts
 import httpx
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
 import config
@@ -25,6 +25,7 @@ import location_service
 import models
 import success_rate_service
 from routers import business_portal
+from services import demand_intelligence
 
 logger = logging.getLogger("voice")
 
@@ -2040,6 +2041,7 @@ async def process_voice_or_text(
 
 @router.post("/query")
 async def voice_query(
+    background_tasks: BackgroundTasks,
     audio: UploadFile = File(...),
     language: str = Form("auto"),
     browser_transcript: Optional[str] = Form(None),
@@ -2070,7 +2072,7 @@ async def voice_query(
             parsed_keyterms = [k.strip() for k in keyterms.split(",") if k.strip()]
 
     try:
-        return await process_voice_or_text(
+        res = await process_voice_or_text(
             query_text=None,
             audio_bytes=audio_bytes,
             browser_transcript=browser_transcript,
@@ -2081,6 +2083,18 @@ async def voice_query(
             location_name=location_name,
             user_id=user_id,
         )
+        if res.get("status") == "live":
+            background_tasks.add_task(
+                demand_intelligence.record_query_signal_bg,
+                signal_source="voice_search",
+                query_text=res.get("transcript") or browser_transcript,
+                response_text=res.get("response"),
+                lat=lat,
+                lon=lon,
+                location_name=(res.get("location") or {}).get("location_name") or location_name,
+                user_id=user_id,
+            )
+        return res
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except RuntimeError as exc:
@@ -2088,11 +2102,11 @@ async def voice_query(
 
 
 @router.post("/text-query")
-async def text_query(req: TextQueryRequest):
+async def text_query(req: TextQueryRequest, background_tasks: BackgroundTasks):
     """Live text-query pipeline with Gemini + location weather + cached APMC context + Sarvam TTS."""
     user_query = req.text or req.query or ""
     try:
-        return await process_voice_or_text(
+        res = await process_voice_or_text(
             query_text=user_query,
             audio_bytes=None,
             language=req.language,
@@ -2102,6 +2116,18 @@ async def text_query(req: TextQueryRequest):
             location_name=req.location_name,
             user_id=req.user_id,
         )
+        if res.get("status") == "live":
+            background_tasks.add_task(
+                demand_intelligence.record_query_signal_bg,
+                signal_source="text_search",
+                query_text=user_query,
+                response_text=res.get("response"),
+                lat=req.lat,
+                lon=req.lon,
+                location_name=(res.get("location") or {}).get("location_name") or req.location_name,
+                user_id=req.user_id,
+            )
+        return res
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except RuntimeError as exc:
@@ -2109,11 +2135,11 @@ async def text_query(req: TextQueryRequest):
 
 
 @router.post("/voice-query")
-async def voice_query_alt(req: TextQueryRequest):
+async def voice_query_alt(req: TextQueryRequest, background_tasks: BackgroundTasks):
     """Alias endpoint for text/voice queries."""
     user_query = req.text or req.query or ""
     try:
-        return await process_voice_or_text(
+        res = await process_voice_or_text(
             query_text=user_query,
             audio_bytes=None,
             language=req.language,
@@ -2123,6 +2149,18 @@ async def voice_query_alt(req: TextQueryRequest):
             location_name=req.location_name,
             user_id=req.user_id,
         )
+        if res.get("status") == "live":
+            background_tasks.add_task(
+                demand_intelligence.record_query_signal_bg,
+                signal_source="text_search",
+                query_text=user_query,
+                response_text=res.get("response"),
+                lat=req.lat,
+                lon=req.lon,
+                location_name=(res.get("location") or {}).get("location_name") or req.location_name,
+                user_id=req.user_id,
+            )
+        return res
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except RuntimeError as exc:

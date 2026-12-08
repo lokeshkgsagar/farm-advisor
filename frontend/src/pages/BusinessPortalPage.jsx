@@ -11,6 +11,7 @@ import { successRatesApi, shopInventoryApi } from '../api/client'
 import { useLocationContext } from '../context/LocationContext'
 import { useAuth } from '../context/AuthContext'
 import SuccessRateBadge from '../components/SuccessRateBadge'
+import LocalDemandRadarCard from '../components/LocalDemandRadarCard'
 
 export default function BusinessPortalPage({ portalRole = 'shop_owner' }) {
   const isShop = portalRole === 'shop_owner'
@@ -25,6 +26,7 @@ export default function BusinessPortalPage({ portalRole = 'shop_owner' }) {
   const [portalTab, setPortalTab] = useState('ledger') // 'ledger' | 'inventory'
   const [inventoryItems, setInventoryItems] = useState([])
   const [inventoryLoading, setInventoryLoading] = useState(false)
+  const [inventoryVersion, setInventoryVersion] = useState(0)
   const [subscriptionInfo, setSubscriptionInfo] = useState({
     subscription_plan: user?.subscription_plan || 'free',
     subscription_expires_at: user?.subscription_expires_at || null,
@@ -181,6 +183,7 @@ export default function BusinessPortalPage({ portalRole = 'shop_owner' }) {
         available_stock: '1',
       })
       fetchInventory()
+      setInventoryVersion((v) => v + 1)
     } catch (err) {
       setInvNotice({
         type: 'error',
@@ -196,6 +199,7 @@ export default function BusinessPortalPage({ portalRole = 'shop_owner' }) {
     try {
       await shopInventoryApi.update(itemId, patchPayload)
       fetchInventory()
+      setInventoryVersion((v) => v + 1)
     } catch (err) {
       setInvNotice({
         type: 'error',
@@ -209,9 +213,30 @@ export default function BusinessPortalPage({ portalRole = 'shop_owner' }) {
     try {
       await shopInventoryApi.remove(itemId)
       fetchInventory()
+      setInventoryVersion((v) => v + 1)
     } catch {
       // ignore
     }
+  }
+
+  const handleQuickAddToStock = (rec) => {
+    const allowedCats = new Set([
+      'fungicide', 'insecticide', 'herbicide', 'fertilizer',
+      'manure_organic', 'micronutrient', 'bio_stimulant', 'inputs',
+    ])
+    const targetCat = allowedCats.has(rec?.input_category) ? rec.input_category : 'inputs'
+    setInvForm((prev) => ({
+      ...prev,
+      item_name: rec?.recommended_molecule_or_product || '',
+      category: targetCat,
+      unit: targetCat === 'fertilizer' || targetCat === 'manure_organic' ? 'bag' : 'litre',
+      available_stock: '10',
+    }))
+    setPortalTab('inventory')
+    setInvNotice({
+      type: 'success',
+      text: `Pre-filled "${rec?.recommended_molecule_or_product}" from Local Demand Radar. Enter your selling price and save.`,
+    })
   }
 
   const handleEntitySelect = (eid) => {
@@ -499,6 +524,13 @@ export default function BusinessPortalPage({ portalRole = 'shop_owner' }) {
                   <option value="tools">Tools &amp; Sprayers</option>
                   <option value="water_pump">Water Pumps</option>
                   <option value="inputs">Agri Inputs / Pipes</option>
+                  <option value="fungicide">Fungicide</option>
+                  <option value="insecticide">Insecticide</option>
+                  <option value="herbicide">Herbicide</option>
+                  <option value="fertilizer">Fertilizer</option>
+                  <option value="manure_organic">Organic Manure</option>
+                  <option value="micronutrient">Micronutrient</option>
+                  <option value="bio_stimulant">Bio-Stimulant</option>
                 </select>
               </div>
               <div>
@@ -711,6 +743,13 @@ export default function BusinessPortalPage({ portalRole = 'shop_owner' }) {
 
       {portalTab === 'ledger' && (
       <>
+      {isShop && (
+        <LocalDemandRadarCard
+          defaultDistrict={form.district || user?.village_or_city || location?.district || 'Hassan'}
+          inventoryVersion={inventoryVersion}
+          onQuickAddToStock={handleQuickAddToStock}
+        />
+      )}
       {/* Live Public Success Rate Card for Service Provider Portal */}
       {!isShop && publicProviderProfile && (
         <div className="bg-white rounded-2xl border border-amber-200 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">

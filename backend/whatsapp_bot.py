@@ -40,6 +40,7 @@ import location_service
 import models
 import scheme_service
 from routers import scan, voice
+from services import demand_intelligence
 
 logger = logging.getLogger("whatsapp_bot")
 router = APIRouter(prefix="/api/whatsapp", tags=["whatsapp"])
@@ -2721,6 +2722,18 @@ async def _handle_rtc_image_in_land_extent_step(
     return res
 
 
+async def _dispatch_signal_bg(
+    background_tasks: Optional[BackgroundTasks],
+    fn,
+    **kwargs,
+) -> None:
+    """Schedule demand signal persistence via BackgroundTasks or worker thread if already in background."""
+    if background_tasks is not None:
+        background_tasks.add_task(fn, **kwargs)
+    else:
+        await asyncio.to_thread(fn, **kwargs)
+
+
 async def process_whatsapp_incoming_message(
     msg: Dict[str, Any],
     from_number: str = "919876543210",
@@ -2728,6 +2741,7 @@ async def process_whatsapp_incoming_message(
     raw_image_bytes: Optional[bytes] = None,
     dry_run: bool = False,
     simulated_transcript: Optional[str] = None,
+    background_tasks: Optional[BackgroundTasks] = None,
 ) -> Dict[str, Any]:
     """
     Process an incoming parsed WhatsApp message with strict sequential onboarding:
@@ -3234,6 +3248,19 @@ async def process_whatsapp_incoming_message(
             reply_text = advisor_res["response"]
             metadata["language"] = advisor_res.get("language", detected_lang)
             metadata["status"] = "live"
+            await _dispatch_signal_bg(
+                background_tasks,
+                demand_intelligence.record_query_signal_bg,
+                signal_source="whatsapp_query",
+                query_text=user_text,
+                response_text=reply_text,
+                lat=saved_loc["latitude"] if saved_loc else None,
+                lon=saved_loc["longitude"] if saved_loc else None,
+                location_name=loc_label,
+                user_id=from_number,
+                district=known_district or session_district,
+                scan_context=active_scan_summary,
+            )
         except Exception as exc:
             logger.error("[WhatsApp Text] Live Gemini processing failed: %s", exc, exc_info=True)
             print(f"[WhatsApp Text ERROR] {type(exc).__name__}: {exc}", flush=True)
@@ -3329,6 +3356,19 @@ async def process_whatsapp_incoming_message(
             reply_text = advisor_res["response"]
             lang_code = advisor_res.get("language", lang_code)
             metadata["status"] = "live"
+            await _dispatch_signal_bg(
+                background_tasks,
+                demand_intelligence.record_query_signal_bg,
+                signal_source="whatsapp_query",
+                query_text=transcript,
+                response_text=reply_text,
+                lat=saved_loc["latitude"] if saved_loc else None,
+                lon=saved_loc["longitude"] if saved_loc else None,
+                location_name=loc_label,
+                user_id=from_number,
+                district=known_district or session_district,
+                scan_context=active_scan_summary,
+            )
         except Exception as exc:
             logger.error("[WhatsApp Audio] Live Gemini failed: %s", exc, exc_info=True)
             reply_text = ERROR_MESSAGES.get(lang_code, ERROR_MESSAGES["en-IN"])
@@ -3411,6 +3451,19 @@ async def process_whatsapp_incoming_message(
             metadata["language"] = detected_lang
             metadata["scan_result"] = scan_data.get("result")
             metadata["status"] = "live"
+
+            await _dispatch_signal_bg(
+                background_tasks,
+                demand_intelligence.record_scan_signal_bg,
+                scan_payload=scan_data,
+                requested_mode="auto",
+                question=caption,
+                lat=saved_loc["latitude"] if saved_loc else None,
+                lon=saved_loc["longitude"] if saved_loc else None,
+                location_name=loc_label,
+                user_id=from_number,
+                district=known_district,
+            )
 
             structured_summary = _build_structured_scan_summary(scan_data)
             if structured_summary:
@@ -3580,7 +3633,10 @@ async def incoming_webhook(
 
 
 @router.post("/simulate")
-async def simulate_whatsapp_webhook(payload: WhatsAppSimulateRequest):
+async def simulate_whatsapp_webhook(
+    payload: WhatsAppSimulateRequest,
+    background_tasks: BackgroundTasks,
+):
     """
     Local simulation endpoint for testing WhatsApp text, voice, image, and location workflows.
     """
@@ -3594,7 +3650,12 @@ async def simulate_whatsapp_webhook(payload: WhatsAppSimulateRequest):
                 val = change.get("value", {})
                 for msg in val.get("messages", []):
                     from_num = msg.get("from", "919876543210")
-                    res = await process_whatsapp_incoming_message(msg=msg, from_number=from_num, dry_run=True)
+                    res = await process_whatsapp_incoming_message(
+                        msg=msg,
+                        from_number=from_num,
+                        dry_run=True,
+                        background_tasks=background_tasks,
+                    )
                     processed.append(res)
         return {"status": "success", "processed": processed}
 
@@ -3644,5 +3705,6 @@ async def simulate_whatsapp_webhook(payload: WhatsAppSimulateRequest):
         raw_image_bytes=raw_image,
         dry_run=True,
         simulated_transcript=payload.simulated_transcript,
+        background_tasks=background_tasks,
     )
     return {"status": "success", "result": res}

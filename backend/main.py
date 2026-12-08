@@ -5,7 +5,7 @@ Sprint 4: Real Gemini Vision, Sarvam Speech, Agmarknet Live, dotenv config
 """
 from contextlib import asynccontextmanager
 import config  # loads .env via python-dotenv at import time
-from fastapi import FastAPI, Request, HTTPException
+from fastapi import BackgroundTasks, FastAPI, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 import os
@@ -13,7 +13,7 @@ import json
 import threading
 
 from database import engine, SessionLocal
-from services import agmarknet
+from services import agmarknet, demand_intelligence
 from routers import (
     admin,
     auth,
@@ -28,6 +28,7 @@ from routers import (
     notifications,
     finance,
     help_directory,
+    insights,
     livestock_pets,
     schemes,
     profile,
@@ -132,6 +133,7 @@ app.include_router(profile.router)
 app.include_router(alerts.router)
 app.include_router(success_rates.router)
 app.include_router(business_portal.router)
+app.include_router(insights.router)
 
 
 # WhatsApp Cloud API Webhook & Local Simulation
@@ -148,7 +150,7 @@ def _parse_float(val):
 
 
 @app.post("/api/voice-query")
-async def api_voice_query(request: Request):
+async def api_voice_query(request: Request, background_tasks: BackgroundTasks):
     """
     Unified live voice query endpoint supporting JSON, Form, and audio input
     with optional lat, lon, location_name, and user_id context.
@@ -202,7 +204,7 @@ async def api_voice_query(request: Request):
         user_id = params.get("user_id")
 
     try:
-        return await voice.process_voice_or_text(
+        res = await voice.process_voice_or_text(
             query_text=query_text,
             audio_bytes=audio_bytes,
             language=lang,
@@ -212,6 +214,18 @@ async def api_voice_query(request: Request):
             location_name=location_name,
             user_id=user_id,
         )
+        if res.get("status") == "live":
+            background_tasks.add_task(
+                demand_intelligence.record_query_signal_bg,
+                signal_source="voice_search" if audio_bytes is not None else "text_search",
+                query_text=res.get("transcript") or query_text,
+                response_text=res.get("response"),
+                lat=lat,
+                lon=lon,
+                location_name=(res.get("location") or {}).get("location_name") or location_name,
+                user_id=user_id,
+            )
+        return res
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except RuntimeError as exc:
@@ -250,6 +264,7 @@ def health_check():
             "schemes",
             "profile",
             "alerts",
+            "insights",
             "success_rates",
             "whatsapp_bot",
         ],

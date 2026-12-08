@@ -350,6 +350,29 @@ def get_current_user(
     return serialize_user(user)
 
 
+def get_optional_current_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
+    db: Session = Depends(get_db),
+) -> Optional[Dict[str, Any]]:
+    """Return the authenticated user profile if a valid Bearer JWT is supplied, else None."""
+    if not credentials or credentials.scheme.lower() != "bearer" or not credentials.credentials:
+        return None
+    try:
+        payload = decode_access_token(credentials.credentials)
+    except HTTPException:
+        return None
+    user_id = payload.get("user_id") or payload.get("sub")
+    role = payload.get("role")
+    try:
+        uid_int = int(user_id)
+    except (TypeError, ValueError):
+        return None
+    user = db.query(models.User).filter(models.User.id == uid_int).first()
+    if not user or (role and user.role != role):
+        return None
+    return serialize_user(user)
+
+
 def require_role(*allowed_roles: str) -> Callable[..., Dict[str, Any]]:
     """Return a FastAPI dependency restricting access to the specified roles."""
     allowed = set(allowed_roles)
