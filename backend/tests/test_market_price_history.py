@@ -43,7 +43,7 @@ def markets_test_env(monkeypatch):
     try:
         seed_db.add(
             models.Commodity(
-                name="Areca Nut (Chali)",
+                name="Areca Nut",
                 category="oilseeds_plantation",
                 unit="quintal",
                 current_price=45000.0,
@@ -123,8 +123,8 @@ def _auth_headers(SessionMaker, role: str) -> dict:
 def test_official_agmarknet_commodity_alias_mapping():
     """Official Agmarknet strings normalize cleanly to Farm Advisor catalog commodity names."""
     cases = [
-        ("Arecanut", "Areca Nut (Chali)"),
-        ("Arecanut(Betelnut/Supari)", "Areca Nut (Chali)"),
+        ("Arecanut", "Areca Nut"),
+        ("Arecanut(Betelnut/Supari)", "Areca Nut"),
         ("Paddy(Dhan)", "Paddy (Fine)"),
         ("Paddy(Dhan)(Common)", "Paddy (Fine)"),
         ("Maize", "Corn / Maize"),
@@ -154,7 +154,7 @@ def test_zero_synthetic_curves_and_purge_seed_rows(markets_test_env):
     client, SessionMaker = markets_test_env
 
     # Empty DB: must return empty history & honest notice (never fabricate 2021-2026 or 14-day curves)
-    resp_empty = client.get("/api/markets/history", params={"commodity": "Areca Nut (Chali)"})
+    resp_empty = client.get("/api/markets/history", params={"commodity": "Areca Nut"})
     assert resp_empty.status_code == 200
     d_empty = resp_empty.json()
     assert d_empty["history"] == []
@@ -178,7 +178,7 @@ def test_zero_synthetic_curves_and_purge_seed_rows(markets_test_env):
     try:
         db.add(
             models.MarketPriceHistory(
-                commodity="Areca Nut (Chali)",
+                commodity="Areca Nut",
                 market_name="Fake Seed APMC",
                 district="Shivamogga",
                 state="Karnataka",
@@ -194,7 +194,7 @@ def test_zero_synthetic_curves_and_purge_seed_rows(markets_test_env):
         )
         db.add(
             models.MarketPriceHistory(
-                commodity="Areca Nut (Chali)",
+                commodity="Areca Nut",
                 market_name="Fake Legacy APMC",
                 district="Shivamogga",
                 state="Karnataka",
@@ -210,7 +210,7 @@ def test_zero_synthetic_curves_and_purge_seed_rows(markets_test_env):
         )
         db.add(
             models.MarketPriceHistory(
-                commodity="Areca Nut (Chali)",
+                commodity="Areca Nut",
                 market_name="Shivamogga APMC",
                 district="Shivamogga",
                 state="Karnataka",
@@ -227,7 +227,7 @@ def test_zero_synthetic_curves_and_purge_seed_rows(markets_test_env):
         db.commit()
 
         # Even before purge, queries exclude synthetic sources
-        resp_hist = client.get("/api/markets/history", params={"commodity": "Areca Nut (Chali)"})
+        resp_hist = client.get("/api/markets/history", params={"commodity": "Areca Nut"})
         assert resp_hist.status_code == 200
         hist = resp_hist.json()["history"]
         assert len(hist) == 1
@@ -326,7 +326,7 @@ def test_market_history_updates_on_batch_agmarknet_ingestion(markets_test_env, m
     assert diag["records_fetched"] == 4
     assert diag["commodities_updated"] == 3
     assert diag["synced_count"] == 4
-    assert "Areca Nut (Chali)" in diag["commodities"]
+    assert "Areca Nut" in diag["commodities"]
     assert "Corn / Maize" in diag["commodities"]
     assert "Black Pepper" in diag["commodities"]
 
@@ -341,7 +341,7 @@ def test_market_history_updates_on_batch_agmarknet_ingestion(markets_test_env, m
         live_row = (
             db.query(models.MarketPriceHistory)
             .filter(
-                models.MarketPriceHistory.commodity == "Areca Nut (Chali)",
+                models.MarketPriceHistory.commodity == "Areca Nut",
                 models.MarketPriceHistory.market_name == "Sirsi APMC",
                 models.MarketPriceHistory.arrival_date == date(2026, 12, 7),
             )
@@ -383,7 +383,7 @@ def test_market_history_updates_on_batch_agmarknet_ingestion(markets_test_env, m
     assert sync_day2.status_code == 200
     assert sync_day2.json()["live"] is True
 
-    hist_resp = client.get("/api/markets/history", params={"commodity": "Areca Nut (Chali)", "sync_live": False})
+    hist_resp = client.get("/api/markets/history", params={"commodity": "Areca Nut", "sync_live": False})
     assert hist_resp.status_code == 200
     h_data = hist_resp.json()
     assert h_data["recorded_dates_count"] == 2
@@ -435,7 +435,7 @@ def test_admin_protected_import_agmarknet_csv(markets_test_env):
     assert res["imported_count"] == 4
     assert res["date_range"] == {"min_date": "2024-01-15", "max_date": "2025-12-15"}
     assert "Tomato" in res["commodities"]
-    assert "Areca Nut (Chali)" in res["commodities"]
+    assert "Areca Nut" in res["commodities"]
 
     tomato_analytics = client.get("/api/markets/Tomato", params={"language": "en-IN"})
     assert tomato_analytics.status_code == 200
@@ -647,7 +647,7 @@ def test_ingest_agmarknet_endpoint_auth_and_persistence(markets_test_env, monkey
     assert diag["synced_count"] == 4
     assert diag["commodities_updated"] == 4
     assert set(diag["commodities"]) == {
-        "Areca Nut (Chali)",
+        "Areca Nut",
         "Paddy (Fine)",
         "Tomato",
         "Ginger (Fresh)",
@@ -673,7 +673,7 @@ def test_ingest_agmarknet_endpoint_auth_and_persistence(markets_test_env, monkey
         areca_row = (
             db.query(models.MarketPriceHistory)
             .filter(
-                models.MarketPriceHistory.commodity == "Areca Nut (Chali)",
+                models.MarketPriceHistory.commodity == "Areca Nut",
                 models.MarketPriceHistory.market_name == "Channagiri APMC",
             )
             .first()
@@ -821,7 +821,7 @@ def test_duplicate_lots_same_mandi_same_day_deduplicate_without_integrity_error(
     db = SessionMaker()
     try:
         rows = db.query(models.MarketPriceHistory).filter(
-            models.MarketPriceHistory.commodity == "Areca Nut (Chali)",
+            models.MarketPriceHistory.commodity == "Areca Nut",
             models.MarketPriceHistory.market_name == "Channagiri APMC",
             models.MarketPriceHistory.arrival_date == date(2026, 12, 7),
         ).all()
@@ -933,7 +933,7 @@ def test_ceda_historical_backfill_aggregation_outliers_and_live_preservation(mar
     assert client_summary["state_id"] == 29
     assert client_summary["commodities_matched"] == 1
     assert len(client_monthly) == 1
-    assert client_monthly[0]["commodity"] == "Areca Nut (Chali)"
+    assert client_monthly[0]["commodity"] == "Areca Nut"
     assert client_monthly[0]["modal_price"] == 45000.0
 
     # 2. Verify monthly aggregation & >5x median outlier filtering
@@ -960,7 +960,7 @@ def test_ceda_historical_backfill_aggregation_outliers_and_live_preservation(mar
     assert len(monthly) == 3
 
     may_2023 = monthly[0]
-    assert may_2023["commodity"] == "Areca Nut (Chali)"
+    assert may_2023["commodity"] == "Areca Nut"
     assert may_2023["market"] == "Shivamogga APMC"
     assert may_2023["arrival_date"] == "2023-05-15"
     assert may_2023["modal_price"] == 45000.0
@@ -980,7 +980,7 @@ def test_ceda_historical_backfill_aggregation_outliers_and_live_preservation(mar
     try:
         agmarknet.upsert_market_price_record(
             db=db,
-            commodity="Areca Nut (Chali)",
+            commodity="Areca Nut",
             modal_price_inr=52900.0,
             min_price_inr=49500.0,
             max_price_inr=54500.0,
@@ -1014,7 +1014,7 @@ def test_ceda_historical_backfill_aggregation_outliers_and_live_preservation(mar
         live_row = (
             db.query(models.MarketPriceHistory)
             .filter(
-                models.MarketPriceHistory.commodity == "Areca Nut (Chali)",
+                models.MarketPriceHistory.commodity == "Areca Nut",
                 models.MarketPriceHistory.market_name == "Shivamogga APMC",
                 models.MarketPriceHistory.arrival_date == date(2026, 12, 6),
             )
@@ -1027,7 +1027,7 @@ def test_ceda_historical_backfill_aggregation_outliers_and_live_preservation(mar
         hist_row = (
             db.query(models.MarketPriceHistory)
             .filter(
-                models.MarketPriceHistory.commodity == "Areca Nut (Chali)",
+                models.MarketPriceHistory.commodity == "Areca Nut",
                 models.MarketPriceHistory.arrival_date == date(2023, 5, 15),
             )
             .first()
@@ -1042,7 +1042,7 @@ def test_ceda_historical_backfill_aggregation_outliers_and_live_preservation(mar
         db.close()
 
     # 5. Verify /api/markets/history returns both the 2023 historical month and 2026 daily dates
-    hist_resp = client.get("/api/markets/history", params={"commodity": "Areca Nut (Chali)", "sync_live": False})
+    hist_resp = client.get("/api/markets/history", params={"commodity": "Areca Nut", "sync_live": False})
     assert hist_resp.status_code == 200
     h_json = hist_resp.json()
     assert h_json["has_real_data"] is True
@@ -1125,7 +1125,7 @@ def test_daily_30d_momentum_15d_and_multi_apmc_latest_mandis(markets_test_env, m
     assert resp.json()["synced_count"] == 31
 
     # Query /api/markets/history
-    hist_resp = client.get("/api/markets/history", params={"commodity": "Areca Nut (Chali)", "sync_live": False})
+    hist_resp = client.get("/api/markets/history", params={"commodity": "Areca Nut", "sync_live": False})
     assert hist_resp.status_code == 200
     h = hist_resp.json()
 
@@ -1426,7 +1426,7 @@ def test_malnad_areca_varieties_normalization_and_filtering(markets_test_env, mo
             .first()
         )
         assert sagar_row is not None
-        assert sagar_row.commodity == "Areca Nut (Chali)"
+        assert sagar_row.commodity == "Areca Nut"
         assert sagar_row.variety == "Rashi Idi"
 
         pepper_row = (
@@ -1442,7 +1442,7 @@ def test_malnad_areca_varieties_normalization_and_filtering(markets_test_env, mo
     # 3. Query /api/markets/history with variety=Rashi Idi
     hist_resp = client.get(
         "/api/markets/history",
-        params={"commodity": "Areca Nut (Chali)", "variety": "Rashi Idi", "sync_live": False},
+        params={"commodity": "Areca Nut", "variety": "Rashi Idi", "sync_live": False},
     )
     assert hist_resp.status_code == 200
     h = hist_resp.json()
@@ -1533,7 +1533,7 @@ def test_per_mandi_15d_and_30d_drilldown_history(markets_test_env, monkeypatch):
     resp_30 = client.get(
         "/api/markets/mandi-history",
         params={
-            "commodity": "Areca Nut (Chali)",
+            "commodity": "Areca Nut",
             "market_name": "APMC THIRTHAHALLI",
             "days": 30,
             "variety": "Rashi Idi",
@@ -1557,7 +1557,7 @@ def test_per_mandi_15d_and_30d_drilldown_history(markets_test_env, monkeypatch):
     resp_15 = client.get(
         "/api/markets/history",
         params={
-            "commodity": "Areca Nut (Chali)",
+            "commodity": "Areca Nut",
             "market_name": "Shikaripura APMC",
             "days": 15,
         },
@@ -1569,4 +1569,264 @@ def test_per_mandi_15d_and_30d_drilldown_history(markets_test_env, monkeypatch):
     assert d15["history"][0]["arrival_date"] == "2026-11-23"
     assert d15["history"][-1]["arrival_date"] == "2026-12-07"
     assert d15["history"][-1]["variety"] == "Chali"
+
+
+def test_areca_nut_renamed_in_list_and_analytics(markets_test_env):
+    """Commodity is renamed to 'Areca Nut' across /api/markets/commodities/list, /api/commodities/ticker, and analytics."""
+    client, _ = markets_test_env
+
+    list_resp = client.get("/api/markets/commodities/list", params={"language": "en-IN"})
+    assert list_resp.status_code == 200
+    names = [c["name"] for c in list_resp.json()]
+    assert "Areca Nut" in names
+    assert "Areca Nut (Chali)" not in names
+
+    ticker_resp = client.get("/api/commodities/ticker", params={"language": "en-IN"})
+    assert ticker_resp.status_code == 200
+    t_names = [c["name"] for c in ticker_resp.json()]
+    assert "Areca Nut" in t_names
+    assert "Areca Nut (Chali)" not in t_names
+
+    analytics_resp = client.get("/api/markets/Areca%20Nut", params={"language": "en-IN"})
+    assert analytics_resp.status_code == 200
+    assert analytics_resp.json()["commodity"]["name"] == "Areca Nut"
+
+
+def test_mandi_varieties_endpoint_scopes_to_mandi_and_filters_junk(markets_test_env):
+    """GET /api/markets/mandi-varieties returns only valid varieties recorded in that mandi (no 'api', no missing varieties)."""
+    client, SessionMaker = markets_test_env
+    db = SessionMaker()
+    try:
+        rows = [
+            models.MarketPriceHistory(
+                commodity="Areca Nut",
+                variety="Rashi",
+                market_name="Shivamogga APMC",
+                district="Shivamogga",
+                state="Karnataka",
+                arrival_date=date(2026, 12, 5),
+                year=2026,
+                month=12,
+                modal_price_inr=51200.0,
+                min_price_inr=47000.0,
+                max_price_inr=53500.0,
+                source="agmarknet_official_csv",
+                recorded_at=utc_now(),
+            ),
+            models.MarketPriceHistory(
+                commodity="Areca Nut",
+                variety="Chali",
+                market_name="Shivamogga APMC",
+                district="Shivamogga",
+                state="Karnataka",
+                arrival_date=date(2026, 12, 4),
+                year=2026,
+                month=12,
+                modal_price_inr=38500.0,
+                min_price_inr=34000.0,
+                max_price_inr=41000.0,
+                source="agmarknet_official_csv",
+                recorded_at=utc_now(),
+            ),
+            # Junk variety string 'api' must be filtered out
+            models.MarketPriceHistory(
+                commodity="Areca Nut",
+                variety="api",
+                market_name="Shivamogga APMC",
+                district="Shivamogga",
+                state="Karnataka",
+                arrival_date=date(2026, 12, 5),
+                year=2026,
+                month=12,
+                modal_price_inr=45000.0,
+                min_price_inr=42000.0,
+                max_price_inr=47000.0,
+                source="agmarknet_official_csv",
+                recorded_at=utc_now(),
+            ),
+            # Variety in a different mandi must NOT appear under Shivamogga APMC
+            models.MarketPriceHistory(
+                commodity="Areca Nut",
+                variety="Kalvara",
+                market_name="Sirsi APMC",
+                district="Uttara Kannada",
+                state="Karnataka",
+                arrival_date=date(2026, 12, 5),
+                year=2026,
+                month=12,
+                modal_price_inr=44000.0,
+                min_price_inr=41000.0,
+                max_price_inr=46000.0,
+                source="agmarknet_official_csv",
+                recorded_at=utc_now(),
+            ),
+        ]
+        db.add_all(rows)
+        db.commit()
+    finally:
+        db.close()
+
+    resp = client.get(
+        "/api/markets/mandi-varieties",
+        params={"commodity": "Areca Nut", "market_name": "Shivamogga APMC"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["commodity"] == "Areca Nut"
+    assert body["market_name"] == "Shivamogga APMC"
+    assert body["district"] == "Shivamogga"
+    assert body["latest_date"] == "2026-12-05"
+    var_names = [v["variety"] for v in body["varieties"]]
+    assert var_names == ["Rashi", "Chali"]
+    assert "api" not in [v.lower() for v in var_names]
+    assert "Kalvara" not in var_names
+    assert body["varieties"][0]["min_price"] == 47000.0
+    assert body["varieties"][0]["modal_price"] == 51200.0
+    assert body["varieties"][0]["max_price"] == 53500.0
+
+
+def test_mandi_variety_analytics_1y_6y_outliers_forecast_advice_and_history(markets_test_env):
+    """GET /api/markets/mandi-variety-analytics scopes 1Y/6Y charts, sanitizes >120k outliers, computes forecast & advice, and returns 15/30d history."""
+    from datetime import timedelta
+
+    client, SessionMaker = markets_test_env
+    db = SessionMaker()
+    try:
+        rows = []
+        # Seed 24 monthly points (2024-01 to 2025-12) for Shivamogga APMC + Rashi
+        for m_idx in range(24):
+            yr = 2024 + (m_idx // 12)
+            mo = (m_idx % 12) + 1
+            base = 46000.0 + (3000.0 if mo in (5, 6, 7) else (-2000.0 if mo in (11, 12, 1) else 0.0))
+            rows.append(
+                models.MarketPriceHistory(
+                    commodity="Areca Nut",
+                    variety="Rashi",
+                    market_name="Shivamogga APMC",
+                    district="Shivamogga",
+                    state="Karnataka",
+                    arrival_date=date(yr, mo, 15),
+                    year=yr,
+                    month=mo,
+                    modal_price_inr=base,
+                    min_price_inr=base - 2500.0,
+                    max_price_inr=base + 2500.0,
+                    source="agmarknet_official_csv",
+                    recorded_at=utc_now(),
+                )
+            )
+        # Seed 35 recent daily points in Nov-Dec 2026 + an outlier > 1,20,000 max_price and an outlier modal > 1,20,000
+        start_d = date(2026, 11, 1)
+        for offset in range(35):
+            d = start_d + timedelta(days=offset)
+            modal_p = 49000.0 + offset * 120.0
+            max_p = 475000.0 if offset == 10 else modal_p + 1800.0  # Clerical typo outlier on max_price
+            rows.append(
+                models.MarketPriceHistory(
+                    commodity="Areca Nut",
+                    variety="Rashi",
+                    market_name="Shivamogga APMC",
+                    district="Shivamogga",
+                    state="Karnataka",
+                    arrival_date=d,
+                    year=d.year,
+                    month=d.month,
+                    modal_price_inr=modal_p,
+                    min_price_inr=modal_p - 1800.0,
+                    max_price_inr=max_p,
+                    source="agmarknet_official_csv",
+                    recorded_at=utc_now(),
+                )
+            )
+        # Corrupt row with modal_price > 1,20,000 must be dropped completely
+        rows.append(
+            models.MarketPriceHistory(
+                commodity="Areca Nut",
+                variety="Rashi",
+                market_name="Shivamogga APMC",
+                district="Shivamogga",
+                state="Karnataka",
+                arrival_date=date(2026, 10, 20),
+                year=2026,
+                month=10,
+                modal_price_inr=510000.0,
+                min_price_inr=490000.0,
+                max_price_inr=530000.0,
+                source="agmarknet_official_csv",
+                recorded_at=utc_now(),
+            )
+        )
+        # Different variety / different mandi rows that must NOT leak into Shivamogga + Rashi
+        rows.append(
+            models.MarketPriceHistory(
+                commodity="Areca Nut",
+                variety="Sippegotu",
+                market_name="Shivamogga APMC",
+                district="Shivamogga",
+                state="Karnataka",
+                arrival_date=date(2026, 12, 5),
+                year=2026,
+                month=12,
+                modal_price_inr=14000.0,
+                min_price_inr=12000.0,
+                max_price_inr=15500.0,
+                source="agmarknet_official_csv",
+                recorded_at=utc_now(),
+            )
+        )
+        db.add_all(rows)
+        db.commit()
+    finally:
+        db.close()
+
+    resp = client.get(
+        "/api/markets/mandi-variety-analytics",
+        params={
+            "commodity": "Areca Nut",
+            "market_name": "Shivamogga APMC",
+            "variety": "Rashi",
+            "language": "en-IN",
+        },
+    )
+    assert resp.status_code == 200
+    d = resp.json()
+    assert d["has_data"] is True
+    assert d["commodity"] == "Areca Nut"
+    assert d["market_name"] == "Shivamogga APMC"
+    assert d["variety"] == "Rashi"
+    assert d["latest_date"] == "2026-12-05"
+
+    # Outlier sanitization: no rate in 1Y, 6Y, or 30D history may exceed 1,20,000
+    for pt in d["series_1y"]:
+        assert pt["min_price_inr"] <= 120000.0
+        assert pt["modal_price_inr"] <= 120000.0
+        assert pt["max_price_inr"] <= 120000.0
+        assert pt["date"] != "2026-10-20"
+    for pt in d["series_6y"]:
+        assert pt["modal_price_inr"] <= 120000.0
+        assert pt["max_price_inr"] <= 120000.0
+
+    # 1Y contains only 2025-12-05 .. 2026-12-05 observations; 6Y contains multi-year monthly curve
+    assert len(d["series_1y"]) == 36  # Dec 2025 + 35 days in Nov-Dec 2026 (2026-10-20 outlier dropped)
+    assert len(d["series_6y"]) == 26  # 24 months in 2024-2025 + Nov/Dec 2026
+
+    # 15-30D history table contains latest 30 days strictly for Shivamogga + Rashi
+    assert len(d["history_30d"]) == 30
+    assert d["history_30d"][-1]["date"] == "2026-12-05"
+    assert d["history_30d"][-1]["modal_price_inr"] == 53080.0
+
+    # Forecast & Advice & Suggestion
+    pf = d["price_forecast"]
+    assert pf["available"] is True
+    assert pf["anchor_modal_inr"] == 53080.0
+    adv = d["advice_suggestion"]
+    assert adv["recommendation"] in {"sell", "hold", "stagger_sell"}
+    assert adv["action_label"]
+    assert adv["summary"]
+    assert len(adv["peak_selling_months"]) == 3
+    assert len(adv["off_peak_months"]) == 3
+    assert 0.0 <= adv["current_price_percentile"] <= 100.0
+    assert adv["one_year_stats"]["observations"] == 36
+    assert adv["six_year_stats"]["months_count"] == 26
+    assert len(adv["bullets"]) >= 3
 

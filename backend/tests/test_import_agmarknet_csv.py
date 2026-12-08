@@ -45,7 +45,10 @@ def test_district_and_variety_normalization_rules():
         ("Other", None),
     ]
     for raw_var, expected in variety_cases:
-        assert agmarknet.normalize_variety("Areca Nut (Chali)", raw_var) == expected
+        assert agmarknet.normalize_variety("Areca Nut", raw_var) == expected
+    # Invalid/junk tokens such as 'api' must be rejected
+    assert agmarknet.normalize_variety("Areca Nut", "api") is None
+    assert agmarknet.normalize_variety("Areca Nut", "API") is None
 
 
 def test_load_and_deduplicate_csvs_filters_bad_prices_and_merges_district_files(tmp_path):
@@ -135,7 +138,7 @@ def test_batch_upsert_persists_multi_variety_rows_and_preserves_live_rows(tmp_pa
     try:
         db.add(
             models.MarketPriceHistory(
-                commodity="Areca Nut (Chali)",
+                commodity="Areca Nut",
                 variety="Rashi",
                 market_name="Sagar",
                 district="Shivamogga",

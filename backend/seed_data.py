@@ -45,16 +45,30 @@ KARNATAKA_COMMODITIES = [
 
 def seed_commodities(db):
     existing_by_name = {c.name: c for c in db.query(models.Commodity).all()}
+    # Migrate legacy "Areca Nut (Chali)" commodity row to "Areca Nut"
+    legacy_areca = existing_by_name.get("Areca Nut (Chali)")
+    if legacy_areca is not None:
+        if "Areca Nut" not in existing_by_name:
+            legacy_areca.name = "Areca Nut"
+            existing_by_name["Areca Nut"] = existing_by_name.pop("Areca Nut (Chali)")
+        else:
+            db.delete(legacy_areca)
+            existing_by_name.pop("Areca Nut (Chali)", None)
+
     for c_data in KARNATAKA_COMMODITIES:
         existing = existing_by_name.get(c_data["name"])
         if existing:
             existing.category = c_data["category"]
             existing.unit = c_data["unit"]
             existing.by_products = c_data["by_products"]
-            if not existing.name_kannada and c_data.get("name_kannada"):
+            if c_data["name"] == "Areca Nut":
                 existing.name_kannada = c_data["name_kannada"]
-            if not existing.name_hindi and c_data.get("name_hindi"):
                 existing.name_hindi = c_data["name_hindi"]
+            else:
+                if not existing.name_kannada and c_data.get("name_kannada"):
+                    existing.name_kannada = c_data["name_kannada"]
+                if not existing.name_hindi and c_data.get("name_hindi"):
+                    existing.name_hindi = c_data["name_hindi"]
         else:
             db.add(models.Commodity(**c_data))
 

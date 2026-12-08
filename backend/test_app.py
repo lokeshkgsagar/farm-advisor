@@ -297,7 +297,7 @@ def test_weather_forecast_and_advisories():
 # 4. Commodity Markets Analytics (Real Agmarknet DB records — zero synthetic curves)
 @pytest.mark.parametrize("commodity,canonical_name,market_name,district,modal_price", [
     ("Paddy", "Paddy (Fine)", "Gangavathi APMC", "Koppal", 2560.0),
-    ("Areca", "Areca Nut (Chali)", "Sirsi APMC", "Uttara Kannada", 52400.0),
+    ("Areca", "Areca Nut", "Sirsi APMC", "Uttara Kannada", 52400.0),
 ])
 def test_market_analytics_paddy_and_areca(commodity, canonical_name, market_name, district, modal_price, monkeypatch):
     """GET /api/markets/Paddy and GET /api/markets/Areca return only real synced records (no synthetic curves)."""

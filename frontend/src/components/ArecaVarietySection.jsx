@@ -27,7 +27,7 @@ export default function ArecaVarietySection({
 }) {
   const { t } = useI18n()
 
-  const isArecaNut = commodityName === 'Areca Nut (Chali)'
+  const isArecaNut = commodityName === 'Areca Nut' || commodityName === 'Areca Nut (Chali)'
 
   const varietyRows = useMemo(() => {
     const incoming = Array.isArray(availableVarieties) ? availableVarieties : []

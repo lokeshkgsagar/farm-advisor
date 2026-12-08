@@ -73,7 +73,7 @@ def test_offline_trainer_computes_seasonal_indices_ridge_weights_and_cv_metrics(
         # 60 months (2021-2025) for Areca Nut peaking in May, trough in Nov
         _seed_seasonal_history(
             db,
-            commodity="Areca Nut (Chali)",
+            commodity="Areca Nut",
             state="Karnataka",
             market="Shivamogga APMC",
             district="Shivamogga",
@@ -124,11 +124,11 @@ def test_offline_trainer_computes_seasonal_indices_ridge_weights_and_cv_metrics(
     loaded = json.loads(out_json.read_text(encoding="utf-8"))
     assert loaded["commodities_trained"] == 2
     assert loaded["commodities_skipped"] == 1
-    assert "Areca Nut (Chali)" in loaded["commodities"]
+    assert "Areca Nut" in loaded["commodities"]
     assert "Tomato" in loaded["commodities"]
     assert "Black Pepper" not in loaded["commodities"]
 
-    areca = loaded["commodities"]["Areca Nut (Chali)"]
+    areca = loaded["commodities"]["Areca Nut"]
     assert areca["months_count"] == 60
     assert len(areca["seasonal_indices"]) == 12
     idx_values = list(areca["seasonal_indices"].values())
@@ -163,7 +163,7 @@ def test_live_inference_anchors_forecasts_and_returns_hold_sell_advisory(tmp_pat
     try:
         _seed_seasonal_history(
             t_db,
-            commodity="Areca Nut (Chali)",
+            commodity="Areca Nut",
             state="Karnataka",
             market="Shivamogga APMC",
             district="Shivamogga",
@@ -197,7 +197,7 @@ def test_live_inference_anchors_forecasts_and_returns_hold_sell_advisory(tmp_pat
     try:
         seed_db.add(
             models.Commodity(
-                name="Areca Nut (Chali)",
+                name="Areca Nut",
                 category="oilseeds_plantation",
                 unit="quintal",
                 current_price=50000.0,
@@ -339,7 +339,7 @@ def test_per_variety_training_and_subgrade_parent_anchoring(tmp_path, monkeypatc
         # Standalone varieties (>= 12 months)
         _seed_seasonal_history(
             db,
-            commodity="Areca Nut (Chali)",
+            commodity="Areca Nut",
             variety="Rashi",
             state="Karnataka",
             market="Shivamogga APMC",
@@ -351,7 +351,7 @@ def test_per_variety_training_and_subgrade_parent_anchoring(tmp_path, monkeypatc
         )
         _seed_seasonal_history(
             db,
-            commodity="Areca Nut (Chali)",
+            commodity="Areca Nut",
             variety="Chali",
             state="Karnataka",
             market="Sirsi APMC",
@@ -363,7 +363,7 @@ def test_per_variety_training_and_subgrade_parent_anchoring(tmp_path, monkeypatc
         )
         _seed_seasonal_history(
             db,
-            commodity="Areca Nut (Chali)",
+            commodity="Areca Nut",
             variety="Sippegotu",
             state="Karnataka",
             market="Chikkamagaluru APMC",
@@ -376,7 +376,7 @@ def test_per_variety_training_and_subgrade_parent_anchoring(tmp_path, monkeypatc
         # Sub-grades (< 12 months) that must NOT train standalone and must anchor onto parent
         _seed_seasonal_history(
             db,
-            commodity="Areca Nut (Chali)",
+            commodity="Areca Nut",
             variety="Rashi Old",
             state="Karnataka",
             market="MAMCOS Shivamogga",
@@ -388,7 +388,7 @@ def test_per_variety_training_and_subgrade_parent_anchoring(tmp_path, monkeypatc
         )
         _seed_seasonal_history(
             db,
-            commodity="Areca Nut (Chali)",
+            commodity="Areca Nut",
             variety="Kalvara",
             state="Karnataka",
             market="TSS Sirsi",
@@ -400,7 +400,7 @@ def test_per_variety_training_and_subgrade_parent_anchoring(tmp_path, monkeypatc
         )
         _seed_seasonal_history(
             db,
-            commodity="Areca Nut (Chali)",
+            commodity="Areca Nut",
             variety="Sippegotu Old",
             state="Karnataka",
             market="Tarikere APMC",
@@ -427,7 +427,7 @@ def test_per_variety_training_and_subgrade_parent_anchoring(tmp_path, monkeypatc
     assert artifact["varieties_skipped"] == 3
 
     loaded = json.loads(out_json.read_text(encoding="utf-8"))
-    areca_vars = loaded["varieties"]["Areca Nut (Chali)"]
+    areca_vars = loaded["varieties"]["Areca Nut"]
     assert set(areca_vars.keys()) == {"Rashi", "Chali", "Sippegotu"}
     for v_name in ("Rashi", "Chali", "Sippegotu"):
         entry = areca_vars[v_name]
@@ -446,7 +446,7 @@ def test_per_variety_training_and_subgrade_parent_anchoring(tmp_path, monkeypatc
 
     # Verify standalone variety forecast vs parent-anchored sub-grade forecasts
     rashi_fc = agmarknet.compute_commodity_price_forecast(
-        commodity_name="Areca Nut (Chali)",
+        commodity_name="Areca Nut",
         variety="Rashi",
         state="Karnataka",
         live_modal_price=50000.0,
@@ -461,7 +461,7 @@ def test_per_variety_training_and_subgrade_parent_anchoring(tmp_path, monkeypatc
     assert rashi_fc["anchor_modal_inr"] == 50000.0
 
     rashi_old_fc = agmarknet.compute_commodity_price_forecast(
-        commodity_name="Areca Nut (Chali)",
+        commodity_name="Areca Nut",
         variety="Rashi Old",
         state="Karnataka",
         live_modal_price=54800.0,
@@ -479,7 +479,7 @@ def test_per_variety_training_and_subgrade_parent_anchoring(tmp_path, monkeypatc
     assert abs(rashi_old_fc["forecast_30d"]["predicted_modal_inr"] - expected_old_30) <= 0.2
 
     kalvara_fc = agmarknet.compute_commodity_price_forecast(
-        commodity_name="Areca Nut (Chali)",
+        commodity_name="Areca Nut",
         variety="Kalvara",
         state="Karnataka",
         live_modal_price=42500.0,
@@ -492,7 +492,7 @@ def test_per_variety_training_and_subgrade_parent_anchoring(tmp_path, monkeypatc
     assert kalvara_fc["seasonal_peak_months"] == areca_vars["Chali"]["peak_months"]
 
     sippe_old_fc = agmarknet.compute_commodity_price_forecast(
-        commodity_name="Areca Nut (Chali)",
+        commodity_name="Areca Nut",
         variety="Sippegotu Old",
         state="Karnataka",
         live_modal_price=15200.0,
@@ -516,7 +516,7 @@ def test_per_variety_training_and_subgrade_parent_anchoring(tmp_path, monkeypatc
     try:
         sdb.add(
             models.Commodity(
-                name="Areca Nut (Chali)",
+                name="Areca Nut",
                 category="oilseeds_plantation",
                 unit="quintal",
                 current_price=49000.0,
@@ -529,7 +529,7 @@ def test_per_variety_training_and_subgrade_parent_anchoring(tmp_path, monkeypatc
         )
         sdb.add(
             models.MarketPriceHistory(
-                commodity="Areca Nut (Chali)",
+                commodity="Areca Nut",
                 variety="Rashi Old",
                 market_name="MAMCOS Shivamogga",
                 district="Shivamogga",

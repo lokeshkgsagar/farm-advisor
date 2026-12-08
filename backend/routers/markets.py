@@ -266,6 +266,57 @@ def get_mandi_history_endpoint(
     )
 
 
+@router.get("/mandi-varieties")
+def get_mandi_varieties_endpoint(
+    commodity: str = Query("Areca Nut", description="Commodity name or alias"),
+    market_name: str = Query(..., description="APMC mandi / society name"),
+    state: Optional[str] = Query("Karnataka", description="Indian state name"),
+    district: Optional[str] = Query(None, description="District name"),
+    location_name: Optional[str] = Query(None, description="Location name"),
+    lat: Optional[float] = Query(None),
+    lon: Optional[float] = Query(None),
+    db: Session = Depends(get_db),
+):
+    """Level 2 drill-down: return only valid varieties with recorded price data in the selected mandi."""
+    canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
+    canonical_name = _resolve_commodity_name(commodity)
+    return agmarknet.get_mandi_varieties(
+        db=db,
+        commodity_name=canonical_name,
+        market_name=market_name,
+        state=canonical_state,
+    )
+
+
+@router.get("/mandi-variety-analytics")
+def get_mandi_variety_analytics_endpoint(
+    commodity: str = Query("Areca Nut", description="Commodity name or alias"),
+    market_name: str = Query(..., description="APMC mandi / society name"),
+    variety: Optional[str] = Query(None, description="Variety name (e.g. Rashi Idi, Chali)"),
+    state: Optional[str] = Query("Karnataka", description="Indian state name"),
+    district: Optional[str] = Query(None, description="District name"),
+    location_name: Optional[str] = Query(None, description="Location name"),
+    lat: Optional[float] = Query(None),
+    lon: Optional[float] = Query(None),
+    language: Optional[str] = Query("en-IN", description="Language code"),
+    lang: Optional[str] = Query(None, description="Language code alias"),
+    db: Session = Depends(get_db),
+):
+    """Level 3 drill-down: return 1Y/6Y trend, forecast & advice, and 15/30-day history strictly for (mandi, variety)."""
+    raw_lang = lang or language or "en-IN"
+    norm_lang = language_config.normalize_language_code(raw_lang, default="en-IN")
+    canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
+    canonical_name = _resolve_commodity_name(commodity)
+    return agmarknet.get_mandi_variety_analytics(
+        db=db,
+        commodity_name=canonical_name,
+        market_name=market_name,
+        variety=variety,
+        state=canonical_state,
+        language=norm_lang,
+    )
+
+
 @router.get("/commodities/list")
 def list_available_commodities(
     category: Optional[str] = Query(None, description="Category filter"),
@@ -295,8 +346,9 @@ def list_available_commodities(
     commodities = db.query(models.Commodity).all()
     res = []
     for c in commodities:
-        cat_entry = find_catalog_entry(c.name)
-        norm_cat = normalize_category(c.category, c.name)
+        canon_name = "Areca Nut" if c.name == "Areca Nut (Chali)" else c.name
+        cat_entry = find_catalog_entry(canon_name)
+        norm_cat = normalize_category(c.category, canon_name)
         if norm_filter and norm_cat != norm_filter:
             continue
         diff = c.current_price - c.previous_price
@@ -306,8 +358,8 @@ def list_available_commodities(
         raw_bps = c.by_products if c.by_products else (cat_entry.get("by_products", []) if cat_entry else [])
         res.append({
             "id": c.id,
-            "name": c.name,
-            "localized_name": translate_commodity_name(c.name, short_lang),
+            "name": canon_name,
+            "localized_name": translate_commodity_name(canon_name, short_lang),
             "name_kannada": c.name_kannada,
             "name_hindi": c.name_hindi,
             "category": norm_cat,
@@ -361,14 +413,16 @@ def get_commodity_analytics(
     if canonical_state == "Karnataka":
         commodity_record = db.query(models.Commodity).filter(
             (models.Commodity.name == canonical_name) |
+            (models.Commodity.name.in_(agmarknet._commodity_db_names(canonical_name))) |
             (models.Commodity.name.ilike(f"%{commodity_name}%"))
         ).first()
 
     if commodity_record:
-        c_entry = find_catalog_entry(commodity_record.name)
+        rec_name = "Areca Nut" if commodity_record.name == "Areca Nut (Chali)" else commodity_record.name
+        c_entry = find_catalog_entry(rec_name)
         commodity_dict = {
             "id": commodity_record.id,
-            "name": commodity_record.name,
+            "name": rec_name,
             "name_kannada": commodity_record.name_kannada,
             "name_hindi": commodity_record.name_hindi,
             "category": normalize_category(commodity_record.category, commodity_record.name),

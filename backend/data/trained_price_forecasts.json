@@ -83,7 +83,7 @@
   "skipped_varieties": [
     {
       "state": "Karnataka",
-      "commodity": "Areca Nut (Chali)",
+      "commodity": "Areca Nut",
       "variety": "Arecanut-Husk",
       "months_count": 4,
       "latest_modal_inr": 4000.0,
@@ -91,7 +91,7 @@
     },
     {
       "state": "Karnataka",
-      "commodity": "Areca Nut (Chali)",
+      "commodity": "Areca Nut",
       "variety": "Chippu",
       "months_count": 9,
       "latest_modal_inr": 26899.0,
@@ -99,7 +99,7 @@
     },
     {
       "state": "Karnataka",
-      "commodity": "Areca Nut (Chali)",
+      "commodity": "Areca Nut",
       "variety": "Factory",
       "months_count": 9,
       "latest_modal_inr": 14389.0,
@@ -107,7 +107,7 @@
     },
     {
       "state": "Karnataka",
-      "commodity": "Areca Nut (Chali)",
+      "commodity": "Areca Nut",
       "variety": "Hannadike",
       "months_count": 3,
       "latest_modal_inr": 5829.0,
@@ -115,7 +115,7 @@
     },
     {
       "state": "Karnataka",
-      "commodity": "Areca Nut (Chali)",
+      "commodity": "Areca Nut",
       "variety": "Kole",
       "months_count": 10,
       "latest_modal_inr": 22372.0,
@@ -123,7 +123,7 @@
     },
     {
       "state": "Karnataka",
-      "commodity": "Areca Nut (Chali)",
+      "commodity": "Areca Nut",
       "variety": "Old Variety",
       "months_count": 7,
       "latest_modal_inr": 43200.0,
@@ -131,7 +131,7 @@
     },
     {
       "state": "Karnataka",
-      "commodity": "Areca Nut (Chali)",
+      "commodity": "Areca Nut",
       "variety": "Podi",
       "months_count": 3,
       "latest_modal_inr": 9000.0,
@@ -139,7 +139,7 @@
     },
     {
       "state": "Karnataka",
-      "commodity": "Areca Nut (Chali)",
+      "commodity": "Areca Nut",
       "variety": "Pylone",
       "months_count": 2,
       "latest_modal_inr": 9500.0,
@@ -147,7 +147,7 @@
     },
     {
       "state": "Karnataka",
-      "commodity": "Areca Nut (Chali)",
+      "commodity": "Areca Nut",
       "variety": "Tattibettee",
       "months_count": 9,
       "latest_modal_inr": 30699.0,
@@ -167,8 +167,8 @@
     "Tattibettee": "Handbette"
   },
   "commodities": {
-    "Areca Nut (Chali)": {
-      "commodity": "Areca Nut (Chali)",
+    "Areca Nut": {
+      "commodity": "Areca Nut",
       "variety": null,
       "state": "Karnataka",
       "months_count": 72,
@@ -5946,8 +5946,8 @@
   },
   "by_state": {
     "Karnataka": {
-      "Areca Nut (Chali)": {
-        "commodity": "Areca Nut (Chali)",
+      "Areca Nut": {
+        "commodity": "Areca Nut",
         "variety": null,
         "state": "Karnataka",
         "months_count": 72,
@@ -11725,9 +11725,9 @@
     }
   },
   "varieties": {
-    "Areca Nut (Chali)": {
+    "Areca Nut": {
       "B.Gotu": {
-        "commodity": "Areca Nut (Chali)",
+        "commodity": "Areca Nut",
         "variety": "B.Gotu",
         "state": "Karnataka",
         "months_count": 49,
@@ -12088,7 +12088,7 @@
         }
       },
       "Chali": {
-        "commodity": "Areca Nut (Chali)",
+        "commodity": "Areca Nut",
         "variety": "Chali",
         "state": "Karnataka",
         "months_count": 49,
@@ -12449,7 +12449,7 @@
         }
       },
       "Churu": {
-        "commodity": "Areca Nut (Chali)",
+        "commodity": "Areca Nut",
         "variety": "Churu",
         "state": "Karnataka",
         "months_count": 27,
@@ -12810,7 +12810,7 @@
         }
       },
       "Gorabalu": {
-        "commodity": "Areca Nut (Chali)",
+        "commodity": "Areca Nut",
         "variety": "Gorabalu",
         "state": "Karnataka",
         "months_count": 48,
@@ -13171,7 +13171,7 @@
         }
       },
       "Handbette": {
-        "commodity": "Areca Nut (Chali)",
+        "commodity": "Areca Nut",
         "variety": "Handbette",
         "state": "Karnataka",
         "months_count": 49,
@@ -13532,7 +13532,7 @@
         }
       },
       "Kempgotu": {
-        "commodity": "Areca Nut (Chali)",
+        "commodity": "Areca Nut",
         "variety": "Kempgotu",
         "state": "Karnataka",
         "months_count": 49,
@@ -13893,7 +13893,7 @@
         }
       },
       "Koka": {
-        "commodity": "Areca Nut (Chali)",
+        "commodity": "Areca Nut",
         "variety": "Koka",
         "state": "Karnataka",
         "months_count": 49,
@@ -14254,7 +14254,7 @@
         }
       },
       "New Variety": {
-        "commodity": "Areca Nut (Chali)",
+        "commodity": "Areca Nut",
         "variety": "New Variety",
         "state": "Karnataka",
         "months_count": 49,
@@ -14615,7 +14615,7 @@
         }
       },
       "Pudi": {
-        "commodity": "Areca Nut (Chali)",
+        "commodity": "Areca Nut",
         "variety": "Pudi",
         "state": "Karnataka",
         "months_count": 23,
@@ -14976,7 +14976,7 @@
         }
       },
       "Rashi": {
-        "commodity": "Areca Nut (Chali)",
+        "commodity": "Areca Nut",
         "variety": "Rashi",
         "state": "Karnataka",
         "months_count": 49,
@@ -15337,7 +15337,7 @@
         }
       },
       "Rashi Idi": {
-        "commodity": "Areca Nut (Chali)",
+        "commodity": "Areca Nut",
         "variety": "Rashi Idi",
         "state": "Karnataka",
         "months_count": 49,
@@ -15698,7 +15698,7 @@
         }
       },
       "Raw": {
-        "commodity": "Areca Nut (Chali)",
+        "commodity": "Areca Nut",
         "variety": "Raw",
         "state": "Karnataka",
         "months_count": 14,
@@ -16059,7 +16059,7 @@
         }
       },
       "Red": {
-        "commodity": "Areca Nut (Chali)",
+        "commodity": "Areca Nut",
         "variety": "Red",
         "state": "Karnataka",
         "months_count": 44,
@@ -16420,7 +16420,7 @@
         }
       },
       "Ripe": {
-        "commodity": "Areca Nut (Chali)",
+        "commodity": "Areca Nut",
         "variety": "Ripe",
         "state": "Karnataka",
         "months_count": 40,
@@ -16781,7 +16781,7 @@
         }
       },
       "Saraku": {
-        "commodity": "Areca Nut (Chali)",
+        "commodity": "Areca Nut",
         "variety": "Saraku",
         "state": "Karnataka",
         "months_count": 48,
@@ -17142,7 +17142,7 @@
         }
       },
       "Sippegotu": {
-        "commodity": "Areca Nut (Chali)",
+        "commodity": "Areca Nut",
         "variety": "Sippegotu",
         "state": "Karnataka",
         "months_count": 49,
@@ -17503,7 +17503,7 @@
         }
       },
       "api": {
-        "commodity": "Areca Nut (Chali)",
+        "commodity": "Areca Nut",
         "variety": "api",
         "state": "Karnataka",
         "months_count": 48,
@@ -17867,9 +17867,9 @@
   },
   "varieties_by_state": {
     "Karnataka": {
-      "Areca Nut (Chali)": {
+      "Areca Nut": {
         "B.Gotu": {
-          "commodity": "Areca Nut (Chali)",
+          "commodity": "Areca Nut",
           "variety": "B.Gotu",
           "state": "Karnataka",
           "months_count": 49,
@@ -18230,7 +18230,7 @@
           }
         },
         "Chali": {
-          "commodity": "Areca Nut (Chali)",
+          "commodity": "Areca Nut",
           "variety": "Chali",
           "state": "Karnataka",
           "months_count": 49,
@@ -18591,7 +18591,7 @@
           }
         },
         "Churu": {
-          "commodity": "Areca Nut (Chali)",
+          "commodity": "Areca Nut",
           "variety": "Churu",
           "state": "Karnataka",
           "months_count": 27,
@@ -18952,7 +18952,7 @@
           }
         },
         "Gorabalu": {
-          "commodity": "Areca Nut (Chali)",
+          "commodity": "Areca Nut",
           "variety": "Gorabalu",
           "state": "Karnataka",
           "months_count": 48,
@@ -19313,7 +19313,7 @@
           }
         },
         "Handbette": {
-          "commodity": "Areca Nut (Chali)",
+          "commodity": "Areca Nut",
           "variety": "Handbette",
           "state": "Karnataka",
           "months_count": 49,
@@ -19674,7 +19674,7 @@
           }
         },
         "Kempgotu": {
-          "commodity": "Areca Nut (Chali)",
+          "commodity": "Areca Nut",
           "variety": "Kempgotu",
           "state": "Karnataka",
           "months_count": 49,
@@ -20035,7 +20035,7 @@
           }
         },
         "Koka": {
-          "commodity": "Areca Nut (Chali)",
+          "commodity": "Areca Nut",
           "variety": "Koka",
           "state": "Karnataka",
           "months_count": 49,
@@ -20396,7 +20396,7 @@
           }
         },
         "New Variety": {
-          "commodity": "Areca Nut (Chali)",
+          "commodity": "Areca Nut",
           "variety": "New Variety",
           "state": "Karnataka",
           "months_count": 49,
@@ -20757,7 +20757,7 @@
           }
         },
         "Pudi": {
-          "commodity": "Areca Nut (Chali)",
+          "commodity": "Areca Nut",
           "variety": "Pudi",
           "state": "Karnataka",
           "months_count": 23,
@@ -21118,7 +21118,7 @@
           }
         },
         "Rashi": {
-          "commodity": "Areca Nut (Chali)",
+          "commodity": "Areca Nut",
           "variety": "Rashi",
           "state": "Karnataka",
           "months_count": 49,
@@ -21479,7 +21479,7 @@
           }
         },
         "Rashi Idi": {
-          "commodity": "Areca Nut (Chali)",
+          "commodity": "Areca Nut",
           "variety": "Rashi Idi",
           "state": "Karnataka",
           "months_count": 49,
@@ -21840,7 +21840,7 @@
           }
         },
         "Raw": {
-          "commodity": "Areca Nut (Chali)",
+          "commodity": "Areca Nut",
           "variety": "Raw",
           "state": "Karnataka",
           "months_count": 14,
@@ -22201,7 +22201,7 @@
           }
         },
         "Red": {
-          "commodity": "Areca Nut (Chali)",
+          "commodity": "Areca Nut",
           "variety": "Red",
           "state": "Karnataka",
           "months_count": 44,
@@ -22562,7 +22562,7 @@
           }
         },
         "Ripe": {
-          "commodity": "Areca Nut (Chali)",
+          "commodity": "Areca Nut",
           "variety": "Ripe",
           "state": "Karnataka",
           "months_count": 40,
@@ -22923,7 +22923,7 @@
           }
         },
         "Saraku": {
-          "commodity": "Areca Nut (Chali)",
+          "commodity": "Areca Nut",
           "variety": "Saraku",
           "state": "Karnataka",
           "months_count": 48,
@@ -23284,7 +23284,7 @@
           }
         },
         "Sippegotu": {
-          "commodity": "Areca Nut (Chali)",
+          "commodity": "Areca Nut",
           "variety": "Sippegotu",
           "state": "Karnataka",
           "months_count": 49,
@@ -23645,7 +23645,7 @@
           }
         },
         "api": {
-          "commodity": "Areca Nut (Chali)",
+          "commodity": "Areca Nut",
           "variety": "api",
           "state": "Karnataka",
           "months_count": 48,

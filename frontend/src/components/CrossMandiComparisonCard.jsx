@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Building2, ChevronDown, ChevronUp, LineChart as LineChartIcon, X, TrendingUp, TrendingDown, Minus } from 'lucide-react'
+import { Building2, ChevronDown, ChevronRight, ChevronUp, LineChart as LineChartIcon, X, TrendingUp, TrendingDown, Minus } from 'lucide-react'
 import {
   ResponsiveContainer,
   LineChart,
@@ -32,6 +32,7 @@ export default function CrossMandiComparisonCard({
   currentPrice = null,
   dataSource = null,
   trackingNotice = null,
+  onSelectMandi = null,
 }) {
   const { t } = useI18n()
   const [selectedMandi, setSelectedMandi] = useState(null)
@@ -105,6 +106,10 @@ export default function CrossMandiComparisonCard({
       : 'bg-slate-700 text-white'
 
   const handleRowClick = (mandiRow) => {
+    if (onSelectMandi) {
+      onSelectMandi(mandiRow)
+      return
+    }
     if (selectedMandi && selectedMandi.market_name === mandiRow.market_name) {
       setSelectedMandi(null)
       setMandiHistory(null)
@@ -126,7 +131,10 @@ export default function CrossMandiComparisonCard({
               .replace('{commodity}', displayCommodityName || commodityName)
               .replace('{unit}', unitLabel)}{' '}
             <span className="text-emerald-700 font-medium">
-              · {t('markets_click_mandi_hint', 'Click any mandi row to inspect its 15–30 day daily trend')}
+              ·{' '}
+              {onSelectMandi
+                ? t('markets_click_mandi_open_hint', 'Click any mandi row to view its varieties, trends & forecast')
+                : t('markets_click_mandi_hint', 'Click any mandi row to inspect its 15–30 day daily trend')}
             </span>
           </p>
         </div>
@@ -208,7 +216,9 @@ export default function CrossMandiComparisonCard({
                               {t('markets_overall_crop_badge', 'Overall')}
                             </span>
                           )}
-                          {isRowOpen ? (
+                          {onSelectMandi ? (
+                            <ChevronRight className="w-4 h-4 text-emerald-600 ml-auto shrink-0" />
+                          ) : isRowOpen ? (
                             <ChevronUp className="w-3.5 h-3.5 text-emerald-700 ml-auto" />
                           ) : (
                             <ChevronDown className="w-3.5 h-3.5 text-gray-400 ml-auto" />
@@ -248,8 +258,8 @@ export default function CrossMandiComparisonCard({
             </table>
           </div>
 
-          {/* Interactive Mandi Drill-Down Panel */}
-          {selectedMandi && (
+          {/* Interactive Mandi Drill-Down Panel (for non-page drill-down commodities) */}
+          {!onSelectMandi && selectedMandi && (
             <div
               data-testid="mandi-drilldown-panel"
               className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/70 via-white to-blue-50/50 p-3.5 sm:p-4 space-y-3.5 shadow-xs"

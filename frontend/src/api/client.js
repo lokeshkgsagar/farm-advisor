@@ -158,6 +158,32 @@ export const marketApi = {
         ...(variety ? { variety } : {}),
       },
     }),
+  getMandiVarieties: (commodityName, marketName, state, district, locationName, lat, lon) =>
+    api.get('/markets/mandi-varieties', {
+      params: {
+        commodity: commodityName,
+        market_name: marketName,
+        ...(state ? { state } : {}),
+        ...(district ? { district } : {}),
+        ...(locationName ? { location_name: locationName } : {}),
+        ...(lat != null ? { lat } : {}),
+        ...(lon != null ? { lon } : {}),
+      },
+    }),
+  getMandiVarietyAnalytics: (commodityName, marketName, variety, state, district, locationName, lat, lon, language) =>
+    api.get('/markets/mandi-variety-analytics', {
+      params: {
+        commodity: commodityName,
+        market_name: marketName,
+        ...(variety ? { variety } : {}),
+        ...(state ? { state } : {}),
+        ...(district ? { district } : {}),
+        ...(locationName ? { location_name: locationName } : {}),
+        ...(lat != null ? { lat } : {}),
+        ...(lon != null ? { lon } : {}),
+        ...(language ? { language } : {}),
+      },
+    }),
   syncLive: (state = 'Karnataka', limit = 500) =>
     api.post('/markets/sync-live', null, { params: { state, limit } }),
   importAgmarknetCsv: (formData) =>

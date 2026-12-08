@@ -186,9 +186,11 @@ def _enrich(c: models.Commodity, lang: Optional[str] = None) -> dict:
     norm_cat = normalize_category(c.category, c.name)
     unit_val = c.unit or (cat_entry["unit"] if cat_entry else "quintal")
     raw_bps = c.by_products if c.by_products else (cat_entry.get("by_products", []) if cat_entry else [])
+    canon_name = "Areca Nut" if c.name == "Areca Nut (Chali)" else c.name
     return {
         **{col.name: getattr(c, col.name) for col in c.__table__.columns},
-        "localized_name": translate_commodity_name(c.name, short_lang),
+        "name": canon_name,
+        "localized_name": translate_commodity_name(canon_name, short_lang),
         "category": norm_cat,
         "unit": unit_val,
         "unit_localized": translate_unit(unit_val, short_lang),
@@ -488,7 +490,7 @@ def ticker_commodities(
         "Banana (Yelakki/Robusta)",
         "Tomato",
         "Onion",
-        "Areca Nut (Chali)",
+        "Areca Nut",
         "Tur (Arhar)",
         "Groundnut",
         "Cotton (Kapas)",

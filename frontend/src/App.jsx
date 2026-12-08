@@ -238,7 +238,7 @@ function AppContent() {
       case 'market':
         return (
           <MarketsPage
-            defaultCommodity={selectedCommodityModal || 'Areca Nut (Chali)'}
+            defaultCommodity={selectedCommodityModal || 'Areca Nut'}
           />
         )
       case 'news':

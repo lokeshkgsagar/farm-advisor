@@ -10,6 +10,8 @@ import VoiceSearchInput from '../components/VoiceSearchInput'
 import SeasonalPriceChart from '../components/SeasonalPriceChart'
 import ArecaVarietySection from '../components/ArecaVarietySection'
 import CrossMandiComparisonCard from '../components/CrossMandiComparisonCard'
+import ArecaMandiDetailView from '../components/ArecaMandiDetailView'
+import ArecaVarietyDetailView from '../components/ArecaVarietyDetailView'
 
 const CURRENCY = '₹'
 
@@ -28,12 +30,14 @@ const CATEGORY_FILTERS = [
   { id: 'oilseeds_plantation', key: 'markets_cat_oilseeds_plantation', fallback: 'Oilseeds & Plantation' },
 ]
 
-export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) {
+export default function MarketsPage({ defaultCommodity = 'Areca Nut' }) {
   const { lang, t, getCommodityName, getStateName, getMonthLabel, getUnitLabel } = useI18n()
   const { location } = useLocationContext()
   const [commodities, setCommodities] = useState([])
   const [selectedCommodity, setSelectedCommodity] = useState(defaultCommodity)
   const [selectedVariety, setSelectedVariety] = useState(null)
+  const [selectedMandi, setSelectedMandi] = useState(null)
+  const [selectedMandiVariety, setSelectedMandiVariety] = useState(null)
   const [analytics, setAnalytics] = useState(null)
   const [loading, setLoading] = useState(true)
   const [chartView, setChartView] = useState('daily_recent') // 'daily_recent', 'apmc_comparison', or 'recorded_history'
@@ -104,10 +108,12 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
     return () => { active = false }
   }, [location?.state, location?.district, location?.location_name, location?.lat, location?.lon, lang])
 
-  // Reset selected variety when commodity changes
+  // Reset selected variety and mandi drill-down when commodity or state changes
   useEffect(() => {
     setSelectedVariety(null)
-  }, [selectedCommodity])
+    setSelectedMandi(null)
+    setSelectedMandiVariety(null)
+  }, [selectedCommodity, location?.state])
 
   // Load analytics for selected commodity (and optional variety filter)
   useEffect(() => {
@@ -151,6 +157,9 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
   const activeUnit = analytics?.commodity?.unit === 'tonne' ? 'tonne' : (analytics?.commodity?.unit || 'quintal')
   const localizedActiveUnit = analytics?.commodity?.unit_localized || getUnitLabel(activeUnit)
   const displaySelectedCommodity = getCommodityName(analytics?.commodity?.name || selectedCommodity) || selectedCommodity
+  const isArecaNut =
+    (analytics?.commodity?.name || selectedCommodity) === 'Areca Nut' ||
+    (analytics?.commodity?.name || selectedCommodity) === 'Areca Nut (Chali)'
 
   const formatSeasonalLabel = (label) => {
     if (!label) return ''
@@ -285,6 +294,131 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
         </div>
       ) : !analytics ? (
         <div className="text-center py-12 text-gray-400">{t('markets_load_failed', 'Failed to load analytics data.')}</div>
+      ) : isArecaNut && selectedMandi && selectedMandiVariety ? (
+        /* LEVEL 3: Separate Variety Detail Page (for selected Mandi + Variety) */
+        <ArecaVarietyDetailView
+          mandi={selectedMandi}
+          variety={selectedMandiVariety}
+          stateName={analytics.state || activeState}
+          districtName={location?.district}
+          locationName={location?.location_name}
+          lat={location?.lat}
+          lon={location?.lon}
+          lang={lang}
+          unitLabel={localizedActiveUnit}
+          onBack={() => setSelectedMandiVariety(null)}
+        />
+      ) : isArecaNut && selectedMandi ? (
+        /* LEVEL 2: Separate Mandi Section (varieties available strictly in selected Mandi) */
+        <ArecaMandiDetailView
+          mandi={selectedMandi}
+          stateName={analytics.state || activeState}
+          districtName={location?.district}
+          locationName={location?.location_name}
+          lat={location?.lat}
+          lon={location?.lon}
+          unitLabel={localizedActiveUnit}
+          onBack={() => {
+            setSelectedMandi(null)
+            setSelectedMandiVariety(null)
+          }}
+          onSelectVariety={(varName) => setSelectedMandiVariety(varName)}
+        />
+      ) : isArecaNut ? (
+        /* LEVEL 1: Areca Nut Main View (KPI cards + Cross-Mandi Selling Price Comparison directly below) */
+        <>
+          {/* Key Metric Highlights (15D Trend %, 15D High/Low, Top Mandi & Spread, Sell vs. Wait) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4">
+              <span className="text-[11px] font-bold text-emerald-800 uppercase tracking-wide">
+                {t('markets_modal_price', 'Modal Price')}
+              </span>
+              <p className="text-2xl font-black text-emerald-950 mt-1">
+                {analytics.commodity?.current_price != null
+                  ? `${CURRENCY}${analytics.commodity.current_price.toLocaleString('en-IN')}`
+                  : '—'}
+              </p>
+              <div className="flex items-center gap-1.5 mt-1 text-xs">
+                {mom.days_15d >= 2 || analytics.recorded_dates_count >= 2 ? (
+                  <span className={`font-semibold ${trend15dUp ? 'text-emerald-700' : trend15dDown ? 'text-red-600' : 'text-gray-600'}`}>
+                    15D: {trend15dUp ? '▲ +' : trend15dDown ? '▼ -' : '— '}{Math.abs(Number(trend15dPct || 0))}%
+                  </span>
+                ) : (
+                  <span className="text-emerald-700 font-medium">
+                    {analytics.latest_recorded_date || t('markets_awaiting_sync', 'Awaiting Sync')}
+                  </span>
+                )}
+                <span className="text-gray-500 font-medium">₹/{localizedActiveUnit}</span>
+              </div>
+            </div>
+
+            <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4">
+              <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wide">
+                {t('markets_15d_high_low', '15-Day High / Low')}
+              </span>
+              <p className="text-lg sm:text-xl font-black text-amber-950 mt-1 truncate">
+                {mom.high_15d != null && mom.low_15d != null
+                  ? `${CURRENCY}${mom.high_15d.toLocaleString('en-IN')} / ${CURRENCY}${mom.low_15d.toLocaleString('en-IN')}`
+                  : '—'}
+              </p>
+              <p className="text-[11px] text-amber-800 mt-1 truncate">
+                {analytics.min_max_spread != null
+                  ? `${t('markets_spread_short', 'Spread')}: ${CURRENCY}${analytics.min_max_spread.toLocaleString('en-IN')}`
+                  : t('markets_no_spread_yet', 'Sync live rates to compute')}
+              </p>
+            </div>
+
+            <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4">
+              <span className="text-[11px] font-bold text-blue-800 uppercase tracking-wide">
+                {t('markets_top_regional_mandi', 'Top Regional Mandi')}
+              </span>
+              <p className="text-base font-bold text-blue-950 mt-1 truncate">
+                {analytics.best_mandi || t('markets_awaiting_sync', 'Awaiting Sync')}
+              </p>
+              <p className="text-xs font-bold text-blue-700 mt-1">
+                {analytics.highest_modal_price != null
+                  ? `${CURRENCY}${analytics.highest_modal_price.toLocaleString('en-IN')} /${localizedActiveUnit}`
+                  : '—'}
+              </p>
+            </div>
+
+            <div className={`border rounded-2xl p-4 ${sellWaitTone}`}>
+              <span className="text-[11px] font-bold uppercase tracking-wide opacity-80">
+                {t('markets_sell_vs_wait', 'Sell vs. Wait Advisory')}
+              </span>
+              <p className="text-sm font-bold mt-1 truncate">
+                {mom.action_label || analytics.selling_advisory?.best_selling_window || t('markets_awaiting_sync', 'Awaiting Sync')}
+              </p>
+              <p className="text-[11px] mt-1 opacity-85 truncate">
+                {analytics.cross_mandi_comparison?.length
+                  ? `${analytics.cross_mandi_comparison.length} ${t('markets_apmcs_reporting', 'APMC(s) reporting')}`
+                  : t('markets_awaiting_sync', 'Awaiting Sync')}
+              </p>
+            </div>
+          </div>
+
+          {/* Cross-Mandi Selling Price Comparison (Today) — clickable rows open Level 2 Mandi Section */}
+          <CrossMandiComparisonCard
+            commodityName={analytics.commodity?.name || selectedCommodity}
+            displayCommodityName={displaySelectedCommodity}
+            unitLabel={localizedActiveUnit}
+            stateName={analytics.state || activeState}
+            districtName={location?.district}
+            locationName={location?.location_name}
+            lat={location?.lat}
+            lon={location?.lon}
+            crossMandiComparison={analytics.cross_mandi_comparison}
+            bestMandi={analytics.best_mandi}
+            highestModalPrice={analytics.highest_modal_price}
+            currentPrice={analytics.commodity?.current_price}
+            dataSource={analytics.data_source}
+            trackingNotice={analytics.tracking_notice}
+            onSelectMandi={(mandiRow) => {
+              setSelectedMandi(mandiRow)
+              setSelectedMandiVariety(null)
+            }}
+          />
+        </>
       ) : (
         <>
           {/* Key Metric Highlights (15D Trend %, 15D High/Low, Top Mandi & Spread, Sell vs. Wait) */}
@@ -305,7 +439,132 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut (Chali)' }) 
                   <span className={`font-semibold ${trend15dUp ? 'text-emerald-700' : trend15dDown ? 'text-red-600' : 'text-gray-600'}`}>
                     15D: {trend15dUp ? '▲ +' : trend15dDown ? '▼ -' : '— '}{Math.abs(Number(trend15dPct || 0))}%
                   </span>
+                ) : isArecaNut && selectedMandi && selectedMandiVariety ? (
+        /* LEVEL 3: Separate Variety Detail Page (for selected Mandi + Variety) */
+        <ArecaVarietyDetailView
+          mandi={selectedMandi}
+          variety={selectedMandiVariety}
+          stateName={analytics.state || activeState}
+          districtName={location?.district}
+          locationName={location?.location_name}
+          lat={location?.lat}
+          lon={location?.lon}
+          lang={lang}
+          unitLabel={localizedActiveUnit}
+          onBack={() => setSelectedMandiVariety(null)}
+        />
+      ) : isArecaNut && selectedMandi ? (
+        /* LEVEL 2: Separate Mandi Section (varieties available strictly in selected Mandi) */
+        <ArecaMandiDetailView
+          mandi={selectedMandi}
+          stateName={analytics.state || activeState}
+          districtName={location?.district}
+          locationName={location?.location_name}
+          lat={location?.lat}
+          lon={location?.lon}
+          unitLabel={localizedActiveUnit}
+          onBack={() => {
+            setSelectedMandi(null)
+            setSelectedMandiVariety(null)
+          }}
+          onSelectVariety={(varName) => setSelectedMandiVariety(varName)}
+        />
+      ) : isArecaNut ? (
+        /* LEVEL 1: Areca Nut Main View (KPI cards + Cross-Mandi Selling Price Comparison directly below) */
+        <>
+          {/* Key Metric Highlights (15D Trend %, 15D High/Low, Top Mandi & Spread, Sell vs. Wait) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4">
+              <span className="text-[11px] font-bold text-emerald-800 uppercase tracking-wide">
+                {t('markets_modal_price', 'Modal Price')}
+              </span>
+              <p className="text-2xl font-black text-emerald-950 mt-1">
+                {analytics.commodity?.current_price != null
+                  ? `${CURRENCY}${analytics.commodity.current_price.toLocaleString('en-IN')}`
+                  : '—'}
+              </p>
+              <div className="flex items-center gap-1.5 mt-1 text-xs">
+                {mom.days_15d >= 2 || analytics.recorded_dates_count >= 2 ? (
+                  <span className={`font-semibold ${trend15dUp ? 'text-emerald-700' : trend15dDown ? 'text-red-600' : 'text-gray-600'}`}>
+                    15D: {trend15dUp ? '▲ +' : trend15dDown ? '▼ -' : '— '}{Math.abs(Number(trend15dPct || 0))}%
+                  </span>
                 ) : (
+                  <span className="text-emerald-700 font-medium">
+                    {analytics.latest_recorded_date || t('markets_awaiting_sync', 'Awaiting Sync')}
+                  </span>
+                )}
+                <span className="text-gray-500 font-medium">₹/{localizedActiveUnit}</span>
+              </div>
+            </div>
+
+            <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4">
+              <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wide">
+                {t('markets_15d_high_low', '15-Day High / Low')}
+              </span>
+              <p className="text-lg sm:text-xl font-black text-amber-950 mt-1 truncate">
+                {mom.high_15d != null && mom.low_15d != null
+                  ? `${CURRENCY}${mom.high_15d.toLocaleString('en-IN')} / ${CURRENCY}${mom.low_15d.toLocaleString('en-IN')}`
+                  : '—'}
+              </p>
+              <p className="text-[11px] text-amber-800 mt-1 truncate">
+                {analytics.min_max_spread != null
+                  ? `${t('markets_spread_short', 'Spread')}: ${CURRENCY}${analytics.min_max_spread.toLocaleString('en-IN')}`
+                  : t('markets_no_spread_yet', 'Sync live rates to compute')}
+              </p>
+            </div>
+
+            <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4">
+              <span className="text-[11px] font-bold text-blue-800 uppercase tracking-wide">
+                {t('markets_top_regional_mandi', 'Top Regional Mandi')}
+              </span>
+              <p className="text-base font-bold text-blue-950 mt-1 truncate">
+                {analytics.best_mandi || t('markets_awaiting_sync', 'Awaiting Sync')}
+              </p>
+              <p className="text-xs font-bold text-blue-700 mt-1">
+                {analytics.highest_modal_price != null
+                  ? `${CURRENCY}${analytics.highest_modal_price.toLocaleString('en-IN')} /${localizedActiveUnit}`
+                  : '—'}
+              </p>
+            </div>
+
+            <div className={`border rounded-2xl p-4 ${sellWaitTone}`}>
+              <span className="text-[11px] font-bold uppercase tracking-wide opacity-80">
+                {t('markets_sell_vs_wait', 'Sell vs. Wait Advisory')}
+              </span>
+              <p className="text-sm font-bold mt-1 truncate">
+                {mom.action_label || analytics.selling_advisory?.best_selling_window || t('markets_awaiting_sync', 'Awaiting Sync')}
+              </p>
+              <p className="text-[11px] mt-1 opacity-85 truncate">
+                {analytics.cross_mandi_comparison?.length
+                  ? `${analytics.cross_mandi_comparison.length} ${t('markets_apmcs_reporting', 'APMC(s) reporting')}`
+                  : t('markets_awaiting_sync', 'Awaiting Sync')}
+              </p>
+            </div>
+          </div>
+
+          {/* Cross-Mandi Selling Price Comparison (Today) — clickable rows open Level 2 Mandi Section */}
+          <CrossMandiComparisonCard
+            commodityName={analytics.commodity?.name || selectedCommodity}
+            displayCommodityName={displaySelectedCommodity}
+            unitLabel={localizedActiveUnit}
+            stateName={analytics.state || activeState}
+            districtName={location?.district}
+            locationName={location?.location_name}
+            lat={location?.lat}
+            lon={location?.lon}
+            crossMandiComparison={analytics.cross_mandi_comparison}
+            bestMandi={analytics.best_mandi}
+            highestModalPrice={analytics.highest_modal_price}
+            currentPrice={analytics.commodity?.current_price}
+            dataSource={analytics.data_source}
+            trackingNotice={analytics.tracking_notice}
+            onSelectMandi={(mandiRow) => {
+              setSelectedMandi(mandiRow)
+              setSelectedMandiVariety(null)
+            }}
+          />
+        </>
+      ) : (
                   <span className="text-emerald-700 font-medium">
                     {analytics.latest_recorded_date || t('markets_awaiting_sync', 'Awaiting Sync')}
                   </span>

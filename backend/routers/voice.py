@@ -154,8 +154,8 @@ def tool_get_commodity_mandi_prices(commodity: str = "paddy") -> dict:
         aliases = {
             "paddy": "Paddy (Fine)",
             "rice": "Paddy (Fine)",
-            "areca": "Areca Nut (Chali)",
-            "arecanut": "Areca Nut (Chali)",
+            "areca": "Areca Nut",
+            "arecanut": "Areca Nut",
             "ginger": "Ginger (Fresh)",
             "corn": "Corn / Maize",
             "maize": "Corn / Maize",
