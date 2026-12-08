@@ -101,12 +101,23 @@ MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "O
 
 ARECA_NUT_COMMODITY_NAME = "Areca Nut"
 ARECA_NUT_LEGACY_NAMES: Tuple[str, ...] = ("Areca Nut", "Areca Nut (Chali)")
-ARECA_MAX_VALID_RATE_INR = 120000.0
+OUTLIER_MAX_RATIO = 3.5
+OUTLIER_MIN_RATIO = 0.2
 INVALID_VARIETY_TOKENS = {
     "all", "all varieties", "any", "none", "null", "nr", "na", "n/a", "-", "--",
     "api", "api/na", "unknown", "unspecified", "test", "general", "misc", "mixed",
     "other", "faq", "local", "desi",
 }
+
+
+def _slugify(text: Optional[str]) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", str(text or "").strip().lower()).strip("-")
+
+
+def clean_crop_display_name(name: Optional[str]) -> str:
+    """Strip redundant parenthetical default variety suffixes for clean UI crop display."""
+    cleaned = re.sub(r"\s*\([^)]*\)\s*", " ", str(name or "").strip())
+    return re.sub(r"\s+", " ", cleaned).strip()
 
 
 def _commodity_db_names(canonical: str) -> Tuple[str, ...]:
@@ -116,33 +127,69 @@ def _commodity_db_names(canonical: str) -> Tuple[str, ...]:
     return (canonical,)
 
 
+def _compute_trailing_1y_median(
+    rows: Sequence[models.MarketPriceHistory],
+) -> Optional[float]:
+    """Compute the trailing 1-year median modal price across valid positive rows."""
+    valid_pts: List[Tuple[date, float]] = []
+    for r in rows:
+        try:
+            m_val = float(r.modal_price_inr)
+        except (TypeError, ValueError):
+            continue
+        if m_val > 0 and r.arrival_date is not None:
+            valid_pts.append((r.arrival_date, m_val))
+    if len(valid_pts) < 3:
+        return None
+    max_d = max(d for d, _ in valid_pts)
+    cutoff = max_d - timedelta(days=365)
+    trailing_1y = [v for d, v in valid_pts if d >= cutoff]
+    sample = trailing_1y if len(trailing_1y) >= 3 else [v for _, v in valid_pts]
+    med = float(statistics.median(sample))
+    return med if med > 0 else None
+
+
 def _sanitize_commodity_prices(
     canonical: str,
     min_price: Optional[float],
     modal_price: Optional[float],
     max_price: Optional[float],
+    ref_median: Optional[float] = None,
 ) -> Optional[Tuple[float, float, float]]:
     """
-    Sanitize corrupted/clerical outlier rates (e.g. > ₹1,20,000/quintal for Areca Nut).
-    Returns None when modal_price itself is missing, <= 0, or an extreme outlier.
-    When modal_price is valid but min/max is an outlier typo (> 1,20,000), clamp to modal_price.
+    Relative median-based outlier guard (flags/sanitizes spikes > 3.5x or < 0.2x of the
+    commodity's trailing 1-year median) plus intraday clerical typo guard.
+    Works across both high-value crops (Areca Nut, Pepper) and lower-value grains (Paddy, Maize).
     """
     if modal_price is None:
         return None
     modal_val = float(modal_price)
     if modal_val <= 0:
         return None
-    if canonical == ARECA_NUT_COMMODITY_NAME and modal_val > ARECA_MAX_VALID_RATE_INR:
-        return None
+
+    if ref_median is not None and ref_median > 0:
+        upper = ref_median * OUTLIER_MAX_RATIO
+        lower = ref_median * OUTLIER_MIN_RATIO
+        if modal_val > upper or modal_val < lower:
+            return None
+    else:
+        upper = None
+        lower = None
 
     min_val = float(min_price) if min_price is not None and float(min_price) > 0 else modal_val
     max_val = float(max_price) if max_price is not None and float(max_price) > 0 else modal_val
 
-    if canonical == ARECA_NUT_COMMODITY_NAME:
-        if min_val > ARECA_MAX_VALID_RATE_INR:
+    if upper is not None and lower is not None:
+        if min_val > upper or min_val < lower:
             min_val = modal_val
-        if max_val > ARECA_MAX_VALID_RATE_INR:
+        if max_val > upper or max_val < lower:
             max_val = modal_val
+
+    # Guard intraday clerical typos (e.g. missing/extra zero on min or max relative to modal)
+    if max_val > modal_val * OUTLIER_MAX_RATIO:
+        max_val = modal_val
+    if min_val < modal_val * OUTLIER_MIN_RATIO or min_val > modal_val * OUTLIER_MAX_RATIO:
+        min_val = modal_val
 
     if min_val > max_val:
         min_val, max_val = max_val, min_val
@@ -1764,14 +1811,18 @@ def _compute_momentum_15d(
 def _compute_available_varieties(
     canonical: str,
     rows: Sequence[models.MarketPriceHistory],
+    ref_median: Optional[float] = None,
 ) -> List[Dict[str, Any]]:
     """Build variety breakdown summary (all 10 Malnad varieties for Areca Nut + any reported varieties)."""
+    effective_median = ref_median if ref_median is not None else _compute_trailing_1y_median(rows)
     grouped: Dict[str, List[Tuple[models.MarketPriceHistory, Tuple[float, float, float]]]] = {}
     for r in rows:
         norm_v = normalize_variety(canonical, getattr(r, "variety", None))
         if not norm_v:
             continue
-        sanitized = _sanitize_commodity_prices(canonical, r.min_price_inr, r.modal_price_inr, r.max_price_inr)
+        sanitized = _sanitize_commodity_prices(
+            canonical, r.min_price_inr, r.modal_price_inr, r.max_price_inr, ref_median=effective_median
+        )
         if sanitized is None:
             continue
         grouped.setdefault(norm_v, []).append((r, sanitized))
@@ -1823,11 +1874,15 @@ def _compute_available_varieties(
 def _clean_rows_with_sanitized_prices(
     canonical: str,
     raw_rows: Sequence[models.MarketPriceHistory],
+    ref_median: Optional[float] = None,
 ) -> List[Tuple[models.MarketPriceHistory, Tuple[float, float, float]]]:
-    """Filter out rows with invalid/outlier modal prices and sanitize extreme min/max spikes."""
+    """Filter out rows with invalid/outlier modal prices and sanitize extreme min/max spikes using relative 1Y median."""
+    effective_median = ref_median if ref_median is not None else _compute_trailing_1y_median(raw_rows)
     cleaned: List[Tuple[models.MarketPriceHistory, Tuple[float, float, float]]] = []
     for r in raw_rows:
-        sanitized = _sanitize_commodity_prices(canonical, r.min_price_inr, r.modal_price_inr, r.max_price_inr)
+        sanitized = _sanitize_commodity_prices(
+            canonical, r.min_price_inr, r.modal_price_inr, r.max_price_inr, ref_median=effective_median
+        )
         if sanitized is not None:
             cleaned.append((r, sanitized))
     return cleaned
@@ -2970,6 +3025,110 @@ def _dedupe_daily_rows(
     return [by_date[d] for d in sorted(by_date.keys())]
 
 
+def resolve_commodity_slug(slug_or_name: str) -> str:
+    """Resolve URL slug (e.g. 'areca-nut', 'paddy', 'black-pepper') or display name to canonical catalog name."""
+    raw = str(slug_or_name or "").strip()
+    if not raw:
+        return ""
+    direct = resolve_canonical_commodity(raw)
+    if find_catalog_entry(direct):
+        return find_catalog_entry(direct)["name"]
+    spaced = re.sub(r"[-_]+", " ", raw).strip()
+    from_spaced = resolve_canonical_commodity(spaced)
+    if find_catalog_entry(from_spaced):
+        return find_catalog_entry(from_spaced)["name"]
+    target_slug = _slugify(raw)
+    from commodity_catalog import PAN_INDIA_COMMODITIES
+    for item in PAN_INDIA_COMMODITIES:
+        if _slugify(item["name"]) == target_slug or _slugify(clean_crop_display_name(item["name"])) == target_slug:
+            return item["name"]
+    return direct
+
+
+def resolve_mandi_in_db(
+    db: Session,
+    canonical: str,
+    state: str,
+    mandi_slug_or_name: str,
+) -> str:
+    """Resolve a mandi name or URL slug (e.g. 'shivamogga-apmc' -> 'Shivamogga APMC') from DB records."""
+    target = str(mandi_slug_or_name or "").strip()
+    if not target:
+        return ""
+    distinct_markets = [
+        row[0]
+        for row in db.query(models.MarketPriceHistory.market_name)
+        .filter(
+            models.MarketPriceHistory.commodity.in_(_commodity_db_names(canonical)),
+            models.MarketPriceHistory.state == state,
+            models.MarketPriceHistory.source.in_(REAL_SOURCES),
+        )
+        .distinct()
+        .all()
+        if row[0]
+    ]
+    t_low = target.lower()
+    for m in distinct_markets:
+        if m.lower() == t_low:
+            return m
+    t_slug = _slugify(target)
+    for m in distinct_markets:
+        if _slugify(m) == t_slug:
+            return m
+    return target
+
+
+def get_commodity_mandis_summary(
+    db: Session,
+    commodity_name: str,
+    state: str = "Karnataka",
+    variety: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Level 1 endpoint helper: return cross-mandi comparison list and metadata for any commodity."""
+    canonical = resolve_commodity_slug(commodity_name)
+    cat_entry = find_catalog_entry(canonical)
+    if cat_entry:
+        canonical = cat_entry["name"]
+    bundle = get_market_price_history_series(
+        db=db,
+        commodity_name=canonical,
+        state=state,
+        years=6,
+        sync_live=False,
+        variety=variety,
+    )
+    latest_mandis = bundle.get("latest_mandi_rates") or []
+    exact_mandis = [m for m in latest_mandis if not m.get("is_variety_fallback")] or latest_mandis
+    avg_modal = round(sum(m["modal_price"] for m in exact_mandis) / len(exact_mandis), 1) if exact_mandis else None
+    best_mkt = exact_mandis[0]["market_name"] if exact_mandis else None
+    mandis_out: List[Dict[str, Any]] = []
+    for idx, m in enumerate(latest_mandis):
+        diff_from_avg = round(m["modal_price"] - avg_modal, 1) if avg_modal is not None else 0.0
+        diff_pct = round((diff_from_avg / avg_modal) * 100, 1) if avg_modal else 0.0
+        mandis_out.append({
+            **m,
+            "market_slug": _slugify(m["market_name"]),
+            "diff_from_base": diff_from_avg,
+            "diff_pct": diff_pct,
+            "is_highest": m["market_name"] == best_mkt and idx == 0,
+        })
+    return {
+        "commodity": canonical,
+        "commodity_slug": _slugify(canonical),
+        "display_name": clean_crop_display_name(canonical),
+        "state": state,
+        "unit": cat_entry.get("unit", "quintal") if cat_entry else "quintal",
+        "latest_recorded_date": bundle.get("latest_recorded_date"),
+        "mandis_count": len(mandis_out),
+        "mandis": mandis_out,
+        "best_mandi": best_mkt,
+        "state_avg_modal_price": avg_modal,
+        "data_source": bundle.get("data_source"),
+        "has_real_data": bool(bundle.get("has_real_data")),
+        "tracking_notice": bundle.get("tracking_notice"),
+    }
+
+
 def get_mandi_varieties(
     db: Session,
     commodity_name: str,
@@ -2981,12 +3140,12 @@ def get_mandi_varieties(
     price data in the specified APMC mandi (filtering out junk strings like 'api').
     """
     ensure_market_price_history_variety_column(db)
-    canonical = resolve_canonical_commodity(commodity_name)
+    canonical = resolve_commodity_slug(commodity_name)
     cat_entry = find_catalog_entry(canonical) or find_catalog_entry(commodity_name)
     if cat_entry:
         canonical = cat_entry["name"]
 
-    target_mkt = (market_name or "").strip()
+    target_mkt = resolve_mandi_in_db(db, canonical, state, market_name)
     raw_rows = (
         db.query(models.MarketPriceHistory)
         .filter(
@@ -3002,16 +3161,22 @@ def get_mandi_varieties(
         .all()
     )
     cleaned = _clean_rows_with_sanitized_prices(canonical, raw_rows)
+    unit_val = cat_entry.get("unit", "quintal") if cat_entry else "quintal"
     if not cleaned:
         return {
             "commodity": canonical,
+            "commodity_slug": _slugify(canonical),
+            "display_name": clean_crop_display_name(canonical),
+            "unit": unit_val,
             "market_name": target_mkt,
+            "market_slug": _slugify(target_mkt),
             "district": "",
             "state": state,
             "latest_date": None,
             "varieties_count": 0,
             "varieties": [],
             "general_summary": None,
+            "auto_skip_to_variety": None,
         }
 
     resolved_market = cleaned[-1][0].market_name
@@ -3036,6 +3201,7 @@ def get_mandi_varieties(
         latest_prices = deduped[-1][1]
         varieties_out.append({
             "variety": var_name,
+            "variety_slug": _slugify(var_name),
             "min_price": latest_prices[0],
             "modal_price": latest_prices[1],
             "max_price": latest_prices[2],
@@ -3052,6 +3218,7 @@ def get_mandi_varieties(
         gen_prices = deduped_gen[-1][1]
         general_summary = {
             "variety": "General",
+            "variety_slug": "general",
             "min_price": gen_prices[0],
             "modal_price": gen_prices[1],
             "max_price": gen_prices[2],
@@ -3059,15 +3226,26 @@ def get_mandi_varieties(
             "observations_count": len(deduped_gen),
         }
 
+    auto_skip_to = (
+        varieties_out[0]["variety"]
+        if len(varieties_out) == 1
+        else ("General" if len(varieties_out) == 0 and general_summary is not None else None)
+    )
+
     return {
         "commodity": canonical,
+        "commodity_slug": _slugify(canonical),
+        "display_name": clean_crop_display_name(canonical),
+        "unit": unit_val,
         "market_name": resolved_market,
+        "market_slug": _slugify(resolved_market),
         "district": resolved_district,
         "state": state,
         "latest_date": overall_latest_date.isoformat(),
         "varieties_count": len(varieties_out),
         "varieties": varieties_out,
         "general_summary": general_summary,
+        "auto_skip_to_variety": auto_skip_to,
     }
 
 
@@ -3100,15 +3278,15 @@ def get_mandi_variety_analytics(
     language: str = "en-IN",
 ) -> Dict[str, Any]:
     """
-    Level 3 endpoint helper: return analytics strictly scoped to (market_name, variety):
+    Level 3 endpoint helper: return analytics strictly scoped to (commodity, market_name, variety):
     - Today's / latest Min, Modal, Max rates
-    - 1-Year historical trend series (outlier-sanitized > 1,20,000)
-    - 6-Year historical trend series (monthly averages, outlier-sanitized)
+    - 1-Year historical trend series (relative 1Y-median outlier-sanitized)
+    - 6-Year historical trend series (monthly averages, relative 1Y-median outlier-sanitized)
     - 15-30 Day Price Forecast & Seasonal Insight + Advice & Suggestion
     - Past 15 and 30 Days Price History table
     """
     ensure_market_price_history_variety_column(db)
-    canonical = resolve_canonical_commodity(commodity_name)
+    canonical = resolve_commodity_slug(commodity_name)
     cat_entry = find_catalog_entry(canonical) or find_catalog_entry(commodity_name)
     if cat_entry:
         canonical = cat_entry["name"]
@@ -3118,10 +3296,9 @@ def get_mandi_variety_analytics(
     short_lang = to_short_lang(norm_lang, default="en")
     loc_unit = translate_unit(unit_val, short_lang)
 
-    target_mkt = (market_name or "").strip()
+    target_mkt = resolve_mandi_in_db(db, canonical, state, market_name)
     raw_var_req = (variety or "").strip()
-    is_general_req = raw_var_req.lower() in {"", "general", "standard", "all"}
-    selected_variety = None if is_general_req else normalize_variety(canonical, raw_var_req)
+    is_general_req = raw_var_req.lower() in {"", "general", "standard", "all", "untagged"}
 
     raw_rows = (
         db.query(models.MarketPriceHistory)
@@ -3137,33 +3314,58 @@ def get_mandi_variety_analytics(
         )
         .all()
     )
-    cleaned_all = _clean_rows_with_sanitized_prices(canonical, raw_rows)
+
+    # Resolve variety slug against varieties present in this mandi
+    selected_variety: Optional[str] = None
+    if not is_general_req:
+        norm_candidate = normalize_variety(canonical, raw_var_req)
+        req_slug = _slugify(raw_var_req)
+        present_vars = {
+            v for v in (normalize_variety(canonical, getattr(r, "variety", None)) for r in raw_rows) if v
+        }
+        if norm_candidate and norm_candidate in present_vars:
+            selected_variety = norm_candidate
+        else:
+            for pv in present_vars:
+                if _slugify(pv) == req_slug:
+                    selected_variety = pv
+                    break
+            if selected_variety is None:
+                selected_variety = norm_candidate
 
     if selected_variety:
-        scoped = [
-            (r, p) for r, p in cleaned_all
+        scoped_raw = [
+            r for r in raw_rows
             if normalize_variety(canonical, getattr(r, "variety", None)) == selected_variety
         ]
-    elif raw_var_req.lower() in {"general", "standard"}:
-        scoped = [
-            (r, p) for r, p in cleaned_all
+    elif raw_var_req.lower() in {"general", "standard", "untagged"}:
+        scoped_raw = [
+            r for r in raw_rows
             if not str(getattr(r, "variety", "") or "").strip()
         ]
     else:
-        scoped = [
-            (r, p) for r, p in cleaned_all
+        scoped_raw = [
+            r for r in raw_rows
             if normalize_variety(canonical, getattr(r, "variety", None)) is not None
             or not str(getattr(r, "variety", "") or "").strip()
         ]
 
+    # Compute trailing 1-year median scoped to this variety first, falling back to mandi/commodity median
+    scoped_median = _compute_trailing_1y_median(scoped_raw) or _compute_trailing_1y_median(raw_rows)
+    scoped = _clean_rows_with_sanitized_prices(canonical, scoped_raw, ref_median=scoped_median)
     deduped = _dedupe_daily_rows(scoped)
+
     if not deduped:
         return {
             "commodity": canonical,
+            "commodity_slug": _slugify(canonical),
+            "display_name": clean_crop_display_name(canonical),
             "market_name": target_mkt,
+            "market_slug": _slugify(target_mkt),
             "district": "",
             "state": state,
             "variety": selected_variety or ("General" if raw_var_req else None),
+            "variety_slug": _slugify(selected_variety or ("General" if raw_var_req else "")),
             "unit": unit_val,
             "unit_localized": loc_unit,
             "has_data": False,
@@ -3259,8 +3461,12 @@ def get_mandi_variety_analytics(
 
     # Refine peak/trough months & percentile strictly from this mandi+variety's own history when sufficient
     local_peaks, local_troughs = _compute_local_seasonal_peaks_and_troughs(monthly_history_6y)
-    peak_months = local_peaks or (price_forecast.get("seasonal_peak_months") or [])
-    trough_months = local_troughs or (price_forecast.get("seasonal_trough_months") or [])
+    cat_seasonal = (cat_entry or {}).get("seasonal") or {}
+    cat_peaks = [MONTH_NAMES[m - 1] for m in (cat_seasonal.get("peak_months") or []) if 1 <= m <= 12]
+    cat_troughs = [MONTH_NAMES[m - 1] for m in (cat_seasonal.get("drop_months") or []) if 1 <= m <= 12]
+
+    peak_months = local_peaks or (price_forecast.get("seasonal_peak_months") or []) or cat_peaks
+    trough_months = local_troughs or (price_forecast.get("seasonal_trough_months") or []) or cat_troughs
 
     modals_6y = [p[1] for _, p in rows_6y]
     if len(modals_6y) >= 5:
@@ -3310,6 +3516,8 @@ def get_mandi_variety_analytics(
     f30_data = price_forecast.get("forecast_30d") or {}
     f30_chg = f30_data.get("expected_change_pct")
     f30_pred = f30_data.get("predicted_modal_inr")
+    perishability = _classify_perishability(canonical, cat_entry)
+    clean_crop = clean_crop_display_name(canonical)
 
     if advisory_obj.get("action"):
         rec_action = advisory_obj["action"]
@@ -3318,36 +3526,40 @@ def get_mandi_variety_analytics(
         rec_action = "sell"
         rec_label = "Favorable to Sell Now"
     elif pct_val <= 35.0:
-        rec_action = "hold"
-        rec_label = "Hold if Storable"
+        rec_action = "stagger_sell" if perishability == "perishable" else "hold"
+        rec_label = "Sell Gradually / Watch" if perishability == "perishable" else "Hold if Storable"
     else:
         rec_action = "stagger_sell"
         rec_label = "Sell Gradually / Stagger Lots"
 
     var_label = selected_variety or "General"
-    peak_str = ", ".join(peak_months) if peak_months else "May, Jun, Jul"
-    trough_str = ", ".join(trough_months) if trough_months else "Nov, Dec, Jan"
+    peak_str = ", ".join(peak_months) if peak_months else "Seasonal Peak"
+    trough_str = ", ".join(trough_months) if trough_months else "Harvest Glut"
     cur_modal = latest_prices[1]
 
     if rec_action == "sell":
         summary_text = (
-            f"{var_label} at {resolved_market} is trading at ₹{cur_modal:,.0f}/{loc_unit} "
+            f"{clean_crop} ({var_label}) at {resolved_market} is trading at ₹{cur_modal:,.0f}/{loc_unit} "
             f"({pct_val:.0f}th percentile of its historical range). "
             f"With peak selling months typically in {peak_str} and off-peak lows in {trough_str}, "
             f"current rates offer a strong window to sell graded stock."
         )
     elif rec_action == "hold":
+        storage_hint = (
+            "Use cool/ventilated storage as shelf life is limited"
+            if perishability == "perishable"
+            else "If properly dried/cured and storable, holding toward peak months"
+        )
         summary_text = (
-            f"{var_label} at {resolved_market} is currently at ₹{cur_modal:,.0f}/{loc_unit} "
+            f"{clean_crop} ({var_label}) at {resolved_market} is currently at ₹{cur_modal:,.0f}/{loc_unit} "
             f"({pct_val:.0f}th percentile — near off-peak levels of {trough_str}). "
-            f"If your produce is well-dried (<11% moisture) and storable, holding toward peak months ({peak_str}) "
-            f"can capture stronger auction bids."
+            f"{storage_hint} ({peak_str}) can capture stronger auction bids."
         )
     else:
         summary_text = (
-            f"{var_label} at {resolved_market} is trading at ₹{cur_modal:,.0f}/{loc_unit} "
+            f"{clean_crop} ({var_label}) at {resolved_market} is trading at ₹{cur_modal:,.0f}/{loc_unit} "
             f"({pct_val:.0f}th percentile). Consider selling 40–50% now to cover immediate cash needs "
-            f"and holding the remaining stock for peak selling months ({peak_str}), avoiding off-peak dips ({trough_str})."
+            f"and staggering remaining lots toward peak months ({peak_str}), avoiding off-peak dips ({trough_str})."
         )
 
     if f30_pred is not None and f30_chg is not None:
@@ -3381,10 +3593,14 @@ def get_mandi_variety_analytics(
 
     return {
         "commodity": canonical,
+        "commodity_slug": _slugify(canonical),
+        "display_name": clean_crop,
         "market_name": resolved_market,
+        "market_slug": _slugify(resolved_market),
         "district": resolved_district,
         "state": state,
         "variety": var_label,
+        "variety_slug": _slugify(var_label),
         "unit": unit_val,
         "unit_localized": loc_unit,
         "has_data": True,

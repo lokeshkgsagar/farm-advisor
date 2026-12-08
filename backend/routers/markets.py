@@ -44,7 +44,9 @@ COMMODITY_ALIASES = dict(EXPANDED_ALIASES)
 
 def _resolve_commodity_name(name: str) -> str:
     cleaned = name.strip().lower()
-    return COMMODITY_ALIASES.get(cleaned, agmarknet.resolve_canonical_commodity(name))
+    if cleaned in COMMODITY_ALIASES:
+        return COMMODITY_ALIASES[cleaned]
+    return agmarknet.resolve_commodity_slug(name)
 
 
 def _fetch_agmarknet_prices(commodity_name: str, state: str = "Karnataka", db: Optional[Session] = None) -> bool:
@@ -359,7 +361,10 @@ def list_available_commodities(
         res.append({
             "id": c.id,
             "name": canon_name,
+            "slug": agmarknet._slugify(canon_name),
+            "display_name": agmarknet.clean_crop_display_name(canon_name),
             "localized_name": translate_commodity_name(canon_name, short_lang),
+            "display_localized_name": agmarknet.clean_crop_display_name(translate_commodity_name(canon_name, short_lang)),
             "name_kannada": c.name_kannada,
             "name_hindi": c.name_hindi,
             "category": norm_cat,
@@ -374,6 +379,87 @@ def list_available_commodities(
             "by_products": localize_by_products(raw_bps, short_lang),
         })
     return res
+
+
+def _require_catalog_commodity(commodity_slug: str) -> str:
+    canonical_name = _resolve_commodity_name(commodity_slug)
+    cat_entry = find_catalog_entry(canonical_name) or find_catalog_entry(commodity_slug)
+    if not cat_entry:
+        raise HTTPException(status_code=404, detail=f"Commodity '{commodity_slug}' not found.")
+    return cat_entry["name"]
+
+
+@router.get("/{commodity_slug}/mandis")
+def get_commodity_mandis_endpoint(
+    commodity_slug: str,
+    state: Optional[str] = Query("Karnataka", description="Indian state name"),
+    district: Optional[str] = Query(None, description="District name"),
+    location_name: Optional[str] = Query(None, description="Location name"),
+    lat: Optional[float] = Query(None),
+    lon: Optional[float] = Query(None),
+    variety: Optional[str] = Query(None, description="Optional variety filter"),
+    db: Session = Depends(get_db),
+):
+    """Level 1 generalized endpoint: return cross-mandi rates for any commodity slug."""
+    canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
+    canonical_name = _require_catalog_commodity(commodity_slug)
+    return agmarknet.get_commodity_mandis_summary(
+        db=db,
+        commodity_name=canonical_name,
+        state=canonical_state,
+        variety=variety,
+    )
+
+
+@router.get("/{commodity_slug}/mandis/{mandi_slug}/varieties")
+def get_commodity_mandi_varieties_endpoint(
+    commodity_slug: str,
+    mandi_slug: str,
+    state: Optional[str] = Query("Karnataka", description="Indian state name"),
+    district: Optional[str] = Query(None, description="District name"),
+    location_name: Optional[str] = Query(None, description="Location name"),
+    lat: Optional[float] = Query(None),
+    lon: Optional[float] = Query(None),
+    db: Session = Depends(get_db),
+):
+    """Level 2 generalized endpoint: return valid varieties with price data at the selected mandi."""
+    canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
+    canonical_name = _require_catalog_commodity(commodity_slug)
+    return agmarknet.get_mandi_varieties(
+        db=db,
+        commodity_name=canonical_name,
+        market_name=mandi_slug,
+        state=canonical_state,
+    )
+
+
+@router.get("/{commodity_slug}/mandis/{mandi_slug}/varieties/{variety_slug}")
+def get_commodity_mandi_variety_detail_endpoint(
+    commodity_slug: str,
+    mandi_slug: str,
+    variety_slug: str,
+    state: Optional[str] = Query("Karnataka", description="Indian state name"),
+    district: Optional[str] = Query(None, description="District name"),
+    location_name: Optional[str] = Query(None, description="Location name"),
+    lat: Optional[float] = Query(None),
+    lon: Optional[float] = Query(None),
+    language: Optional[str] = Query("en-IN", description="Language code"),
+    lang: Optional[str] = Query(None, description="Language code alias"),
+    db: Session = Depends(get_db),
+):
+    """Level 3 generalized endpoint: return 1Y/6Y trend, forecast & advice, and 15/30-day history strictly for (commodity, mandi, variety)."""
+    raw_lang = lang or language or "en-IN"
+    norm_lang = language_config.normalize_language_code(raw_lang, default="en-IN")
+    canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
+    canonical_name = _require_catalog_commodity(commodity_slug)
+    return agmarknet.get_mandi_variety_analytics(
+        db=db,
+        commodity_name=canonical_name,
+        market_name=mandi_slug,
+        variety=variety_slug,
+        state=canonical_state,
+        language=norm_lang,
+    )
 
 
 @router.get("/{commodity_name}")
@@ -464,6 +550,8 @@ def get_commodity_analytics(
     if not cat_entry:
         cat_entry = find_catalog_entry(active_crop_name)
 
+    commodity_dict["display_name"] = agmarknet.clean_crop_display_name(active_crop_name)
+    commodity_dict["slug"] = agmarknet._slugify(active_crop_name)
     commodity_dict["localized_name"] = translate_commodity_name(active_crop_name, short_lang)
     commodity_dict["unit_localized"] = translate_unit(commodity_dict.get("unit"), short_lang)
     commodity_dict["by_products"] = localize_by_products(commodity_dict.get("by_products", []), short_lang)

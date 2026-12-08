@@ -158,24 +158,50 @@ export const marketApi = {
         ...(variety ? { variety } : {}),
       },
     }),
-  getMandiVarieties: (commodityName, marketName, state, district, locationName, lat, lon) =>
-    api.get('/markets/mandi-varieties', {
+  getCommodityMandis: (commodityName, state, district, locationName, lat, lon, variety) => {
+    const cSlug = encodeURIComponent(
+      String(commodityName || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || commodityName
+    )
+    return api.get(`/markets/${cSlug}/mandis`, {
       params: {
-        commodity: commodityName,
-        market_name: marketName,
+        ...(state ? { state } : {}),
+        ...(district ? { district } : {}),
+        ...(locationName ? { location_name: locationName } : {}),
+        ...(lat != null ? { lat } : {}),
+        ...(lon != null ? { lon } : {}),
+        ...(variety ? { variety } : {}),
+      },
+    })
+  },
+  getMandiVarieties: (commodityName, marketName, state, district, locationName, lat, lon) => {
+    const cSlug = encodeURIComponent(
+      String(commodityName || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || commodityName
+    )
+    const mSlug = encodeURIComponent(
+      String(marketName || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || marketName
+    )
+    return api.get(`/markets/${cSlug}/mandis/${mSlug}/varieties`, {
+      params: {
         ...(state ? { state } : {}),
         ...(district ? { district } : {}),
         ...(locationName ? { location_name: locationName } : {}),
         ...(lat != null ? { lat } : {}),
         ...(lon != null ? { lon } : {}),
       },
-    }),
-  getMandiVarietyAnalytics: (commodityName, marketName, variety, state, district, locationName, lat, lon, language) =>
-    api.get('/markets/mandi-variety-analytics', {
+    })
+  },
+  getMandiVarietyAnalytics: (commodityName, marketName, variety, state, district, locationName, lat, lon, language) => {
+    const cSlug = encodeURIComponent(
+      String(commodityName || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || commodityName
+    )
+    const mSlug = encodeURIComponent(
+      String(marketName || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || marketName
+    )
+    const vSlug = encodeURIComponent(
+      String(variety || 'general').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'general'
+    )
+    return api.get(`/markets/${cSlug}/mandis/${mSlug}/varieties/${vSlug}`, {
       params: {
-        commodity: commodityName,
-        market_name: marketName,
-        ...(variety ? { variety } : {}),
         ...(state ? { state } : {}),
         ...(district ? { district } : {}),
         ...(locationName ? { location_name: locationName } : {}),
@@ -183,7 +209,8 @@ export const marketApi = {
         ...(lon != null ? { lon } : {}),
         ...(language ? { language } : {}),
       },
-    }),
+    })
+  },
   syncLive: (state = 'Karnataka', limit = 500) =>
     api.post('/markets/sync-live', null, { params: { state, limit } }),
   importAgmarknetCsv: (formData) =>

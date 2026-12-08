@@ -22,31 +22,65 @@ import { marketApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
 import { formatCompactInr } from './SeasonalPriceChart'
 import PriceForecastCard from './PriceForecastCard'
+import { cleanCropDisplayName } from '../utils/cropNames'
 
 const CURRENCY = '₹'
-const ARECA_MAX_VALID_RATE = 120000
+const OUTLIER_MAX_RATIO = 3.5
+const OUTLIER_MIN_RATIO = 0.2
 
-function sanitizePoint(pt) {
-  const modalRaw = Number(pt?.modal_price_inr ?? pt?.modal_price ?? 0)
-  if (!Number.isFinite(modalRaw) || modalRaw <= 0 || modalRaw > ARECA_MAX_VALID_RATE) {
-    return null
-  }
-  const minRaw = Number(pt?.min_price_inr ?? pt?.min_price ?? modalRaw)
-  const maxRaw = Number(pt?.max_price_inr ?? pt?.max_price ?? modalRaw)
-  const minVal = Number.isFinite(minRaw) && minRaw > 0 && minRaw <= ARECA_MAX_VALID_RATE ? minRaw : modalRaw
-  const maxVal = Number.isFinite(maxRaw) && maxRaw > 0 && maxRaw <= ARECA_MAX_VALID_RATE ? maxRaw : modalRaw
-  return {
-    ...pt,
-    date_label: pt?.label || pt?.short_label || pt?.display_date || pt?.date || '',
-    min_price_inr: Math.min(minVal, maxVal),
-    modal_price_inr: modalRaw,
-    max_price_inr: Math.max(minVal, maxVal),
-  }
+function computeMedian(values) {
+  const sorted = values.filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b)
+  if (sorted.length < 3) return null
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid]
 }
 
-export default function ArecaVarietyDetailView({
+function sanitizeSeriesWithRelativeMedian(rawPoints) {
+  const list = Array.isArray(rawPoints) ? rawPoints : []
+  const modalValues = list
+    .map((pt) => Number(pt?.modal_price_inr ?? pt?.modal_price ?? 0))
+    .filter((v) => Number.isFinite(v) && v > 0)
+  const refMedian = computeMedian(modalValues)
+  const upper = refMedian ? refMedian * OUTLIER_MAX_RATIO : null
+  const lower = refMedian ? refMedian * OUTLIER_MIN_RATIO : null
+
+  return list
+    .map((pt) => {
+      const modalRaw = Number(pt?.modal_price_inr ?? pt?.modal_price ?? 0)
+      if (!Number.isFinite(modalRaw) || modalRaw <= 0) return null
+      if (upper !== null && lower !== null && (modalRaw > upper || modalRaw < lower)) {
+        return null
+      }
+
+      const rawMin = Number(pt?.min_price_inr ?? pt?.min_price ?? modalRaw)
+      const rawMax = Number(pt?.max_price_inr ?? pt?.max_price ?? modalRaw)
+      let minVal = Number.isFinite(rawMin) && rawMin > 0 ? rawMin : modalRaw
+      let maxVal = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : modalRaw
+
+      if (upper !== null && lower !== null) {
+        if (minVal > upper || minVal < lower) minVal = modalRaw
+        if (maxVal > upper || maxVal < lower) maxVal = modalRaw
+      }
+      if (maxVal > modalRaw * OUTLIER_MAX_RATIO) maxVal = modalRaw
+      if (minVal < modalRaw * OUTLIER_MIN_RATIO || minVal > modalRaw * OUTLIER_MAX_RATIO) minVal = modalRaw
+
+      return {
+        ...pt,
+        date_label: pt?.label || pt?.short_label || pt?.display_date || pt?.date || '',
+        min_price_inr: Math.min(minVal, maxVal),
+        modal_price_inr: modalRaw,
+        max_price_inr: Math.max(minVal, maxVal),
+      }
+    })
+    .filter(Boolean)
+}
+
+export default function VarietyDetailView({
+  commodityName = 'Areca Nut',
+  displayCommodityName = '',
   mandi,
   variety,
+  autoSkipped = false,
   stateName = 'Karnataka',
   districtName = null,
   locationName = null,
@@ -64,15 +98,16 @@ export default function ArecaVarietyDetailView({
   const [error, setError] = useState(null)
 
   const marketName = mandi?.market_name || ''
+  const cleanCrop = cleanCropDisplayName(displayCommodityName || commodityName)
 
   useEffect(() => {
-    if (!marketName || !variety) return
+    if (!marketName || !variety || !commodityName) return
     let active = true
     setLoading(true)
     setError(null)
     marketApi
       .getMandiVarietyAnalytics(
-        'Areca Nut',
+        commodityName,
         marketName,
         variety,
         stateName,
@@ -95,23 +130,16 @@ export default function ArecaVarietyDetailView({
     return () => {
       active = false
     }
-  }, [marketName, variety, stateName, districtName, locationName, lat, lon, lang, t])
+  }, [commodityName, marketName, variety, stateName, districtName, locationName, lat, lon, lang, t])
 
-  const series1Y = useMemo(() => {
-    const raw = Array.isArray(data?.series_1y) ? data.series_1y : []
-    return raw.map(sanitizePoint).filter(Boolean)
-  }, [data])
-
-  const series6Y = useMemo(() => {
-    const raw = Array.isArray(data?.series_6y) ? data.series_6y : []
-    return raw.map(sanitizePoint).filter(Boolean)
-  }, [data])
+  const series1Y = useMemo(() => sanitizeSeriesWithRelativeMedian(data?.series_1y), [data])
+  const series6Y = useMemo(() => sanitizeSeriesWithRelativeMedian(data?.series_6y), [data])
 
   const activeChartData = trendRange === '6y' ? series6Y : series1Y
 
   const historyRows = useMemo(() => {
-    const raw = Array.isArray(data?.history_30d) ? data.history_30d : []
-    return raw.map(sanitizePoint).filter(Boolean).slice(-historyDays).reverse()
+    const sanitized = sanitizeSeriesWithRelativeMedian(data?.history_30d)
+    return sanitized.slice(-historyDays).reverse()
   }, [data, historyDays])
 
   const latestRates = data?.latest_rates || null
@@ -120,6 +148,7 @@ export default function ArecaVarietyDetailView({
   const displayMarket = data?.market_name || marketName
   const displayDistrict = data?.district || mandi?.district || ''
   const displayVariety = data?.variety || variety
+  const resolvedCropLabel = cleanCropDisplayName(displayCommodityName || data?.display_name || data?.commodity || cleanCrop)
 
   const recAction = advice?.recommendation || 'stagger_sell'
   const recBadgeClass =
@@ -140,27 +169,31 @@ export default function ArecaVarietyDetailView({
   }, [advice?.off_peak_months, getMonthLabel])
 
   return (
-    <div data-testid="areca-variety-detail-view" className="space-y-5">
+    <div data-testid="variety-detail-view" className="space-y-5">
       {/* Header + Back Button + Today's Min / Modal / Max Rates */}
       <div className="bg-white rounded-2xl border border-emerald-200 p-4 sm:p-5 shadow-sm space-y-4">
         <button
           type="button"
-          data-testid="back-to-mandi-btn"
+          data-testid={autoSkipped ? 'back-to-all-mandis-btn' : 'back-to-mandi-btn'}
           onClick={onBack}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3 py-1.5 rounded-lg transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>{t('markets_back_to_mandi', 'Back to {mandi}').replace('{mandi}', displayMarket)}</span>
+          <span>
+            {autoSkipped
+              ? t('markets_back_to_all_mandis', '← Back to All Mandis').replace(/^←\s*/, '')
+              : t('markets_back_to_mandi', 'Back to {mandi}').replace('{mandi}', displayMarket)}
+          </span>
         </button>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg sm:text-xl font-bold text-gray-900">
-                {displayVariety} — {displayMarket}
+                {resolvedCropLabel} · {displayVariety} — {displayMarket}
               </h2>
               <span className="text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full">
-                {t('Areca Nut', 'Areca Nut')}
+                {displayVariety}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500">
@@ -240,10 +273,10 @@ export default function ArecaVarietyDetailView({
                   </span>
                 </h3>
                 <p className="text-xs text-gray-500">
-                  {displayVariety} @ {displayMarket} (₹/{unitLabel}) ·{' '}
+                  {resolvedCropLabel} ({displayVariety}) @ {displayMarket} (₹/{unitLabel}) ·{' '}
                   {trendRange === '1y'
                     ? t('markets_one_year_trend_subtitle', 'Past 12 months sanitized Agmarknet rates')
-                    : t('markets_six_year_trend_subtitle_scoped', 'Multi-year monthly averages (outliers > ₹1,20,000/q sanitized)')}
+                    : t('markets_six_year_trend_subtitle_relative', 'Multi-year monthly averages (relative median outlier guard active)')}
                 </p>
               </div>
 
@@ -290,7 +323,7 @@ export default function ArecaVarietyDetailView({
                       tickFormatter={formatCompactInr}
                       domain={[
                         (min) => Math.max(0, Math.floor(min * 0.92)),
-                        (max) => Math.min(ARECA_MAX_VALID_RATE, Math.ceil(max * 1.05)),
+                        (max) => Math.ceil(max * 1.05),
                       ]}
                     />
                     <Tooltip
@@ -345,10 +378,11 @@ export default function ArecaVarietyDetailView({
                 </h4>
                 <p className="text-xs text-gray-600">
                   {t(
-                    'markets_forecast_building_notice',
-                    'Seasonal insights and sell-vs-hold guidance below are derived directly from {mandi} historical records for {variety}.'
+                    'markets_forecast_building_notice_crop',
+                    'Seasonal insights and sell-vs-hold guidance below are derived from {mandi} historical records and seasonal profile for {commodity} ({variety}).'
                   )
                     .replace('{mandi}', displayMarket)
+                    .replace('{commodity}', resolvedCropLabel)
                     .replace('{variety}', displayVariety)}
                 </p>
               </div>
@@ -357,7 +391,7 @@ export default function ArecaVarietyDetailView({
             {/* Advice & Suggestion Subsection */}
             {advice && (
               <div
-                data-testid="areca-advice-suggestion"
+                data-testid="advice-suggestion-panel"
                 className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/80 via-white to-teal-50/60 p-4 sm:p-5 shadow-sm space-y-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-emerald-100">
@@ -423,7 +457,7 @@ export default function ArecaVarietyDetailView({
                   <span>{t('markets_past_15_30d_history_title', 'Past 15 and 30 Days Price History')}</span>
                 </h3>
                 <p className="text-xs text-gray-500">
-                  {displayVariety} @ {displayMarket} (₹/{unitLabel})
+                  {resolvedCropLabel} ({displayVariety}) @ {displayMarket} (₹/{unitLabel})
                 </p>
               </div>
 

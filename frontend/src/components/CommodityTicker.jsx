@@ -4,6 +4,7 @@ import { commodityApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
 import { useLocationContext } from '../context/LocationContext'
 import VoiceSearchInput from './VoiceSearchInput'
+import { cleanCropDisplayName } from '../utils/cropNames'
 
 const CURRENCY = '₹'
 
@@ -21,7 +22,7 @@ function PriceTag({ item, onClick }) {
   const color = item.trend === 'up' ? 'text-emerald-400' : item.trend === 'down' ? 'text-red-400' : 'text-gray-300'
   const arrow = item.trend === 'up' ? '▲' : item.trend === 'down' ? '▼' : '—'
   const pct = Math.abs(item.change_pct)
-  const displayName = getCommodityName(item.name) || item.localized_name || item.name.split(' (')[0]
+  const displayName = cleanCropDisplayName(getCommodityName(item.name) || item.localized_name || item.name)
   const rawUnit = item.unit === 'tonne' ? 'tonne' : (item.unit || 'quintal')
   const unitLabel = item.unit_localized || getUnitLabel(rawUnit)
 

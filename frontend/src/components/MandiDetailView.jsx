@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Building2, Calendar, ChevronRight, Layers, MapPin } from 'lucide-react'
 import { marketApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
+import { cleanCropDisplayName } from '../utils/cropNames'
 
 const CURRENCY = '₹'
 
@@ -35,11 +36,14 @@ function isValidVarietyRow(row) {
   if (JUNK_VARIETIES.has(name.toLowerCase())) return false
   if (name.length <= 1 || /^[\d\W_]+$/.test(name)) return false
   const modal = Number(row?.modal_price)
-  return Number.isFinite(modal) && modal > 0 && modal <= 120000
+  return Number.isFinite(modal) && modal > 0
 }
 
-export default function ArecaMandiDetailView({
+export default function MandiDetailView({
+  commodityName = 'Areca Nut',
+  displayCommodityName = '',
   mandi,
+  initialData = null,
   stateName = 'Karnataka',
   districtName = null,
   locationName = null,
@@ -50,19 +54,25 @@ export default function ArecaMandiDetailView({
   onSelectVariety,
 }) {
   const { t } = useI18n()
-  const [data, setData] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [data, setData] = useState(initialData)
+  const [loading, setLoading] = useState(!initialData)
   const [error, setError] = useState(null)
 
   const marketName = mandi?.market_name || ''
+  const cleanCrop = cleanCropDisplayName(displayCommodityName || commodityName)
 
   useEffect(() => {
-    if (!marketName) return
+    if (initialData && initialData.market_name === marketName) {
+      setData(initialData)
+      setLoading(false)
+      return
+    }
+    if (!marketName || !commodityName) return
     let active = true
     setLoading(true)
     setError(null)
     marketApi
-      .getMandiVarieties('Areca Nut', marketName, stateName, districtName, locationName, lat, lon)
+      .getMandiVarieties(commodityName, marketName, stateName, districtName, locationName, lat, lon)
       .then((res) => {
         if (!active) return
         setData(res.data)
@@ -70,13 +80,16 @@ export default function ArecaMandiDetailView({
       })
       .catch(() => {
         if (!active) return
-        setError(t('markets_mandi_varieties_failed', 'Unable to load Areca Nut varieties for this mandi right now.'))
+        setError(
+          t('markets_mandi_varieties_failed_crop', 'Unable to load {commodity} varieties for this mandi right now.')
+            .replace('{commodity}', cleanCrop)
+        )
         setLoading(false)
       })
     return () => {
       active = false
     }
-  }, [marketName, stateName, districtName, locationName, lat, lon, t])
+  }, [commodityName, marketName, stateName, districtName, locationName, lat, lon, initialData, cleanCrop, t])
 
   const varieties = useMemo(() => {
     const raw = Array.isArray(data?.varieties) ? data.varieties : []
@@ -88,7 +101,7 @@ export default function ArecaMandiDetailView({
   const generalSummary = data?.general_summary
 
   return (
-    <div data-testid="areca-mandi-detail-view" className="space-y-4">
+    <div data-testid="mandi-detail-view" className="space-y-4">
       {/* Back Button + Mandi Header */}
       <div className="bg-white rounded-2xl border border-emerald-200 p-4 sm:p-5 shadow-sm space-y-3">
         <button
@@ -107,7 +120,7 @@ export default function ArecaMandiDetailView({
               <Building2 className="w-5 h-5 text-emerald-700 shrink-0" />
               <h2 className="text-lg sm:text-xl font-bold text-gray-900">{data?.market_name || marketName}</h2>
               <span className="text-[11px] font-semibold bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full">
-                {t('Areca Nut', 'Areca Nut')}
+                {cleanCrop}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500">
@@ -120,7 +133,7 @@ export default function ArecaMandiDetailView({
               {latestDate && (
                 <span className="inline-flex items-center gap-1">
                   <Calendar className="w-3.5 h-3.5 text-gray-400" />
-                  {t('markets_latest_reporting_date', 'Latest reporting date')}: <strong className="text-gray-700">{latestDate}</strong>
+                  {t('markets_latest_reporting_date', 'Latest sync date')}: <strong className="text-gray-700">{latestDate}</strong>
                 </span>
               )}
             </div>
@@ -140,7 +153,9 @@ export default function ArecaMandiDetailView({
           <div>
             <h3 className="font-bold text-gray-800 flex items-center gap-2 text-sm sm:text-base">
               <Layers className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>{t('markets_mandi_varieties_title', 'Available Areca Nut Varieties')}</span>
+              <span>
+                {t('markets_mandi_varieties_title_crop', 'Available {commodity} Varieties').replace('{commodity}', cleanCrop)}
+              </span>
             </h3>
             <p className="text-xs text-gray-500">
               {t(
@@ -163,9 +178,9 @@ export default function ArecaMandiDetailView({
             <div className="space-y-3">
               <p className="text-xs text-gray-500">
                 {t(
-                  'markets_mandi_untagged_only_hint',
-                  'This APMC reports consolidated Areca Nut rates without sub-variety labels. Click below to inspect its 1-Year / 6-Year trend & forecast:'
-                )}
+                  'markets_mandi_untagged_only_hint_crop',
+                  'This APMC reports consolidated {commodity} rates without sub-variety labels. Click below to inspect its 1-Year / 6-Year trend & forecast:'
+                ).replace('{commodity}', cleanCrop)}
               </p>
               <button
                 type="button"
@@ -173,7 +188,7 @@ export default function ArecaMandiDetailView({
                 className="w-full flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100/60 px-4 py-3 text-left transition-colors"
               >
                 <div>
-                  <p className="text-sm font-bold text-gray-900">Standard / General Areca Nut</p>
+                  <p className="text-sm font-bold text-gray-900">Standard / General {cleanCrop}</p>
                   <p className="text-xs text-gray-500">
                     Min {CURRENCY}{Number(generalSummary.min_price).toLocaleString('en-IN')} · Modal{' '}
                     <strong className="text-emerald-800">

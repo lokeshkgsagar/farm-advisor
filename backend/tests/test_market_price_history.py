@@ -1830,3 +1830,238 @@ def test_mandi_variety_analytics_1y_6y_outliers_forecast_advice_and_history(mark
     assert adv["six_year_stats"]["months_count"] == 26
     assert len(adv["bullets"]) >= 3
 
+
+def test_generalized_multi_crop_drilldown_endpoints_and_single_variety_autoskip(markets_test_env):
+    """Generalized slug routes work for Paddy, Pepper, and Areca Nut, including single-variety auto_skip_to_variety."""
+    from datetime import timedelta
+
+    client, SessionMaker = markets_test_env
+    db = SessionMaker()
+    try:
+        rows = []
+        # Paddy at Gangavathi APMC -> 2 varieties (Sona Masuri, IR-64)
+        start_d = date(2026, 11, 15)
+        for offset in range(20):
+            d = start_d + timedelta(days=offset)
+            rows.append(
+                models.MarketPriceHistory(
+                    commodity="Paddy (Fine)",
+                    variety="Sona Masuri",
+                    market_name="Gangavathi APMC",
+                    district="Koppal",
+                    state="Karnataka",
+                    arrival_date=d,
+                    year=d.year,
+                    month=d.month,
+                    modal_price_inr=2400.0 + offset * 10.0,
+                    min_price_inr=2250.0 + offset * 10.0,
+                    max_price_inr=2550.0 + offset * 10.0,
+                    source="agmarknet_live",
+                    recorded_at=utc_now(),
+                )
+            )
+        rows.append(
+            models.MarketPriceHistory(
+                commodity="Paddy (Fine)",
+                variety="IR-64",
+                market_name="Gangavathi APMC",
+                district="Koppal",
+                state="Karnataka",
+                arrival_date=date(2026, 12, 4),
+                year=2026,
+                month=12,
+                modal_price_inr=2150.0,
+                min_price_inr=2000.0,
+                max_price_inr=2250.0,
+                source="agmarknet_live",
+                recorded_at=utc_now(),
+            )
+        )
+        # Paddy at Sindhanur APMC -> ONLY 1 valid variety (Sona Masuri) + junk 'api' -> auto_skip_to_variety = 'Sona Masuri'
+        rows.append(
+            models.MarketPriceHistory(
+                commodity="Paddy (Fine)",
+                variety="Sona Masuri",
+                market_name="Sindhanur APMC",
+                district="Raichur",
+                state="Karnataka",
+                arrival_date=date(2026, 12, 4),
+                year=2026,
+                month=12,
+                modal_price_inr=2510.0,
+                min_price_inr=2380.0,
+                max_price_inr=2650.0,
+                source="agmarknet_live",
+                recorded_at=utc_now(),
+            )
+        )
+        rows.append(
+            models.MarketPriceHistory(
+                commodity="Paddy (Fine)",
+                variety="api",
+                market_name="Sindhanur APMC",
+                district="Raichur",
+                state="Karnataka",
+                arrival_date=date(2026, 12, 4),
+                year=2026,
+                month=12,
+                modal_price_inr=2490.0,
+                min_price_inr=2300.0,
+                max_price_inr=2600.0,
+                source="agmarknet_live",
+                recorded_at=utc_now(),
+            )
+        )
+        # Black Pepper at Madikeri APMC -> untagged general only -> auto_skip_to_variety = 'General'
+        rows.append(
+            models.MarketPriceHistory(
+                commodity="Black Pepper",
+                variety="",
+                market_name="Madikeri APMC",
+                district="Kodagu",
+                state="Karnataka",
+                arrival_date=date(2026, 12, 4),
+                year=2026,
+                month=12,
+                modal_price_inr=64200.0,
+                min_price_inr=61000.0,
+                max_price_inr=66800.0,
+                source="agmarknet_live",
+                recorded_at=utc_now(),
+            )
+        )
+        db.add_all(rows)
+        db.commit()
+    finally:
+        db.close()
+
+    # Verify clean display_name in /api/markets/commodities/list
+    list_resp = client.get("/api/markets/commodities/list", params={"language": "en-IN"})
+    assert list_resp.status_code == 200
+    by_name = {c["name"]: c for c in list_resp.json()}
+    assert by_name["Paddy (Fine)"]["display_name"] == "Paddy"
+    assert by_name["Areca Nut"]["display_name"] == "Areca Nut"
+
+    # Level 1: GET /api/markets/paddy/mandis
+    l1_resp = client.get("/api/markets/paddy/mandis")
+    assert l1_resp.status_code == 200
+    l1 = l1_resp.json()
+    assert l1["commodity"] == "Paddy (Fine)"
+    assert l1["display_name"] == "Paddy"
+    assert l1["mandis_count"] == 2
+    assert {m["market_name"] for m in l1["mandis"]} == {"Gangavathi APMC", "Sindhanur APMC"}
+
+    # Level 2 (2 varieties -> no auto-skip)
+    l2_multi = client.get("/api/markets/paddy/mandis/gangavathi-apmc/varieties")
+    assert l2_multi.status_code == 200
+    m_multi = l2_multi.json()
+    assert m_multi["market_name"] == "Gangavathi APMC"
+    assert m_multi["auto_skip_to_variety"] is None
+    assert [v["variety"] for v in m_multi["varieties"]] == ["Sona Masuri", "IR-64"]
+
+    # Level 2 (1 valid variety + junk 'api' -> auto-skips to 'Sona Masuri')
+    l2_single = client.get("/api/markets/paddy/mandis/sindhanur-apmc/varieties")
+    assert l2_single.status_code == 200
+    m_single = l2_single.json()
+    assert m_single["auto_skip_to_variety"] == "Sona Masuri"
+    assert [v["variety"] for v in m_single["varieties"]] == ["Sona Masuri"]
+
+    # Level 2 (untagged-only Black Pepper -> auto-skips to 'General')
+    l2_pepper = client.get("/api/markets/black-pepper/mandis/madikeri-apmc/varieties")
+    assert l2_pepper.status_code == 200
+    assert l2_pepper.json()["auto_skip_to_variety"] == "General"
+
+    # Level 3: GET /api/markets/paddy/mandis/gangavathi-apmc/varieties/sona-masuri
+    l3_resp = client.get("/api/markets/paddy/mandis/gangavathi-apmc/varieties/sona-masuri", params={"language": "en-IN"})
+    assert l3_resp.status_code == 200
+    l3 = l3_resp.json()
+    assert l3["has_data"] is True
+    assert l3["display_name"] == "Paddy"
+    assert l3["market_name"] == "Gangavathi APMC"
+    assert l3["variety"] == "Sona Masuri"
+    assert len(l3["series_1y"]) == 20
+    assert len(l3["history_30d"]) == 20
+    assert l3["advice_suggestion"]["recommendation"] in {"sell", "hold", "stagger_sell"}
+
+
+def test_relative_median_outlier_guard_across_low_and_high_value_crops(markets_test_env):
+    """Relative median guard catches >3.5x spikes and <0.2x drops on low-value grains (Paddy ~2400) as well as high-value crops."""
+    from datetime import timedelta
+
+    client, SessionMaker = markets_test_env
+    db = SessionMaker()
+    try:
+        rows = []
+        start_d = date(2026, 11, 1)
+        for offset in range(12):
+            d = start_d + timedelta(days=offset)
+            rows.append(
+                models.MarketPriceHistory(
+                    commodity="Paddy (Fine)",
+                    variety="Sona Masuri",
+                    market_name="Koppal APMC",
+                    district="Koppal",
+                    state="Karnataka",
+                    arrival_date=d,
+                    year=d.year,
+                    month=d.month,
+                    modal_price_inr=2400.0 + offset * 20.0,
+                    min_price_inr=2250.0,
+                    max_price_inr=25500.0 if offset == 5 else 2600.0,  # 10x clerical typo on max_price (still < 120k!)
+                    source="agmarknet_official_csv",
+                    recorded_at=utc_now(),
+                )
+            )
+        # Extreme > 3.5x spike on modal_price (12,000 vs 2,500 median) -> must be dropped
+        rows.append(
+            models.MarketPriceHistory(
+                commodity="Paddy (Fine)",
+                variety="Sona Masuri",
+                market_name="Koppal APMC",
+                district="Koppal",
+                state="Karnataka",
+                arrival_date=date(2026, 11, 20),
+                year=2026,
+                month=11,
+                modal_price_inr=12000.0,
+                min_price_inr=11000.0,
+                max_price_inr=13000.0,
+                source="agmarknet_official_csv",
+                recorded_at=utc_now(),
+            )
+        )
+        # Extreme < 0.2x drop on modal_price (250 vs 2,500 median) -> must be dropped
+        rows.append(
+            models.MarketPriceHistory(
+                commodity="Paddy (Fine)",
+                variety="Sona Masuri",
+                market_name="Koppal APMC",
+                district="Koppal",
+                state="Karnataka",
+                arrival_date=date(2026, 11, 21),
+                year=2026,
+                month=11,
+                modal_price_inr=250.0,
+                min_price_inr=200.0,
+                max_price_inr=300.0,
+                source="agmarknet_official_csv",
+                recorded_at=utc_now(),
+            )
+        )
+        db.add_all(rows)
+        db.commit()
+    finally:
+        db.close()
+
+    resp = client.get("/api/markets/paddy/mandis/koppal-apmc/varieties/sona-masuri")
+    assert resp.status_code == 200
+    d = resp.json()
+    assert d["has_data"] is True
+    assert len(d["series_1y"]) == 12
+    dates = {pt["date"] for pt in d["series_1y"]}
+    assert "2026-11-20" not in dates
+    assert "2026-11-21" not in dates
+    for pt in d["series_1y"]:
+        assert 1000.0 <= pt["max_price_inr"] <= 3500.0
+
+
