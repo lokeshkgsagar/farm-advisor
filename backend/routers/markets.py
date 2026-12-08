@@ -545,6 +545,7 @@ def get_commodity_analytics(
         language=norm_lang,
         unit=commodity_dict.get("unit") or "quintal",
         cat_entry=cat_entry,
+        variety=history_bundle.get("selected_variety"),
     )
 
     return {

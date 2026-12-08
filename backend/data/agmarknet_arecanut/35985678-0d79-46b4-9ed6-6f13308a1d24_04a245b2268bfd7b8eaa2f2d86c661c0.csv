@@ -1,0 +1,483 @@
+Arrival_Date,Commodity,Commodity_Code,District,Grade,Market,Max_Price,Min_Price,Modal_Price,State,Variety
+22/07/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11900,11900,11900,Karnataka,Sippegotu
+10/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,21000,21000,21000,Karnataka,Red
+06/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11400,11400,11400,Karnataka,Sippegotu
+12/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11700,11500,11700,Karnataka,Sippegotu
+16/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11300,11300,11300,Karnataka,Sippegotu
+20/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+24/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,10000,10000,Karnataka,Sippegotu
+27/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11500,11500,11500,Karnataka,Sippegotu
+29/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11500,9000,11500,Karnataka,Sippegotu
+30/01/2025,Arecanut(Betelnut/Supari),140,Mandya,Ref grade-1,K.R. Pet,11500,10000,10422,Karnataka,Sippegotu
+23/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,14000,14000,14000,Karnataka,Pudi
+03/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,12000,10000,12000,Karnataka,Sippegotu
+06/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+08/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,12500,12500,12500,Karnataka,Sippegotu
+20/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+23/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,12000,10500,12000,Karnataka,Sippegotu
+19/10/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,11000,11000,Karnataka,Sippegotu
+29/10/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,11000,11000,Karnataka,Sippegotu
+10/09/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,11900,11900,11900,Karnataka,Sippegotu
+18/09/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,12200,12200,12200,Karnataka,Sippegotu
+01/08/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+18/03/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,9500,9500,9500,Karnataka,Sippegotu
+19/03/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+20/03/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,9500,10000,Karnataka,Sippegotu
+25/03/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10200,9500,9500,Karnataka,Sippegotu
+30/03/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+28/12/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,21000,21000,21000,Karnataka,Red
+09/12/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,14000,14000,14000,Karnataka,Sippegotu
+30/12/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11700,11500,11700,Karnataka,Sippegotu
+13/11/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11500,11500,11500,Karnataka,Sippegotu
+07/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,12112,10600,12112,Karnataka,Sippegotu
+13/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11600,10000,10000,Karnataka,Sippegotu
+15/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,10000,10000,Karnataka,Sippegotu
+20/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10500,10000,10000,Karnataka,Sippegotu
+21/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10600,10000,10600,Karnataka,Sippegotu
+26/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+27/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+28/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10500,10500,10500,Karnataka,Sippegotu
+04/02/2025,Arecanut(Betelnut/Supari),140,Mandya,Ref grade-1,K.R. Pet,11600,10200,11000,Karnataka,Sippegotu
+06/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,20000,20000,20000,Karnataka,Chali
+20/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,25000,25000,25000,Karnataka,Chali
+19/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,14000,14000,14000,Karnataka,Pudi
+31/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,24000,24000,24000,Karnataka,Rashi
+12/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10100,10100,10100,Karnataka,Sippegotu
+14/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10500,10000,10000,Karnataka,Sippegotu
+18/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+19/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,9000,11000,Karnataka,Sippegotu
+21/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10200,9500,9500,Karnataka,Sippegotu
+26/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,11000,11000,Karnataka,Sippegotu
+29/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+30/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+23/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,8500,10000,Karnataka,Sippegotu
+18/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,19000,19000,19000,Karnataka,Chali
+28/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,24000,24000,24000,Karnataka,Chali
+01/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+07/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+14/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+09/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+14/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10300,10000,10000,Karnataka,Sippegotu
+22/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+03/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11500,11500,11500,Karnataka,Sippegotu
+07/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+13/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11600,11500,11600,Karnataka,Sippegotu
+06/11/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,19968,19968,19968,Karnataka,Rashi
+08/11/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11200,10800,10900,Karnataka,Sippegotu
+20/11/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,11000,11000,Karnataka,Sippegotu
+01/10/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11650,11650,11650,Karnataka,Sippegotu
+02/12/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+17/12/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,11000,11000,Karnataka,Sippegotu
+02/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+21/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10500,10000,10500,Karnataka,Sippegotu
+27/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+28/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+11/08/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,25000,25000,25000,Karnataka,Chali
+28/08/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,10000,10000,10000,Karnataka,Other
+21/08/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,12200,11200,11200,Karnataka,Sippegotu
+03/11/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,10000,9500,10000,Karnataka,Sippegotu
+26/10/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,8000,8000,8000,Karnataka,Sippegotu
+13/09/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+20/09/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,12000,12000,12000,Karnataka,Sippegotu
+30/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,24000,24000,24000,Karnataka,Chali
+22/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,12000,10200,12000,Karnataka,Sippegotu
+22/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,22000,22000,22000,Karnataka,Chali
+12/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,18000,18000,18000,Karnataka,Pudi
+01/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10577,10000,10000,Karnataka,Sippegotu
+05/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,13000,10000,13000,Karnataka,Sippegotu
+01/07/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,14000,14000,14000,Karnataka,Chali
+31/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,24000,24000,24000,Karnataka,Chali
+10/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,14000,14000,14000,Karnataka,Pudi
+17/07/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11800,11800,11800,Karnataka,Sippegotu
+31/05/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,28000,28000,28000,Karnataka,Chali
+20/07/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11800,11800,11800,Karnataka,Sippegotu
+10/12/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,21000,21000,21000,Karnataka,Red
+21/12/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,24300,23000,23500,Karnataka,Sippegotu
+26/12/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,12000,10000,10000,Karnataka,Sippegotu
+31/12/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,11000,11000,Karnataka,Sippegotu
+22/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11500,9000,11500,Karnataka,Sippegotu
+24/03/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11200,9500,9500,Karnataka,Sippegotu
+26/03/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10400,10000,10000,Karnataka,Sippegotu
+28/03/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10100,10000,10000,Karnataka,Sippegotu
+29/03/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,9800,10000,Karnataka,Sippegotu
+04/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,12000,12000,12000,Karnataka,Sippegotu
+05/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+12/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,12500,10000,10000,Karnataka,Sippegotu
+03/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10500,10000,10500,Karnataka,Sippegotu
+04/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11300,11300,11300,Karnataka,Sippegotu
+05/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10500,10000,10000,Karnataka,Sippegotu
+15/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,12000,11000,12000,Karnataka,Sippegotu
+24/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,11000,11000,Karnataka,Sippegotu
+31/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,10000,11000,Karnataka,Sippegotu
+12/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,20000,20000,20000,Karnataka,Chali
+06/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,10300,11000,Karnataka,Sippegotu
+17/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11500,11500,11500,Karnataka,Sippegotu
+18/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10800,10000,10000,Karnataka,Sippegotu
+19/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10200,10000,10000,Karnataka,Sippegotu
+01/02/2025,Arecanut(Betelnut/Supari),140,Mandya,Ref grade-1,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+08/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,20000,20000,20000,Karnataka,Chali
+13/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+05/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,19000,19000,19000,Karnataka,Chali
+20/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,20000,20000,20000,Karnataka,Chali
+01/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,14000,14000,14000,Karnataka,Pudi
+02/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10200,10200,10200,Karnataka,Sippegotu
+13/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+21/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,8500,8500,8500,Karnataka,Sippegotu
+24/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+12/12/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,21000,21000,21000,Karnataka,Red
+04/12/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,13000,11800,11800,Karnataka,Sippegotu
+27/12/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11400,11400,11400,Karnataka,Sippegotu
+26/11/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11600,11000,11000,Karnataka,Sippegotu
+08/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,21000,21000,21000,Karnataka,Rashi
+01/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11500,10000,11500,Karnataka,Sippegotu
+02/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,11000,11000,Karnataka,Sippegotu
+18/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11500,9000,11000,Karnataka,Sippegotu
+21/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11600,11500,11500,Karnataka,Sippegotu
+25/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,9000,9000,9000,Karnataka,Sippegotu
+10/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,20000,20000,20000,Karnataka,Chali
+20/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,19000,19000,19000,Karnataka,Chali
+23/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,19000,19000,19000,Karnataka,Chali
+10/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10500,10000,10500,Karnataka,Sippegotu
+19/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,19000,19000,19000,Karnataka,Chali
+21/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,24000,24000,24000,Karnataka,Chali
+24/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,22000,22000,22000,Karnataka,Chali
+31/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,25075,23000,23000,Karnataka,Other
+05/02/2025,Arecanut(Betelnut/Supari),140,Mandya,Ref grade-1,K.R. Pet,29105,29105,29105,Karnataka,Rashi
+14/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,21000,21000,21000,Karnataka,Red
+04/02/2025,Arecanut(Betelnut/Supari),140,Mandya,Ref grade-1,K.R. Pet,21000,21000,21000,Karnataka,Red
+16/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10500,10500,10500,Karnataka,Sippegotu
+05/02/2025,Arecanut(Betelnut/Supari),140,Mandya,Ref grade-1,K.R. Pet,11000,10500,11000,Karnataka,Sippegotu
+12/03/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,9500,10000,Karnataka,Sippegotu
+21/03/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+07/08/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,25000,25000,25000,Karnataka,Chali
+03/08/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,10200,10200,10200,Karnataka,Sippegotu
+04/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,11000,11000,Karnataka,Sippegotu
+10/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10500,10500,10500,Karnataka,Sippegotu
+14/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+01/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,14000,14000,14000,Karnataka,Chali
+03/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+08/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+19/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,13000,12800,12800,Karnataka,Sippegotu
+25/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+27/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,10200,10000,10000,Karnataka,Sippegotu
+15/09/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,21000,21000,21000,Karnataka,Chali
+14/09/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+16/10/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,13000,10000,10000,Karnataka,Sippegotu
+10/03/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,20000,20000,20000,Karnataka,Chali
+13/03/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+15/03/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10100,10000,10000,Karnataka,Sippegotu
+16/03/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+17/03/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+27/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,13000,13000,13000,Karnataka,Pudi
+03/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+17/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+22/06/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+01/07/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+06/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+28/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,12500,10000,12500,Karnataka,Sippegotu
+31/07/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+06/12/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,21000,21000,21000,Karnataka,Red
+27/12/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,21000,21000,21000,Karnataka,Red
+18/12/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,12000,11600,12000,Karnataka,Sippegotu
+04/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10500,10500,10500,Karnataka,Sippegotu
+10/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11600,11600,11600,Karnataka,Sippegotu
+02/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,23553,23553,23553,Karnataka,Rashi
+15/01/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11500,11500,11500,Karnataka,Sippegotu
+25/02/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+04/08/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,24000,24000,24000,Karnataka,Chali
+11/08/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,15500,15500,15500,Karnataka,Pudi
+14/08/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,11200,11200,11200,Karnataka,Sippegotu
+03/09/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,11200,11200,11200,Karnataka,Sippegotu
+12/09/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,11000,11000,11000,Karnataka,Sippegotu
+25/09/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+27/10/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,20000,20000,20000,Karnataka,Red
+28/10/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet,11200,11200,11200,Karnataka,Sippegotu
+25/06/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,12000,12000,12000,Karnataka,Sippegotu
+02/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,19000,19000,19000,Karnataka,Chali
+10/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,22000,22000,22000,Karnataka,Chali
+29/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,24000,24000,24000,Karnataka,Chali
+14/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,16000,16000,16000,Karnataka,Pudi
+19/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,25167,25167,25167,Karnataka,Rashi
+07/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10200,10000,10000,Karnataka,Sippegotu
+08/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,10000,11000,Karnataka,Sippegotu
+20/05/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+15/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10500,10500,10500,Karnataka,Sippegotu
+29/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,10000,10000,10000,Karnataka,Sippegotu
+12/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,20000,20000,20000,Karnataka,Chali
+07/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,10000,10000,Karnataka,Sippegotu
+22/04/2025,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11000,11000,11000,Karnataka,Sippegotu
+12/11/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11500,10000,10000,Karnataka,Sippegotu
+14/11/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11400,11400,11400,Karnataka,Sippegotu
+20/09/2024,Arecanut(Betelnut/Supari),140,Mandya,FAQ,K.R. Pet,11500,11500,11500,Karnataka,Sippegotu
+27/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+09/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,13000,14000,Karnataka,Sippegotu
+10/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,15000,12800,14000,Karnataka,Sippegotu
+14/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14800,12000,12000,Karnataka,Sippegotu
+18/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,15000,13000,13000,Karnataka,Sippegotu
+20/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,13000,14000,Karnataka,Sippegotu
+21/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13800,11000,13000,Karnataka,Sippegotu
+23/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14500,14000,14000,Karnataka,Sippegotu
+28/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13500,12900,13000,Karnataka,Sippegotu
+25/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,12500,14000,Karnataka,Sippegotu
+20/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,51748,51748,51748,Karnataka,Rashi
+22/01/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,54629,54629,54629,Karnataka,Rashi
+31/01/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13100,11000,11000,Karnataka,Sippegotu
+18/12/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10000,10000,10000,Karnataka,Sippegotu
+28/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,20000,20000,20000,Karnataka,Chali
+02/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13500,13500,13500,Karnataka,Sippegotu
+05/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13600,13600,13600,Karnataka,Sippegotu
+20/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12900,12900,12900,Karnataka,Sippegotu
+24/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13500,12000,12000,Karnataka,Sippegotu
+31/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11500,11000,11500,Karnataka,Sippegotu
+29/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12400,12000,12400,Karnataka,Sippegotu
+18/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,52500,52500,52500,Karnataka,Rashi
+02/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13300,13300,13300,Karnataka,Sippegotu
+10/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12500,12500,12500,Karnataka,Sippegotu
+23/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12000,12000,12000,Karnataka,Sippegotu
+04/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,21000,21000,21000,Karnataka,Chali
+24/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Pudi
+27/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,50639,50639,50639,Karnataka,Rashi
+07/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13500,11000,13500,Karnataka,Sippegotu
+08/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14500,11000,14500,Karnataka,Sippegotu
+19/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,13000,14000,Karnataka,Sippegotu
+20/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,13000,13000,Karnataka,Sippegotu
+23/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12400,12400,12400,Karnataka,Sippegotu
+11/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12800,12000,12800,Karnataka,Sippegotu
+16/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+02/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,13000,13000,Karnataka,Sippegotu
+08/08/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12500,12500,12500,Karnataka,Sippegotu
+08/08/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13300,13300,13300,Karnataka,Sippegotu
+22/08/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12700,12700,12700,Karnataka,Sippegotu
+03/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,50500,50500,50500,Karnataka,Rashi
+05/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11500,11500,11500,Karnataka,Sippegotu
+06/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+11/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,14000,14000,Karnataka,Sippegotu
+15/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,13000,13000,Karnataka,Sippegotu
+18/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13500,10200,10200,Karnataka,Sippegotu
+21/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+08/09/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+17/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,10500,10500,Karnataka,Sippegotu
+27/10/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,23000,23000,23000,Karnataka,Bilegotu
+25/10/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+26/10/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,21000,21000,21000,Karnataka,Other
+08/10/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,6100,6100,6100,Karnataka,Raw
+05/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,26426,26426,26426,Karnataka,Gorabalu
+17/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,10500,13000,Karnataka,Sippegotu
+20/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11500,11000,11500,Karnataka,Sippegotu
+27/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11200,11200,11200,Karnataka,Sippegotu
+04/12/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10500,10500,10500,Karnataka,Sippegotu
+18/12/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10000,10000,10000,Karnataka,Pudi
+27/01/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,54511,54511,54511,Karnataka,Rashi
+30/01/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,53300,53300,53300,Karnataka,Rashi
+20/01/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14500,12000,12000,Karnataka,Sippegotu
+25/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,24416,24416,24416,Karnataka,Other
+14/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10000,10000,10000,Karnataka,Pudi
+27/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10000,10000,10000,Karnataka,Pudi
+26/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,55200,54800,55200,Karnataka,Rashi
+21/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,55000,55000,55000,Karnataka,Rashi
+05/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14800,13000,13000,Karnataka,Sippegotu
+19/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,14000,14000,Karnataka,Sippegotu
+10/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,25050,24716,25050,Karnataka,Other
+10/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,19000,19000,19000,Karnataka,Pudi
+11/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Pudi
+07/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,54500,52886,52886,Karnataka,Rashi
+07/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,12500,12500,Karnataka,Sippegotu
+05/11/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,21000,21000,21000,Karnataka,Red
+10/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+15/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,14000,14000,Karnataka,Sippegotu
+14/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+14/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10000,10000,10000,Karnataka,Pudi
+06/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10000,10000,10000,Karnataka,Sippegotu
+08/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,13000,13000,Karnataka,Sippegotu
+17/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+19/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,13000,13000,Karnataka,Sippegotu
+30/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,51500,51500,51500,Karnataka,Rashi
+18/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12500,12500,12500,Karnataka,Sippegotu
+02/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,13000,13000,Karnataka,Red
+10/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,11000,12500,Karnataka,Sippegotu
+25/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+27/08/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Pudi
+25/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+23/10/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12000,12000,12000,Karnataka,Sippegotu
+13/10/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+15/10/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,14000,14000,Karnataka,Sippegotu
+03/12/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10600,10600,10600,Karnataka,Sippegotu
+21/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,45985,45985,45985,Karnataka,Rashi
+05/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12000,12000,12000,Karnataka,Sippegotu
+06/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+07/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,14000,14000,Karnataka,Sippegotu
+11/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12500,11000,12500,Karnataka,Sippegotu
+15/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11500,11500,11500,Karnataka,Sippegotu
+21/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+28/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12500,12500,12500,Karnataka,Sippegotu
+29/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11200,11200,11200,Karnataka,Sippegotu
+30/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10500,10500,10500,Karnataka,Sippegotu
+24/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,21000,21000,21000,Karnataka,Chali
+20/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,21000,21000,21000,Karnataka,Red
+01/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,11000,11000,Karnataka,Sippegotu
+11/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,13000,14000,Karnataka,Sippegotu
+15/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,15000,14500,15000,Karnataka,Sippegotu
+16/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14200,11000,14000,Karnataka,Sippegotu
+26/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13600,11000,12800,Karnataka,Sippegotu
+26/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,21000,21000,21000,Karnataka,Chali
+13/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,52500,52500,52500,Karnataka,Rashi
+01/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,21000,21000,21000,Karnataka,Red
+03/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,13500,14000,Karnataka,Sippegotu
+18/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13600,11000,12000,Karnataka,Sippegotu
+28/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+23/01/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12500,12500,12500,Karnataka,Sippegotu
+04/12/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,13000,13000,Karnataka,Sippegotu
+17/11/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+21/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13800,11000,12000,Karnataka,Sippegotu
+12/01/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,12000,13000,Karnataka,Sippegotu
+22/01/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12000,12000,12000,Karnataka,Sippegotu
+26/01/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+07/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+09/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,13200,13200,Karnataka,Sippegotu
+30/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13200,13200,13200,Karnataka,Sippegotu
+28/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,24270,23576,23576,Karnataka,Other
+04/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,52000,52000,52000,Karnataka,Rashi
+03/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,13000,13000,Karnataka,Sippegotu
+06/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+02/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,21000,21000,21000,Karnataka,Chali
+24/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,21000,21000,21000,Karnataka,Rashi
+03/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13500,11000,11000,Karnataka,Sippegotu
+05/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,11000,14000,Karnataka,Sippegotu
+06/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14100,11000,11000,Karnataka,Sippegotu
+09/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14500,11000,11000,Karnataka,Sippegotu
+12/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12000,11000,12000,Karnataka,Sippegotu
+13/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,13000,13000,Karnataka,Sippegotu
+26/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,13000,13000,Karnataka,Sippegotu
+03/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12000,12000,12000,Karnataka,Sippegotu
+09/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+12/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12000,11000,11000,Karnataka,Sippegotu
+15/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+12/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,54037,54037,54037,Karnataka,Rashi
+24/08/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,15000,15000,15000,Karnataka,Other
+14/08/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,49600,49600,49600,Karnataka,Rashi
+01/08/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13200,13200,13200,Karnataka,Sippegotu
+09/08/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13300,13300,13300,Karnataka,Sippegotu
+23/09/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10000,10000,10000,Karnataka,Sippegotu
+26/10/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,21000,21000,21000,Karnataka,Bilegotu
+24/10/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,21000,21000,21000,Karnataka,Other
+27/10/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+17/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,24805,23845,23845,Karnataka,Gorabalu
+06/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,47000,47000,47000,Karnataka,Rashi
+24/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,45238,45238,45238,Karnataka,Rashi
+02/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,10500,11000,Karnataka,Sippegotu
+04/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+13/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+24/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10500,10500,10500,Karnataka,Sippegotu
+03/12/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10800,10600,10800,Karnataka,Sippegotu
+03/11/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10000,9500,10000,Karnataka,Sippegotu
+06/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13500,13500,13500,Karnataka,Sippegotu
+18/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,13000,13000,Karnataka,Sippegotu
+10/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,54953,53903,53903,Karnataka,Rashi
+22/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14500,13000,13500,Karnataka,Sippegotu
+03/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13500,11000,13500,Karnataka,Sippegotu
+12/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14500,13500,14000,Karnataka,Sippegotu
+17/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,13800,13800,Karnataka,Sippegotu
+25/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,20000,20000,20000,Karnataka,Chali
+23/01/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13300,12000,12500,Karnataka,Sippegotu
+29/01/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13500,13500,13500,Karnataka,Sippegotu
+12/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,20000,20000,20000,Karnataka,Chali
+15/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Pudi
+02/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,54600,54600,54600,Karnataka,Rashi
+11/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12800,12800,12800,Karnataka,Sippegotu
+17/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,13000,13000,Karnataka,Sippegotu
+05/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,21000,21000,21000,Karnataka,Chali
+01/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Pudi
+09/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Pudi
+01/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13500,11000,13500,Karnataka,Sippegotu
+02/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+04/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,11000,12500,Karnataka,Sippegotu
+11/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12000,11000,11000,Karnataka,Sippegotu
+17/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,14000,14000,Karnataka,Sippegotu
+29/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+01/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13200,11000,13200,Karnataka,Sippegotu
+05/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13200,13000,13200,Karnataka,Sippegotu
+04/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+11/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+20/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11800,11800,11800,Karnataka,Sippegotu
+12/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13100,13100,13100,Karnataka,Sippegotu
+14/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13800,12500,13800,Karnataka,Sippegotu
+17/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+31/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12500,12500,12500,Karnataka,Sippegotu
+01/09/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13200,13200,13200,Karnataka,Sippegotu
+14/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13800,13800,13800,Karnataka,Sippegotu
+04/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,13000,13000,Karnataka,Sippegotu
+12/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+13/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12500,12500,12500,Karnataka,Sippegotu
+14/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,11000,13000,Karnataka,Sippegotu
+18/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,11000,13000,Karnataka,Sippegotu
+19/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+28/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+07/08/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13300,13300,13300,Karnataka,Sippegotu
+12/08/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10000,10000,10000,Karnataka,Sippegotu
+10/08/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,15000,15000,15000,Karnataka,Chali
+15/09/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Pudi
+23/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12000,11000,11000,Karnataka,Sippegotu
+19/10/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10500,10500,10500,Karnataka,Sippegotu
+31/10/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12000,12000,12000,Karnataka,Sippegotu
+12/10/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+24/10/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,21000,21000,21000,Karnataka,Bilegotu
+26/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,44745,44745,44745,Karnataka,Rashi
+01/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13200,13200,13200,Karnataka,Sippegotu
+12/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11700,11000,11000,Karnataka,Sippegotu
+16/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12000,11000,11000,Karnataka,Sippegotu
+18/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12500,12500,12500,Karnataka,Sippegotu
+23/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12000,11000,12000,Karnataka,Sippegotu
+25/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11500,11000,11500,Karnataka,Sippegotu
+05/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,54500,51500,54500,Karnataka,Rashi
+10/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,53500,53200,53200,Karnataka,Rashi
+06/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13800,13800,13800,Karnataka,Sippegotu
+10/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12000,12000,12000,Karnataka,Sippegotu
+08/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13500,12400,13500,Karnataka,Sippegotu
+15/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13600,13000,13600,Karnataka,Sippegotu
+23/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12300,12300,12300,Karnataka,Sippegotu
+25/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12500,12000,12500,Karnataka,Sippegotu
+26/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13400,12500,13400,Karnataka,Sippegotu
+27/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13500,11000,11000,Karnataka,Sippegotu
+30/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13600,11000,13600,Karnataka,Sippegotu
+15/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,20000,20000,20000,Karnataka,Chali
+26/03/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,25500,25500,25500,Karnataka,Other
+15/12/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10000,10000,10000,Karnataka,Sippegotu
+30/01/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+16/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,11000,14000,Karnataka,Sippegotu
+21/01/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,12000,12000,Karnataka,Sippegotu
+27/01/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,15200,13000,15200,Karnataka,Sippegotu
+28/01/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,15500,11000,13300,Karnataka,Sippegotu
+30/01/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12500,11000,11000,Karnataka,Sippegotu
+20/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10500,10500,10500,Karnataka,Pudi
+04/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,53413,53413,53413,Karnataka,Rashi
+02/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14000,14000,14000,Karnataka,Sippegotu
+04/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,12000,13000,Karnataka,Sippegotu
+06/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13500,13000,13000,Karnataka,Sippegotu
+24/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,11000,13000,Karnataka,Sippegotu
+27/02/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13100,12000,13000,Karnataka,Sippegotu
+21/11/2025,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11200,11200,11200,Karnataka,Sippegotu
+25/05/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,51133,51133,51133,Karnataka,Rashi
+26/04/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,26700,26700,26700,Karnataka,Other
+06/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12500,12500,12500,Karnataka,Other
+05/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,52000,52000,52000,Karnataka,Rashi
+01/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+07/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,12500,12500,12500,Karnataka,Sippegotu
+15/06/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,14300,14300,14300,Karnataka,Sippegotu
+06/08/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10000,10000,10000,Karnataka,Sippegotu
+15/08/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13500,13500,13500,Karnataka,Sippegotu
+24/07/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,51000,51000,51000,Karnataka,Rashi
+25/09/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,17500,17500,17500,Karnataka,Other
+08/09/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Pudi
+01/09/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13500,12500,13200,Karnataka,Sippegotu
+18/10/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,13000,13000,13000,Karnataka,Sippegotu
+16/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+20/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,15000,15000,15000,Karnataka,Pudi
+13/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,46100,46100,46100,Karnataka,Rashi
+17/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,46000,46000,46000,Karnataka,Rashi
+28/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,43454,43454,43454,Karnataka,Rashi
+02/12/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,43005,43005,43005,Karnataka,Rashi
+26/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,11000,11000,11000,Karnataka,Sippegotu
+05/12/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,K.R. Pet APMC,10000,10000,10000,Karnataka,Sippegotu
+16/11/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,Mandya APMC,11500,11500,11500,Karnataka,Other
+22/10/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,Mandya APMC,37200,37200,37200,Karnataka,Other
+03/01/2026,Arecanut(Betelnut/Supari),140,Mandya,Local,Srirangapattana APMC,34476,34476,34476,Karnataka,Other

@@ -28,7 +28,7 @@ from scripts import train_price_forecaster as trainer  # noqa: E402
 from services import agmarknet  # noqa: E402
 
 
-def _seed_seasonal_history(db_session, commodity: str, state: str, market: str, district: str, base: float, peak_month: int, trough_month: int, months: int = 60):
+def _seed_seasonal_history(db_session, commodity: str, state: str, market: str, district: str, base: float, peak_month: int, trough_month: int, months: int = 60, variety: str = ""):
     """Insert deterministic multi-year monthly observations with realistic seasonality and trend."""
     start_year = 2021
     for i in range(months):
@@ -44,6 +44,7 @@ def _seed_seasonal_history(db_session, commodity: str, state: str, market: str, 
         db_session.add(
             models.MarketPriceHistory(
                 commodity=commodity,
+                variety=variety,
                 market_name=market,
                 district=district,
                 state=state,
@@ -320,6 +321,256 @@ def test_live_inference_anchors_forecasts_and_returns_hold_sell_advisory(tmp_pat
             assert p_data["forecast_30d"] is None
             assert p_data["forecast_90d"] is None
             assert p_data["hold_sell_advisory"] is None
+    finally:
+        app.dependency_overrides.clear()
+        api_engine.dispose()
+
+
+def test_per_variety_training_and_subgrade_parent_anchoring(tmp_path, monkeypatch):
+    """Per-variety models train for >=12m Areca varieties while <12m sub-grades anchor onto parent variety models."""
+    train_db_file = tmp_path / "variety_train.db"
+    train_db_url = f"sqlite:///{train_db_file.as_posix()}"
+    t_engine = create_engine(train_db_url, connect_args={"check_same_thread": False})
+    models.Base.metadata.create_all(bind=t_engine)
+    TrainSession = sessionmaker(autocommit=False, autoflush=False, bind=t_engine)
+
+    db = TrainSession()
+    try:
+        # Standalone varieties (>= 12 months)
+        _seed_seasonal_history(
+            db,
+            commodity="Areca Nut (Chali)",
+            variety="Rashi",
+            state="Karnataka",
+            market="Shivamogga APMC",
+            district="Shivamogga",
+            base=48000.0,
+            peak_month=5,
+            trough_month=11,
+            months=36,
+        )
+        _seed_seasonal_history(
+            db,
+            commodity="Areca Nut (Chali)",
+            variety="Chali",
+            state="Karnataka",
+            market="Sirsi APMC",
+            district="Uttara Kannada",
+            base=36000.0,
+            peak_month=4,
+            trough_month=10,
+            months=36,
+        )
+        _seed_seasonal_history(
+            db,
+            commodity="Areca Nut (Chali)",
+            variety="Sippegotu",
+            state="Karnataka",
+            market="Chikkamagaluru APMC",
+            district="Chikkamagaluru",
+            base=13000.0,
+            peak_month=6,
+            trough_month=12,
+            months=24,
+        )
+        # Sub-grades (< 12 months) that must NOT train standalone and must anchor onto parent
+        _seed_seasonal_history(
+            db,
+            commodity="Areca Nut (Chali)",
+            variety="Rashi Old",
+            state="Karnataka",
+            market="MAMCOS Shivamogga",
+            district="Shivamogga",
+            base=53000.0,
+            peak_month=5,
+            trough_month=11,
+            months=4,
+        )
+        _seed_seasonal_history(
+            db,
+            commodity="Areca Nut (Chali)",
+            variety="Kalvara",
+            state="Karnataka",
+            market="TSS Sirsi",
+            district="Uttara Kannada",
+            base=41000.0,
+            peak_month=4,
+            trough_month=10,
+            months=3,
+        )
+        _seed_seasonal_history(
+            db,
+            commodity="Areca Nut (Chali)",
+            variety="Sippegotu Old",
+            state="Karnataka",
+            market="Tarikere APMC",
+            district="Chikkamagaluru",
+            base=14500.0,
+            peak_month=6,
+            trough_month=12,
+            months=2,
+        )
+        db.commit()
+    finally:
+        db.close()
+        t_engine.dispose()
+
+    out_json = tmp_path / "trained_price_forecasts.json"
+    artifact = trainer.run_training_pipeline(
+        database_url=train_db_url,
+        output_path=out_json,
+        state="Karnataka",
+    )
+
+    assert artifact["commodities_trained"] == 1
+    assert artifact["varieties_trained"] == 3
+    assert artifact["varieties_skipped"] == 3
+
+    loaded = json.loads(out_json.read_text(encoding="utf-8"))
+    areca_vars = loaded["varieties"]["Areca Nut (Chali)"]
+    assert set(areca_vars.keys()) == {"Rashi", "Chali", "Sippegotu"}
+    for v_name in ("Rashi", "Chali", "Sippegotu"):
+        entry = areca_vars[v_name]
+        assert entry["variety"] == v_name
+        assert entry["metrics"]["mape_pct"] >= 0.0
+        assert entry["metrics"]["rmse_inr"] > 0.0
+        assert set(entry["default_projections_pct"].keys()) == {"15d", "30d", "90d"}
+        assert len(entry["seasonal_indices"]) == 12
+
+    for sub_name in ("Rashi Old", "Kalvara", "Sippegotu Old"):
+        assert sub_name not in areca_vars
+    skipped_map = {s["variety"]: s for s in loaded["skipped_varieties"]}
+    assert skipped_map["Rashi Old"]["mapped_parent_variety"] == "Rashi"
+    assert skipped_map["Kalvara"]["mapped_parent_variety"] == "Chali"
+    assert skipped_map["Sippegotu Old"]["mapped_parent_variety"] == "Sippegotu"
+
+    # Verify standalone variety forecast vs parent-anchored sub-grade forecasts
+    rashi_fc = agmarknet.compute_commodity_price_forecast(
+        commodity_name="Areca Nut (Chali)",
+        variety="Rashi",
+        state="Karnataka",
+        live_modal_price=50000.0,
+        latest_date_str="2026-12-07",
+        forecasts_data=loaded,
+    )
+    assert rashi_fc["available"] is True
+    assert rashi_fc["variety"] == "Rashi"
+    assert rashi_fc["model_variety"] == "Rashi"
+    assert rashi_fc["is_parent_variety_fallback"] is False
+    assert rashi_fc["anchored_from_parent_variety"] is None
+    assert rashi_fc["anchor_modal_inr"] == 50000.0
+
+    rashi_old_fc = agmarknet.compute_commodity_price_forecast(
+        commodity_name="Areca Nut (Chali)",
+        variety="Rashi Old",
+        state="Karnataka",
+        live_modal_price=54800.0,
+        latest_date_str="2026-12-07",
+        forecasts_data=loaded,
+    )
+    assert rashi_old_fc["available"] is True
+    assert rashi_old_fc["variety"] == "Rashi Old"
+    assert rashi_old_fc["model_variety"] == "Rashi"
+    assert rashi_old_fc["anchored_from_parent_variety"] == "Rashi"
+    assert rashi_old_fc["is_parent_variety_fallback"] is True
+    assert rashi_old_fc["anchor_modal_inr"] == 54800.0
+    assert rashi_old_fc["seasonal_peak_months"] == areca_vars["Rashi"]["peak_months"]
+    expected_old_30 = round(54800.0 * (1.0 + rashi_old_fc["forecast_30d"]["expected_change_pct"] / 100.0), 1)
+    assert abs(rashi_old_fc["forecast_30d"]["predicted_modal_inr"] - expected_old_30) <= 0.2
+
+    kalvara_fc = agmarknet.compute_commodity_price_forecast(
+        commodity_name="Areca Nut (Chali)",
+        variety="Kalvara",
+        state="Karnataka",
+        live_modal_price=42500.0,
+        latest_date_str="2026-12-07",
+        forecasts_data=loaded,
+    )
+    assert kalvara_fc["available"] is True
+    assert kalvara_fc["anchored_from_parent_variety"] == "Chali"
+    assert kalvara_fc["anchor_modal_inr"] == 42500.0
+    assert kalvara_fc["seasonal_peak_months"] == areca_vars["Chali"]["peak_months"]
+
+    sippe_old_fc = agmarknet.compute_commodity_price_forecast(
+        commodity_name="Areca Nut (Chali)",
+        variety="Sippegotu Old",
+        state="Karnataka",
+        live_modal_price=15200.0,
+        latest_date_str="2026-12-07",
+        forecasts_data=loaded,
+    )
+    assert sippe_old_fc["available"] is True
+    assert sippe_old_fc["anchored_from_parent_variety"] == "Sippegotu"
+    assert sippe_old_fc["anchor_modal_inr"] == 15200.0
+
+    # End-to-end API route /api/markets/Areca?variety=Rashi Old anchors onto Rashi Old's latest modal price
+    api_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    ApiSession = sessionmaker(autocommit=False, autoflush=False, bind=api_engine)
+    models.Base.metadata.create_all(bind=api_engine)
+
+    sdb = ApiSession()
+    try:
+        sdb.add(
+            models.Commodity(
+                name="Areca Nut (Chali)",
+                category="oilseeds_plantation",
+                unit="quintal",
+                current_price=49000.0,
+                previous_price=48500.0,
+                min_price=46000.0,
+                max_price=52000.0,
+                market="Shivamogga APMC",
+                state="Karnataka",
+            )
+        )
+        sdb.add(
+            models.MarketPriceHistory(
+                commodity="Areca Nut (Chali)",
+                variety="Rashi Old",
+                market_name="MAMCOS Shivamogga",
+                district="Shivamogga",
+                state="Karnataka",
+                arrival_date=date(2026, 12, 7),
+                year=2026,
+                month=12,
+                modal_price_inr=55100.0,
+                min_price_inr=53000.0,
+                max_price_inr=57200.0,
+                source="agmarknet_live",
+                recorded_at=utc_now(),
+            )
+        )
+        sdb.commit()
+    finally:
+        sdb.close()
+
+    def override_get_db():
+        s = ApiSession()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    monkeypatch.setattr(database, "engine", api_engine)
+    monkeypatch.setattr(database, "SessionLocal", ApiSession)
+    monkeypatch.setattr(agmarknet, "FORECAST_ARTIFACT_PATH", out_json)
+    agmarknet.load_trained_price_forecasts(path=out_json, force_reload=True)
+    app.dependency_overrides[database.get_db] = override_get_db
+    try:
+        with TestClient(app) as client:
+            resp = client.get("/api/markets/Areca", params={"variety": "Rashi Old", "language": "en-IN"})
+            assert resp.status_code == 200
+            body = resp.json()
+            assert body["selected_variety"] == "Rashi Old"
+            pf = body["price_forecast"]
+            assert pf["available"] is True
+            assert pf["variety"] == "Rashi Old"
+            assert pf["anchored_from_parent_variety"] == "Rashi"
+            assert pf["anchor_modal_inr"] == 55100.0
     finally:
         app.dependency_overrides.clear()
         api_engine.dispose()

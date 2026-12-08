@@ -131,7 +131,8 @@ ARECA_VARIETY_ALIASES: Dict[str, str] = {
     "new rashi": "Rashi New",
     "hosa rashi": "Rashi New",
     "rashi (new)": "Rashi New",
-    "rashi": "Rashi New",
+    "rashi": "Rashi",
+    "edi": "Rashi Idi",
     "handbette": "Handbette",
     "hand bette": "Handbette",
     "hand-bette": "Handbette",
@@ -156,6 +157,7 @@ ARECA_VARIETY_ALIASES: Dict[str, str] = {
     "b-gotu": "B.Gotu",
     "b. gotu": "B.Gotu",
     "barik gotu": "B.Gotu",
+    "bilegotu": "B.Gotu",
     "sippegotu old": "Sippegotu Old",
     "sippegotuold": "Sippegotu Old",
     "sippegotu-old": "Sippegotu Old",
@@ -166,6 +168,25 @@ ARECA_VARIETY_ALIASES: Dict[str, str] = {
     "sippe gotu": "Sippegotu",
     "sippe-gotu": "Sippegotu",
     "sippegottu": "Sippegotu",
+    "cqca": "Koka",
+    "koka": "Koka",
+    "gorabalu": "Gorabalu",
+    "saraku": "Saraku",
+    "new variety": "New Variety",
+    "old variety": "Old Variety",
+}
+
+ARECA_VARIETY_PARENT_MAP: Dict[str, str] = {
+    "Rashi Old": "Rashi",
+    "Rashi New": "Rashi",
+    "Rashi Idi": "Rashi",
+    "Old Variety": "Rashi",
+    "New Variety": "Rashi",
+    "Kalvara": "Chali",
+    "Hosa Chali": "Chali",
+    "Hale Chali": "Chali",
+    "Sippegotu Old": "Sippegotu",
+    "Tattibettee": "Handbette",
 }
 
 _CHECKED_VARIETY_ENGINES: set[int] = set()
@@ -205,7 +226,7 @@ def normalize_areca_variety(raw_variety: Optional[str]) -> Optional[str]:
     if not orig:
         return None
     low = orig.lower()
-    if low in {"all", "all varieties", "any", "none", "null", "nr", "na", "n/a", "-", "--", "arecanut", "areca", "areca nut", "betelnut", "supari", "arecanut(betelnut/supari)"}:
+    if low in {"all", "all varieties", "any", "none", "null", "nr", "na", "n/a", "-", "--", "arecanut", "areca", "areca nut", "areca nut (chali)", "betelnut", "supari", "arecanut(betelnut/supari)"}:
         return None
     if "pepper" in low:
         return None
@@ -218,6 +239,8 @@ def normalize_areca_variety(raw_variety: Optional[str]) -> Optional[str]:
         "rashi idi",
         "rashi old",
         "rashi new",
+        "new variety",
+        "old variety",
         "handbette",
         "hand bette",
         "kempgotu",
@@ -225,6 +248,9 @@ def normalize_areca_variety(raw_variety: Optional[str]) -> Optional[str]:
         "kalvara",
         "b.gotu",
         "b gotu",
+        "bilegotu",
+        "gorabalu",
+        "saraku",
         "sippegotu",
         "chali",
     ):
@@ -516,6 +542,8 @@ def upsert_market_price_record(
     if min_val > max_val:
         min_val, max_val = max_val, min_val
 
+    var_db = norm_variety or ""
+
     existing = next(
         (
             obj
@@ -525,6 +553,7 @@ def upsert_market_price_record(
             and obj.state == state
             and obj.market_name == mkt
             and obj.arrival_date == parsed_date
+            and (obj.variety or "") == var_db
         ),
         None,
     )
@@ -536,6 +565,7 @@ def upsert_market_price_record(
                 models.MarketPriceHistory.state == state,
                 models.MarketPriceHistory.market_name == mkt,
                 models.MarketPriceHistory.arrival_date == parsed_date,
+                models.MarketPriceHistory.variety == var_db,
             )
             .first()
         )
@@ -545,8 +575,7 @@ def upsert_market_price_record(
         existing.district = dist
         existing.year = yr
         existing.month = mo
-        if norm_variety is not None:
-            existing.variety = norm_variety
+        existing.variety = var_db
         existing.modal_price_inr = modal_val
         existing.min_price_inr = min_val
         existing.max_price_inr = max_val
@@ -556,7 +585,7 @@ def upsert_market_price_record(
     else:
         row = models.MarketPriceHistory(
             commodity=canonical,
-            variety=norm_variety,
+            variety=var_db,
             market_name=mkt,
             district=dist,
             state=state,
@@ -581,7 +610,7 @@ def _prefetch_existing_market_history(
     db: Session,
     deduped: Dict[Tuple[str, str, str, date], Dict[str, Any]],
     select_full_rows: bool = False,
-) -> Dict[Tuple[str, str, str, date], Any]:
+) -> Dict[Tuple[str, str, str, date, str], Any]:
     """
     Prefetch existing MarketPriceHistory rows/sources for the batch's (commodity, state, arrival_date)
     keys in a single SELECT to avoid per-record queries during batch upsert.
@@ -598,6 +627,7 @@ def _prefetch_existing_market_history(
             models.MarketPriceHistory.state,
             models.MarketPriceHistory.market_name,
             models.MarketPriceHistory.arrival_date,
+            models.MarketPriceHistory.variety,
             models.MarketPriceHistory.source,
         )
 
@@ -621,8 +651,8 @@ def _prefetch_existing_market_history(
 
     rows = query.all()
     if select_full_rows:
-        return {(r.commodity, r.state, r.market_name, r.arrival_date): r for r in rows}
-    return {(r[0], r[1], r[2], r[3]): r[4] for r in rows}
+        return {(r.commodity, r.state, r.market_name, r.arrival_date, r.variety or ""): r for r in rows}
+    return {(r[0], r[1], r[2], r[3], r[4] or ""): r[5] for r in rows}
 
 
 def _bulk_insert_dicts(
@@ -725,21 +755,25 @@ def _deduplicate_and_upsert_observations(
     )
 
     # When ingesting historical/CSV data, preserve any existing live observations for the same
-    # (commodity, state, market_name, arrival_date) key.
+    # (commodity, state, market_name, arrival_date, variety) key.
     if source != LIVE_SOURCE_DB_VALUE and prefetched:
         if use_dialect_upsert:
-            live_keys = {k for k, existing_src in prefetched.items() if existing_src == LIVE_SOURCE_DB_VALUE}
+            live_keys_5 = {k for k, existing_src in prefetched.items() if existing_src == LIVE_SOURCE_DB_VALUE}
         else:
-            live_keys = {k for k, existing_obj in prefetched.items() if existing_obj.source == LIVE_SOURCE_DB_VALUE}
-        if live_keys:
-            deduped = {k: v for k, v in deduped.items() if k not in live_keys}
+            live_keys_5 = {k for k, existing_obj in prefetched.items() if existing_obj.source == LIVE_SOURCE_DB_VALUE}
+        if live_keys_5:
+            deduped = {
+                k: v
+                for k, v in deduped.items()
+                if (v["commodity"], v["state"], v["market"], v["arrival_date"], v.get("variety") or "") not in live_keys_5
+            }
         if not deduped:
             return {}
 
     upsert_rows = [
         {
             "commodity": item["commodity"],
-            "variety": item.get("variety"),
+            "variety": item.get("variety") or "",
             "market_name": item["market"],
             "district": item["district"],
             "state": item["state"],
@@ -763,7 +797,7 @@ def _deduplicate_and_upsert_observations(
             chunk = upsert_rows[i : i + chunk_size]
             stmt = insert_fn(models.MarketPriceHistory).values(chunk)
             conflict_kwargs: Dict[str, Any] = {
-                "index_elements": ["commodity", "state", "market_name", "arrival_date"],
+                "index_elements": ["commodity", "state", "market_name", "arrival_date", "variety"],
                 "set_": {
                     "district": stmt.excluded.district,
                     "variety": stmt.excluded.variety,
@@ -784,14 +818,14 @@ def _deduplicate_and_upsert_observations(
             db.execute(stmt)
     else:
         new_rows: List[models.MarketPriceHistory] = []
-        for key, item in deduped.items():
-            existing = prefetched.get(key)
+        for item in deduped.values():
+            key_5 = (item["commodity"], item["state"], item["market"], item["arrival_date"], item.get("variety") or "")
+            existing = prefetched.get(key_5)
             if existing is not None:
                 if existing.source == LIVE_SOURCE_DB_VALUE and source != LIVE_SOURCE_DB_VALUE:
                     continue
                 existing.district = item["district"]
-                if item.get("variety") is not None:
-                    existing.variety = item.get("variety")
+                existing.variety = item.get("variety") or ""
                 existing.year = item["arrival_date"].year
                 existing.month = item["arrival_date"].month
                 existing.modal_price_inr = item["modal"]
@@ -803,7 +837,7 @@ def _deduplicate_and_upsert_observations(
                 new_rows.append(
                     models.MarketPriceHistory(
                         commodity=item["commodity"],
-                        variety=item.get("variety"),
+                        variety=item.get("variety") or "",
                         market_name=item["market"],
                         district=item["district"],
                         state=item["state"],
@@ -2007,6 +2041,7 @@ def get_market_price_history_series(
         monthly_history=monthly_history,
         unit=unit_val,
         cat_entry=cat_entry,
+        variety=selected_variety,
     )
 
     return {
@@ -2203,16 +2238,63 @@ def _lookup_trained_entry(
     forecasts_data: Dict[str, Any],
     commodity_name: str,
     state: str,
+    variety: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
+    entry, _ = _lookup_trained_entry_with_meta(
+        forecasts_data=forecasts_data,
+        commodity_name=commodity_name,
+        state=state,
+        variety=variety,
+    )
+    return entry
+
+
+def _lookup_trained_entry_with_meta(
+    forecasts_data: Dict[str, Any],
+    commodity_name: str,
+    state: str,
+    variety: Optional[str] = None,
+) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
+    norm_var = normalize_variety(commodity_name, variety) if variety else None
+    meta: Dict[str, Any] = {
+        "requested_variety": norm_var,
+        "model_variety": None,
+        "anchored_from_parent_variety": None,
+        "is_parent_variety_fallback": False,
+    }
+
+    if norm_var:
+        v_by_state = forecasts_data.get("varieties_by_state") or {}
+        st_comms = v_by_state.get(state) if isinstance(v_by_state, dict) else None
+        st_vars = st_comms.get(commodity_name) if isinstance(st_comms, dict) else None
+        top_vars = (forecasts_data.get("varieties") or {}).get(commodity_name)
+        var_map = st_vars if isinstance(st_vars, dict) else (top_vars if isinstance(top_vars, dict) else {})
+
+        if norm_var in var_map and isinstance(var_map[norm_var], dict):
+            meta["model_variety"] = norm_var
+            return var_map[norm_var], meta
+
+        if commodity_name == ARECA_NUT_COMMODITY_NAME:
+            parent_var = ARECA_VARIETY_PARENT_MAP.get(norm_var)
+            if parent_var and parent_var in var_map and isinstance(var_map[parent_var], dict):
+                meta["model_variety"] = parent_var
+                meta["anchored_from_parent_variety"] = parent_var
+                meta["is_parent_variety_fallback"] = True
+                return var_map[parent_var], meta
+
     by_state = forecasts_data.get("by_state") or {}
     if isinstance(by_state, dict):
         st_map = by_state.get(state)
         if isinstance(st_map, dict) and commodity_name in st_map:
-            return st_map[commodity_name]
+            if norm_var:
+                meta["is_parent_variety_fallback"] = True
+            return st_map[commodity_name], meta
     comms = forecasts_data.get("commodities") or {}
     if isinstance(comms, dict) and commodity_name in comms:
-        return comms[commodity_name]
-    return None
+        if norm_var:
+            meta["is_parent_variety_fallback"] = True
+        return comms[commodity_name], meta
+    return None, meta
 
 
 def _score_ridge_model(model_dict: Optional[Dict[str, Any]], features: Sequence[float]) -> Optional[float]:
@@ -2504,10 +2586,12 @@ def compute_commodity_price_forecast(
     cat_entry: Optional[Dict[str, Any]] = None,
     forecasts_data: Optional[Dict[str, Any]] = None,
     forecast_path: Optional[Path] = None,
+    variety: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Anchor pre-trained 6-year Ridge/seasonal percentage projections onto the commodity's
-    latest live data.gov.in modal price and produce 15d/30d/90d forecasts + Hold vs. Sell Advisory.
+    (or selected variety's) latest live modal price and produce 15d/30d/90d forecasts + Hold vs. Sell Advisory.
+    Sub-grades with <12 months anchor onto their mapped parent variety's trained model.
     """
     canonical = resolve_canonical_commodity(commodity_name)
     if cat_entry is None:
@@ -2515,10 +2599,16 @@ def compute_commodity_price_forecast(
     if cat_entry:
         canonical = cat_entry["name"]
 
+    selected_variety = normalize_variety(canonical, variety) if variety else None
+
     empty_res: Dict[str, Any] = {
         "available": False,
         "commodity": canonical,
         "state": state,
+        "variety": selected_variety,
+        "model_variety": None,
+        "anchored_from_parent_variety": None,
+        "is_parent_variety_fallback": False,
         "forecast_15d": None,
         "forecast_30d": None,
         "forecast_90d": None,
@@ -2535,12 +2625,50 @@ def compute_commodity_price_forecast(
         return empty_res
 
     loaded = forecasts_data if forecasts_data is not None else load_trained_price_forecasts(path=forecast_path)
-    model_entry = _lookup_trained_entry(loaded, canonical, state)
+    model_entry, lookup_meta = _lookup_trained_entry_with_meta(
+        loaded,
+        canonical,
+        state,
+        variety=selected_variety,
+    )
     if not model_entry:
         return empty_res
 
     anchor_modal = round(float(live_modal_price), 1)
     anchor_date = parse_arrival_date(latest_date_str) or utc_now().date()
+
+    # When anchoring a sub-grade (e.g. Rashi Old, Kalvara) onto a parent variety model
+    # (e.g. Rashi, Chali), align feature scale onto the parent model's price level so
+    # grade price differences do not trigger spurious mean-reversion bias.
+    is_parent_fallback = bool(lookup_meta.get("is_parent_variety_fallback"))
+    parent_latest_modal = float(model_entry.get("latest_modal_inr") or 0.0)
+    feat_modal = anchor_modal
+    feat_min = live_min_price
+    feat_max = live_max_price
+    feat_history: Optional[Sequence[Dict[str, Any]]] = monthly_history
+    if is_parent_fallback and parent_latest_modal > 0 and anchor_modal > 0:
+        scale_to_parent = parent_latest_modal / anchor_modal
+        feat_modal = parent_latest_modal
+        feat_min = (float(live_min_price) * scale_to_parent) if live_min_price is not None else None
+        feat_max = (float(live_max_price) * scale_to_parent) if live_max_price is not None else None
+        if monthly_history and len(monthly_history) >= 2:
+            feat_history = [
+                {
+                    **pt,
+                    "modal_price_inr": float(pt["modal_price_inr"]) * scale_to_parent
+                    if pt.get("modal_price_inr") is not None
+                    else None,
+                    "min_price_inr": float(pt["min_price_inr"]) * scale_to_parent
+                    if pt.get("min_price_inr") is not None
+                    else None,
+                    "max_price_inr": float(pt["max_price_inr"]) * scale_to_parent
+                    if pt.get("max_price_inr") is not None
+                    else None,
+                }
+                for pt in monthly_history
+            ]
+        else:
+            feat_history = None
 
     models_map = model_entry.get("models") or {}
     metrics_map = model_entry.get("metrics") or {}
@@ -2556,10 +2684,10 @@ def compute_commodity_price_forecast(
     target_90_month = (anchor_date + timedelta(days=90)).month
 
     feat_30 = _build_inference_features(
-        live_modal=anchor_modal,
-        live_min=live_min_price,
-        live_max=live_max_price,
-        monthly_history=monthly_history,
+        live_modal=feat_modal,
+        live_min=feat_min,
+        live_max=feat_max,
+        monthly_history=feat_history,
         model_entry=model_entry,
         target_month=target_30_month,
     )
@@ -2569,10 +2697,10 @@ def compute_commodity_price_forecast(
     ret_30 = max(-0.35, min(0.35, ret_30))
 
     feat_90 = _build_inference_features(
-        live_modal=anchor_modal,
-        live_min=live_min_price,
-        live_max=live_max_price,
-        monthly_history=monthly_history,
+        live_modal=feat_modal,
+        live_min=feat_min,
+        live_max=feat_max,
+        monthly_history=feat_history,
         model_entry=model_entry,
         target_month=target_90_month,
     )
@@ -2619,11 +2747,19 @@ def compute_commodity_price_forecast(
 
     peak_months = list(model_entry.get("peak_months") or [])
     trough_months = list(model_entry.get("trough_months") or [])
-    hist_pct = _compute_historical_percentile(
-        live_modal=anchor_modal,
-        model_entry=model_entry,
-        monthly_history=monthly_history,
-    )
+    if is_parent_fallback and len(monthly_history or []) >= 6:
+        modals = [
+            float(m["modal_price_inr"])
+            for m in (monthly_history or [])
+            if m.get("modal_price_inr") is not None and float(m["modal_price_inr"]) > 0
+        ]
+        hist_pct = round((sum(1 for v in modals if v <= anchor_modal) / len(modals)) * 100.0, 1) if modals else None
+    else:
+        hist_pct = _compute_historical_percentile(
+            live_modal=feat_modal if is_parent_fallback else anchor_modal,
+            model_entry=model_entry,
+            monthly_history=feat_history if is_parent_fallback else monthly_history,
+        )
 
     advisory = _build_hold_sell_advisory(
         canonical=canonical,
@@ -2677,6 +2813,10 @@ def compute_commodity_price_forecast(
         "available": True,
         "commodity": canonical,
         "state": state,
+        "variety": selected_variety,
+        "model_variety": lookup_meta.get("model_variety"),
+        "anchored_from_parent_variety": lookup_meta.get("anchored_from_parent_variety"),
+        "is_parent_variety_fallback": is_parent_fallback,
         "anchor_modal_inr": anchor_modal,
         "anchor_date": anchor_date.isoformat(),
         "months_trained": int(model_entry.get("months_count") or 0),

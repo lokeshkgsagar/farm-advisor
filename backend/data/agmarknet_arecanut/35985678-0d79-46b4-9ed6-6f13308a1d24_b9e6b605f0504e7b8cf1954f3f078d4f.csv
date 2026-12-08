@@ -1,0 +1,943 @@
+Arrival_Date,Commodity,Commodity_Code,District,Grade,Market,Max_Price,Min_Price,Modal_Price,State,Variety
+25/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,30000,30000,30000,Karnataka,Other
+31/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,32000,31800,31800,Karnataka,Bette
+11/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,26000,26000,26000,Karnataka,Other
+22/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,41000,41000,41000,Karnataka,Bette
+04/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,25000,25000,25000,Karnataka,Chali
+27/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,29000,29000,29000,Karnataka,Chali
+19/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,45000,44500,45000,Karnataka,Rashi
+25/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,45000,45000,45000,Karnataka,Rashi
+23/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,47500,47000,47500,Karnataka,Rashi
+22/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,52000,52000,52000,Karnataka,Rashi
+30/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,52000,50100,52000,Karnataka,Rashi
+09/08/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,53500,53500,53500,Karnataka,Rashi
+07/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,45700,45700,45700,Karnataka,Rashi
+24/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,30000,30000,30000,Karnataka,Chali
+24/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,43000,42800,43000,Karnataka,Rashi
+26/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,25000,25000,25000,Karnataka,Other
+03/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,43800,43800,43800,Karnataka,Rashi
+13/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,49800,49800,49800,Karnataka,Rashi
+26/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,53000,53000,53000,Karnataka,Rashi
+21/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,41000,40000,40900,Karnataka,Rashi
+18/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,33000,32600,33000,Karnataka,Bette
+30/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,41000,41000,41000,Karnataka,Bette
+11/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,40000,39000,40000,Karnataka,Bette
+08/08/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,40000,40000,40000,Karnataka,Bette
+09/08/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,40000,38500,40000,Karnataka,Bette
+09/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,26000,26000,26000,Karnataka,Other
+08/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,32000,30000,30000,Karnataka,Other
+02/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,45000,45000,45000,Karnataka,Rashi
+08/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,41000,41000,41000,Karnataka,Rashi
+02/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,48500,48100,48500,Karnataka,Rashi
+08/08/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,53500,53500,53500,Karnataka,Rashi
+18/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,25000,25000,25000,Karnataka,Chali
+31/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,44500,42000,42000,Karnataka,Rashi
+26/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,30000,30000,30000,Karnataka,Chali
+26/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,31000,31000,31000,Karnataka,Other
+26/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,42700,42700,42700,Karnataka,Rashi
+25/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,34500,34500,34500,Karnataka,Bette
+26/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,36000,32000,36000,Karnataka,Bette
+02/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,36000,35000,36000,Karnataka,Bette
+21/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,39500,38500,39500,Karnataka,Bette
+10/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,28000,28000,28000,Karnataka,Bette
+17/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,21000,21000,21000,Karnataka,Chali
+26/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,28000,28000,28000,Karnataka,Chali
+23/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,33000,30000,33000,Karnataka,Chali
+11/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,34000,34000,34000,Karnataka,Chali
+27/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,30000,30000,30000,Karnataka,Other
+06/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,45300,45300,45300,Karnataka,Rashi
+18/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,46000,45900,46000,Karnataka,Rashi
+05/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,51000,50000,51000,Karnataka,Rashi
+19/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,55000,55000,55000,Karnataka,Rashi
+31/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,55000,51000,55000,Karnataka,Rashi
+11/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,45000,45000,45000,Karnataka,Rashi
+12/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Gubbi,45000,45000,45000,Karnataka,Rashi
+27/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,28000,25000,27000,Karnataka,Other
+28/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,58000,54000,54200,Karnataka,Rashi
+08/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,54700,54000,54300,Karnataka,Rashi
+12/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,58000,50000,53000,Karnataka,Rashi
+28/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,45000,40000,40000,Karnataka,Bette
+13/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,30000,25000,26000,Karnataka,Gorabalu
+23/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,28000,24000,25000,Karnataka,Kempugotu
+21/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,28000,25000,26000,Karnataka,Other
+22/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,30000,25000,25000,Karnataka,api
+04/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,30000,26000,27000,Karnataka,Bette
+16/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,25000,24000,24000,Karnataka,Kempugotu
+18/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,27000,24000,25000,Karnataka,Kempugotu
+02/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,26000,24000,25000,Karnataka,Other
+16/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,26000,24000,25000,Karnataka,Other
+23/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,29000,26000,28000,Karnataka,Other
+28/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,30000,25000,26000,Karnataka,Other
+02/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,30000,22000,27000,Karnataka,Other
+24/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,58000,52000,55200,Karnataka,Rashi
+07/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,54200,52000,54000,Karnataka,Rashi
+04/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,35000,28000,28000,Karnataka,Bette
+29/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,32000,26000,26000,Karnataka,Gorabalu
+25/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,32000,30000,31000,Karnataka,Kempugotu
+09/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,26000,25000,25500,Karnataka,Other
+10/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,28000,25000,26000,Karnataka,Other
+13/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,30000,22000,26000,Karnataka,Other
+18/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,29000,25000,28000,Karnataka,Other
+22/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,30000,25000,28000,Karnataka,Other
+27/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,58000,54000,54500,Karnataka,Rashi
+11/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,30000,25000,25000,Karnataka,Kempugotu
+04/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,28000,27000,27000,Karnataka,Other
+21/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,56000,54000,54000,Karnataka,Rashi
+07/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,30000,28000,28500,Karnataka,Other
+06/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,28000,25000,26000,Karnataka,Other
+08/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,30000,28000,28000,Karnataka,Other
+15/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,25000,22000,22000,Karnataka,Other
+17/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,26800,24000,25000,Karnataka,Other
+24/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,32000,28000,28000,Karnataka,Other
+29/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,28000,24000,27000,Karnataka,Other
+26/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,54000,50000,50000,Karnataka,Rashi
+30/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,28000,25000,27000,Karnataka,Other
+17/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,35000,20000,30000,Karnataka,Chali
+10/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,35000,25000,25000,Karnataka,Gorabalu
+08/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,26000,22000,24000,Karnataka,Kempugotu
+21/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Gubbi APMC,35000,25000,25000,Karnataka,Kempugotu
+01/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,27000,25000,26051,Karnataka,Red
+19/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,25000,25501,Karnataka,Red
+29/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,28000,26000,27000,Karnataka,Red
+31/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,24000,25000,Karnataka,Red
+13/02/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,42000,40000,41115,Karnataka,Red
+08/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,24000,24035,Karnataka,Red
+17/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,24000,24500,Karnataka,Red
+03/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,24200,24290,Karnataka,Red
+20/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,23500,24000,Karnataka,Red
+24/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,23000,22000,22600,Karnataka,Red
+15/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26500,26100,26120,Karnataka,Red
+30/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Huliyar,265000,26200,26300,Karnataka,Red
+02/03/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,40000,38000,39000,Karnataka,Red
+09/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,23000,24000,Karnataka,Red
+14/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,24000,23000,23354,Karnataka,Red
+20/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,21000,20000,20000,Karnataka,Red
+25/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,25000,25504,Karnataka,Red
+04/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,27400,25000,26713,Karnataka,Red
+12/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,24000,25000,Karnataka,Red
+09/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,24000,24196,Karnataka,Red
+19/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,23500,24144,Karnataka,Red
+02/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Huliyar,23000,21500,22000,Karnataka,Red
+28/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,25500,25825,Karnataka,Red
+13/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,28000,26000,27500,Karnataka,Red
+14/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,24000,24148,Karnataka,Red
+10/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,49000,46500,47740,Karnataka,Red
+18/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,24000,23500,23507,Karnataka,Red
+20/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,27000,26000,26249,Karnataka,Red
+27/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,28000,26000,27000,Karnataka,Red
+02/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,Ref grade-1,Huliyar,23000,21000,22000,Karnataka,Red
+29/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,24000,22000,22500,Karnataka,Red
+14/04/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,22000,20000,21250,Karnataka,Red
+02/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,27000,26000,26583,Karnataka,Red
+11/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,24000,23500,23780,Karnataka,Red
+13/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,23500,24000,Karnataka,Red
+11/05/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,23900,24000,Karnataka,Red
+30/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,28500,26500,27500,Karnataka,Red
+04/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,24500,25140,Karnataka,Red
+15/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,24500,24500,Karnataka,Red
+25/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,24000,25000,Karnataka,Red
+06/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,38000,36000,37141,Karnataka,Red
+04/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,24000,24000,Karnataka,Red
+07/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,24500,24800,Karnataka,Red
+19/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,24000,24147,Karnataka,Red
+05/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,22000,20000,21000,Karnataka,Red
+26/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,27000,25500,26322,Karnataka,Red
+28/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,22000,23515,Karnataka,Red
+29/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,24000,22500,23217,Karnataka,Red
+12/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,24000,24500,Karnataka,Red
+05/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,21000,20000,20500,Karnataka,Red
+19/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,24000,25000,Karnataka,Red
+21/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,24000,22000,23000,Karnataka,Red
+10/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,24000,24500,Karnataka,Red
+26/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,23000,22000,22605,Karnataka,Red
+21/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,24000,25000,Karnataka,Red
+03/04/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,31000,29500,29999,Karnataka,Red
+12/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,23000,22000,22845,Karnataka,Red
+19/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,23000,21000,22000,Karnataka,Red
+03/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,Ref grade-1,Huliyar,25000,23500,24000,Karnataka,Red
+19/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,24350,24500,Karnataka,Red
+03/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Huliyar,24500,24000,24200,Karnataka,Red
+21/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,24000,23500,23998,Karnataka,Red
+03/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,24000,24500,Karnataka,Red
+04/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,24000,25000,Karnataka,Red
+06/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,24000,23000,23318,Karnataka,Red
+13/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,24000,24658,Karnataka,Red
+02/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26500,25000,25600,Karnataka,Red
+14/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,24000,23000,23968,Karnataka,Red
+17/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,24000,24500,Karnataka,Red
+18/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,24000,22000,23849,Karnataka,Red
+15/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,28000,26000,27600,Karnataka,Red
+16/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,23800,22000,23500,Karnataka,Red
+17/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,22500,23010,Karnataka,Red
+07/08/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,46000,44000,45147,Karnataka,Red
+31/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,Ref grade-1,Huliyar,26000,24000,24960,Karnataka,Red
+30/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,Ref grade-1,Huliyar,25500,24000,24500,Karnataka,Red
+15/04/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,42000,39500,39997,Karnataka,Red
+18/04/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,32000,30000,31678,Karnataka,Red
+28/04/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,27000,26500,26651,Karnataka,Red
+04/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,24000,24706,Karnataka,Red
+21/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25500,25000,25136,Karnataka,Red
+07/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,41650,41610,41614,Karnataka,Red
+13/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,47000,45000,46235,Karnataka,Red
+10/08/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,47000,45000,46610,Karnataka,Red
+07/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,44000,42000,43409,Karnataka,Red
+05/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,27500,27000,27002,Karnataka,Red
+22/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,23500,24500,Karnataka,Red
+15/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,28000,26000,26500,Karnataka,Red
+24/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,23000,2200,22753,Karnataka,Red
+12/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,24000,25000,Karnataka,Red
+30/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,24000,25000,Karnataka,Red
+07/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,27000,25000,26752,Karnataka,Red
+15/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,23000,24000,Karnataka,Red
+06/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,24000,25000,Karnataka,Red
+22/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,24000,22000,23401,Karnataka,Red
+01/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,40000,38000,39631,Karnataka,Red
+03/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,42000,40000,41271,Karnataka,Red
+30/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25500,24500,25275,Karnataka,Red
+05/04/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,24000,23000,23500,Karnataka,Red
+20/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,16000,14000,15000,Karnataka,Red
+17/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,24000,22000,23000,Karnataka,Red
+07/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,29000,27000,28000,Karnataka,Red
+08/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,24000,23000,23215,Karnataka,Red
+02/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25500,24500,25000,Karnataka,Red
+03/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,24000,25000,Karnataka,Red
+05/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,24500,25375,Karnataka,Red
+07/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,23000,24000,Karnataka,Red
+08/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,27000,25000,26000,Karnataka,Red
+13/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,24000,25500,Karnataka,Red
+23/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,25000,23000,23939,Karnataka,Red
+01/08/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,24000,25448,Karnataka,Red
+22/08/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,36000,34000,35000,Karnataka,Red
+31/08/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Huliyar,26000,25000,25500,Karnataka,Red
+25/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,25600,25000,25078,Karnataka,Red
+30/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,25000,24000,24500,Karnataka,Red
+17/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,25952,25300,25500,Karnataka,Red
+21/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,26000,25000,25654,Karnataka,Red
+22/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,26000,25000,25600,Karnataka,Red
+23/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,25000,24050,24500,Karnataka,Red
+24/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,30000,29000,29200,Karnataka,Red
+01/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,25500,24960,25000,Karnataka,Red
+04/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,24000,23500,23658,Karnataka,Red
+06/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,30000,29500,29500,Karnataka,Red
+10/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,25000,24000,24368,Karnataka,Red
+19/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,25000,24000,24689,Karnataka,Red
+21/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,28100,27900,27945,Karnataka,Red
+28/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,24956,24452,24500,Karnataka,Red
+08/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,25600,25000,25061,Karnataka,Red
+16/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,30000,29000,29400,Karnataka,Red
+22/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,25000,24000,24398,Karnataka,Red
+03/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Huliyar APMC,27000,26000,26683,Karnataka,Red
+11/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Huliyar APMC,25200,25000,24934,Karnataka,Red
+18/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,28000,27400,27658,Karnataka,Red
+27/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,24600,24500,24500,Karnataka,Red
+02/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,26000,25000,25317,Karnataka,Red
+07/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,27500,27000,27058,Karnataka,Red
+18/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Huliyar APMC,24000,23500,23868,Karnataka,Red
+28/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Kunigal,20000,20000,20000,Karnataka,Red
+09/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Kunigal APMC,27500,27500,27500,Karnataka,Red
+16/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Kunigal APMC,27500,27500,27500,Karnataka,Red
+17/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Kunigal APMC,27500,27500,27500,Karnataka,Red
+27/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Kunigal APMC,27800,27800,27800,Karnataka,Red
+21/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Kunigal APMC,28000,28000,28000,Karnataka,Red
+08/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Kunigal APMC,27500,27500,27500,Karnataka,Red
+10/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Kunigal APMC,27500,27500,27500,Karnataka,Red
+21/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Kunigal APMC,27800,27050,27300,Karnataka,Red
+13/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Kunigal APMC,24100,24100,24100,Karnataka,Red
+24/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Kunigal APMC,27800,27800,27800,Karnataka,Red
+13/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Kunigal APMC,27500,27500,27500,Karnataka,Red
+15/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Kunigal APMC,27800,27500,27585,Karnataka,Red
+18/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Medium,Kunigal APMC,28000,28000,28000,Karnataka,Red
+27/08/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,35000,20000,21500,Karnataka,Red
+20/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,28000,21000,21500,Karnataka,Other
+25/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,28000,22000,24000,Karnataka,Other
+22/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,26000,22000,25000,Karnataka,Other
+24/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,28000,22000,22500,Karnataka,Other
+07/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,28000,21000,21500,Karnataka,Other
+25/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,30000,22000,25588,Karnataka,Other
+28/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,25000,22000,23000,Karnataka,Other
+19/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,28000,23000,23309,Karnataka,Other
+20/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,32000,22800,23000,Karnataka,Other
+22/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,30000,20000,20225,Karnataka,Red
+09/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,28000,23000,23500,Karnataka,Other
+17/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,30000,24900,25000,Karnataka,Other
+17/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,33000,20500,21846,Karnataka,Other
+21/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,28000,21400,21500,Karnataka,Other
+12/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,28000,21500,22000,Karnataka,Other
+17/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,28000,22000,22500,Karnataka,Other
+19/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,40000,25000,27000,Karnataka,Red
+04/05/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,30000,22000,28000,Karnataka,Red
+27/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,30000,22000,25000,Karnataka,Other
+22/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,30000,22000,23000,Karnataka,Red
+02/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,35000,24500,25000,Karnataka,Other
+04/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,35000,25000,26000,Karnataka,Other
+22/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,30000,22500,23000,Karnataka,Other
+07/04/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,30000,22500,23000,Karnataka,Other
+21/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,30000,22000,25000,Karnataka,Other
+19/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,30000,20000,25000,Karnataka,Other
+07/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,28000,22000,23000,Karnataka,Other
+11/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,28000,22000,24000,Karnataka,Other
+14/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,28000,22000,23000,Karnataka,Other
+19/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Madhugiri,30000,24000,26000,Karnataka,Other
+09/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Madhugiri APMC,28000,23500,25000,Karnataka,Other
+17/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Madhugiri APMC,24500,22500,23000,Karnataka,Other
+28/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Madhugiri APMC,24100,21500,23600,Karnataka,Other
+30/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Madhugiri APMC,24500,23500,24000,Karnataka,Other
+30/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42000,38000,40000,Karnataka,Red
+31/10/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42500,41000,42230,Karnataka,Red
+22/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,44000,42000,43805,Karnataka,Red
+13/10/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,45000,35000,42000,Karnataka,Red
+06/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42500,38000,40000,Karnataka,Red
+17/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42000,35000,37580,Karnataka,Red
+31/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,41500,30000,40000,Karnataka,Red
+29/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,48000,44000,45720,Karnataka,Red
+26/02/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42500,40000,42000,Karnataka,Red
+31/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,48800,38000,48600,Karnataka,Red
+15/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,40000,25000,37900,Karnataka,Red
+10/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42800,40000,42400,Karnataka,Red
+17/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42000,40000,41000,Karnataka,Red
+04/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42000,38000,38600,Karnataka,Red
+18/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42600,39000,42100,Karnataka,Red
+28/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,43000,38000,42172,Karnataka,Red
+05/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42600,39000,42000,Karnataka,Red
+12/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,41800,38000,41560,Karnataka,Red
+27/05/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42000,38000,40330,Karnataka,Red
+26/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,45000,30000,40000,Karnataka,Red
+26/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42000,38000,39812,Karnataka,Red
+24/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,40000,30000,35000,Karnataka,Red
+10/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42000,39000,41540,Karnataka,Red
+12/02/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42000,30000,34000,Karnataka,Red
+11/03/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42500,40000,41000,Karnataka,Red
+11/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42000,38000,40000,Karnataka,Red
+18/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,49000,42000,48344,Karnataka,Red
+22/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,46000,35000,45300,Karnataka,Red
+10/10/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42000,35000,41500,Karnataka,Red
+02/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42800,40000,42400,Karnataka,Red
+11/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42000,40000,40260,Karnataka,Red
+15/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42500,39000,42000,Karnataka,Red
+22/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42600,39000,42200,Karnataka,Red
+30/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42000,39000,41500,Karnataka,Red
+16/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,38000,25000,37000,Karnataka,Red
+26/10/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42700,40000,42640,Karnataka,Red
+28/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42000,39000,41880,Karnataka,Red
+07/02/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,44000,38000,42000,Karnataka,Red
+29/02/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,42000,39000,40000,Karnataka,Red
+18/03/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Pavagada,41500,38000,40000,Karnataka,Red
+11/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,27000,22500,24484,Karnataka,Other
+02/05/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26000,21000,22510,Karnataka,Other
+14/05/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26000,21284,23165,Karnataka,Other
+16/05/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,50000,9000,48310,Karnataka,Other
+28/05/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,20000,23446,Karnataka,Other
+16/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25695,25695,25695,Karnataka,Other
+05/03/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24500,22000,22285,Karnataka,Other
+25/03/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24666,24666,24666,Karnataka,Other
+06/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,48000,9000,45064,Karnataka,Other
+07/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45000,9000,18000,Karnataka,Other
+20/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45000,9000,41818,Karnataka,Other
+01/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24188,22000,23158,Karnataka,Other
+10/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23358,23358,23358,Karnataka,Other
+16/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26000,22200,22793,Karnataka,Other
+07/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,43000,43000,43000,Karnataka,Other
+10/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira,60000,26400,58550,Karnataka,Other
+28/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira,22238,22238,22238,Karnataka,Other
+20/03/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,48044,39551,44329,Karnataka,Other
+25/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,40411,20000,39113,Karnataka,Other
+18/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45534,45051,45167,Karnataka,Other
+25/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47000,9000,41255,Karnataka,Other
+16/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,42000,9000,39860,Karnataka,Other
+10/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,42000,9000,40000,Karnataka,Other
+14/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47000,9000,45553,Karnataka,Other
+17/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,40000,9000,38200,Karnataka,Other
+07/08/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,50000,9000,48529,Karnataka,Other
+22/08/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23420,23420,23420,Karnataka,Other
+19/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24000,24000,24000,Karnataka,Other
+11/10/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26000,20000,24222,Karnataka,Other
+05/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26000,20000,23000,Karnataka,Other
+06/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26000,20000,23730,Karnataka,Other
+30/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45000,9000,43825,Karnataka,Other
+02/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23212,22233,23057,Karnataka,Other
+28/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23300,23300,23300,Karnataka,Other
+15/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira,52055,26248,51093,Karnataka,Other
+21/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira,41040,31530,37651,Karnataka,Other
+02/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45000,9000,32782,Karnataka,Other
+09/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47000,9000,41105,Karnataka,Other
+16/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47000,9000,39694,Karnataka,Other
+18/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,46000,9000,23000,Karnataka,Other
+29/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,42000,9000,39936,Karnataka,Other
+17/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,40000,9000,27702,Karnataka,Other
+28/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45000,9000,42074,Karnataka,Other
+15/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,38000,9000,30000,Karnataka,Other
+19/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45000,9000,43441,Karnataka,Other
+10/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,40000,9000,38684,Karnataka,Other
+28/08/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,38000,9000,36928,Karnataka,Other
+12/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26000,9000,22942,Karnataka,Other
+02/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,17500,21474,Karnataka,Other
+07/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,17500,24000,Karnataka,Other
+11/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45000,9000,44301,Karnataka,Other
+19/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26000,22000,23218,Karnataka,Other
+20/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26000,24000,25685,Karnataka,Other
+26/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,23500,24595,Karnataka,Other
+04/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47456,19955,37636,Karnataka,Other
+22/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,21500,21500,21500,Karnataka,Other
+24/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,21500,21500,21500,Karnataka,Other
+25/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,21000,21349,Karnataka,Other
+26/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,22000,22000,22000,Karnataka,Other
+27/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,43747,43121,43350,Karnataka,Other
+15/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,22504,22504,22504,Karnataka,Other
+08/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,22909,21000,21819,Karnataka,Other
+13/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,20000,20000,20000,Karnataka,Other
+30/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,20000,20000,20000,Karnataka,Other
+26/03/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23500,23500,23500,Karnataka,Other
+27/03/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45000,45000,45000,Karnataka,Other
+08/04/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23800,23800,23800,Karnataka,Other
+15/04/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23600,23600,23600,Karnataka,Other
+12/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45000,9000,29875,Karnataka,Other
+13/08/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira,22350,22350,22350,Karnataka,Other
+15/08/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira,34807,34807,34807,Karnataka,Other
+20/08/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira,22616,22616,22616,Karnataka,Other
+14/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira,24500,23313,23467,Karnataka,Other
+13/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,44271,40872,43344,Karnataka,Other
+13/05/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24721,24721,24721,Karnataka,Other
+04/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,23500,24437,Karnataka,Other
+18/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,27000,22500,24093,Karnataka,Other
+29/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26000,24796,25064,Karnataka,Other
+09/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26733,26733,26733,Karnataka,Other
+23/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,9000,18035,Karnataka,Other
+11/03/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,46000,9000,42575,Karnataka,Other
+03/04/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26900,26900,26900,Karnataka,Other
+20/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24742,24742,24742,Karnataka,Other
+13/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,48000,9000,43295,Karnataka,Other
+23/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,46000,9000,37126,Karnataka,Other
+13/02/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47000,9000,38986,Karnataka,Other
+20/02/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,46000,9000,40259,Karnataka,Other
+04/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47000,9000,41051,Karnataka,Other
+06/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,40000,9000,38205,Karnataka,Other
+27/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,38000,9000,33000,Karnataka,Other
+01/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,32000,9000,28000,Karnataka,Other
+08/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,38000,9000,30000,Karnataka,Other
+05/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,40000,9000,35714,Karnataka,Other
+12/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,46000,9000,44651,Karnataka,Other
+26/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,46000,9000,35883,Karnataka,Other
+04/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,35000,9000,30000,Karnataka,Other
+03/10/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24500,20500,21544,Karnataka,Other
+18/10/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,27000,18000,23494,Karnataka,Other
+08/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,17500,22710,Karnataka,Other
+21/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,21000,23727,Karnataka,Other
+09/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,44000,9000,39567,Karnataka,Other
+19/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45000,9000,34117,Karnataka,Other
+10/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,11269,11269,11269,Karnataka,Other
+24/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25500,25500,25500,Karnataka,Other
+30/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26000,26000,26000,Karnataka,Other
+15/02/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47000,9000,45757,Karnataka,Other
+06/03/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,22000,24583,Karnataka,Other
+19/03/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,22444,22444,22444,Karnataka,Other
+30/03/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45000,9000,36455,Karnataka,Other
+01/04/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24000,24000,24000,Karnataka,Other
+29/04/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,17610,17610,17610,Karnataka,Other
+30/04/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26000,21000,25449,Karnataka,Other
+22/05/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,20000,24565,Karnataka,Other
+10/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,27000,22500,25162,Karnataka,Other
+03/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24655,23000,23234,Karnataka,Other
+02/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,43252,40372,42106,Karnataka,Other
+03/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24189,23000,24105,Karnataka,Other
+04/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23000,23000,23000,Karnataka,Other
+16/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,20000,20000,20000,Karnataka,Other
+19/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24913,24693,24824,Karnataka,Other
+20/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47910,9000,47077,Karnataka,Other
+24/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25092,25092,25092,Karnataka,Other
+29/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23373,23373,23373,Karnataka,Other
+09/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23500,22000,22418,Karnataka,Other
+13/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,22000,22000,22000,Karnataka,Other
+17/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26000,22000,22848,Karnataka,Other
+18/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,21540,21540,21540,Karnataka,Other
+19/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,42000,21140,32728,Karnataka,Other
+20/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47087,21000,43324,Karnataka,Other
+30/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,22753,22753,22753,Karnataka,Other
+23/03/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,48100,48100,48100,Karnataka,Other
+23/04/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,54272,52035,53824,Karnataka,Other
+14/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,51675,43805,48850,Karnataka,Other
+19/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,49547,26000,29396,Karnataka,Other
+27/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,53223,20000,33896,Karnataka,Other
+20/08/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,21402,21402,21402,Karnataka,Other
+06/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,46690,45552,46038,Karnataka,Other
+04/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,42157,20000,35212,Karnataka,Other
+18/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23800,20450,20978,Karnataka,Other
+09/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23000,23000,23000,Karnataka,Other
+10/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25250,23000,23086,Karnataka,Other
+31/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24525,24525,24525,Karnataka,Other
+22/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47000,9000,45484,Karnataka,Other
+31/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45000,9000,43828,Karnataka,Other
+05/02/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23000,23000,23000,Karnataka,Other
+27/02/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23550,23550,23550,Karnataka,Other
+23/04/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26000,22000,23232,Karnataka,Other
+29/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23823,23823,23823,Karnataka,Other
+07/05/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26000,21000,23248,Karnataka,Other
+24/05/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,20000,24400,Karnataka,Other
+25/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,27000,22500,23965,Karnataka,Other
+05/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24662,24662,24662,Karnataka,Other
+19/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,23250,23912,Karnataka,Other
+02/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,21900,23366,Karnataka,Other
+23/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,42000,22000,37826,Karnataka,Other
+13/08/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,22000,22000,22000,Karnataka,Other
+15/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45574,45574,45574,Karnataka,Other
+01/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,Ref grade-1,Sira,24960,24802,24890,Karnataka,Other
+04/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,Ref grade-1,Sira,23511,23511,23511,Karnataka,Other
+07/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,53031,26000,44026,Karnataka,Other
+21/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,41120,25000,28216,Karnataka,Other
+19/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24980,24927,24954,Karnataka,Other
+21/03/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,46397,44724,45825,Karnataka,Other
+25/03/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,41634,25678,30972,Karnataka,Other
+11/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47000,9000,40671,Karnataka,Other
+01/02/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45000,9000,25000,Karnataka,Other
+27/02/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47000,9000,42689,Karnataka,Other
+20/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,40000,9000,35000,Karnataka,Other
+23/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,42000,9000,39541,Karnataka,Other
+03/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,43000,9000,40000,Karnataka,Other
+24/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,38000,9000,33846,Karnataka,Other
+02/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,32000,9000,28000,Karnataka,Other
+29/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,42000,9000,38244,Karnataka,Other
+03/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,55000,9000,48398,Karnataka,Other
+24/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,55000,9000,50322,Karnataka,Other
+26/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,20000,23466,Karnataka,Other
+13/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47000,9000,44999,Karnataka,Other
+22/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,21000,21352,Karnataka,Other
+28/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,46000,9000,44545,Karnataka,Other
+13/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45000,9000,43643,Karnataka,Other
+08/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,46000,9000,44392,Karnataka,Other
+10/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,54179,25000,44460,Karnataka,Other
+26/09/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira,53653,24000,36762,Karnataka,Other
+16/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira,60000,60000,60000,Karnataka,Other
+18/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23400,23400,23400,Karnataka,Other
+26/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,42509,42509,42509,Karnataka,Other
+12/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,22084,22084,22084,Karnataka,Other
+24/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,48306,48306,48306,Karnataka,Other
+03/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,Ref grade-1,Sira,23100,23100,23100,Karnataka,Other
+22/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24500,22000,22460,Karnataka,Other
+16/09/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira,49986,43908,47365,Karnataka,Other
+27/09/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira,55183,52835,53736,Karnataka,Other
+21/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45000,9000,23000,Karnataka,Other
+26/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45000,9000,41397,Karnataka,Other
+10/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47000,9000,43498,Karnataka,Other
+30/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47000,9000,41615,Karnataka,Other
+06/02/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47000,9000,41307,Karnataka,Other
+13/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,42000,9000,40000,Karnataka,Other
+22/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47000,9000,45437,Karnataka,Other
+20/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23809,23809,23809,Karnataka,Other
+21/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,46000,9000,44002,Karnataka,Other
+13/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,47000,9000,45144,Karnataka,Other
+31/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,39000,9000,31931,Karnataka,Other
+07/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,50000,9000,48903,Karnataka,Other
+17/10/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,27000,18000,23000,Karnataka,Other
+12/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24800,22200,24111,Karnataka,Other
+02/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,26330,26330,26330,Karnataka,Other
+20/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,45060,9000,44156,Karnataka,Other
+07/02/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,23000,23051,Karnataka,Other
+13/02/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,21000,24023,Karnataka,Other
+12/03/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,23200,23200,23200,Karnataka,Other
+27/03/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,22250,22250,22250,Karnataka,Other
+02/04/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,27000,27000,27000,Karnataka,Other
+16/04/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,27000,22000,23004,Karnataka,Other
+17/04/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,22576,22576,22576,Karnataka,Other
+27/04/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24000,21000,23779,Karnataka,Other
+01/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,50000,9000,48195,Karnataka,Other
+26/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,50607,9000,49678,Karnataka,Other
+27/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,51294,9000,50106,Karnataka,Other
+21/05/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,25000,20000,24177,Karnataka,Other
+26/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24009,22000,23858,Karnataka,Other
+22/07/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24500,24500,24500,Karnataka,Other
+06/08/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Sira,24000,22545,22666,Karnataka,Other
+18/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,24500,24500,24500,Karnataka,Other
+24/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,53695,51207,53189,Karnataka,Other
+06/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,53482,20890,28763,Karnataka,Other
+08/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,25000,23893,24668,Karnataka,Other
+16/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,53743,53743,53743,Karnataka,Other
+18/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,53684,26000,45222,Karnataka,Other
+27/01/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,53118,23000,30557,Karnataka,Other
+29/01/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,53973,20000,30688,Karnataka,Other
+19/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,55263,25100,33795,Karnataka,Other
+03/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,55000,24687,37678,Karnataka,Other
+31/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,53825,20000,46191,Karnataka,Other
+17/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,51972,23800,48748,Karnataka,Other
+18/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,52587,20000,25232,Karnataka,Other
+28/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,54827,26500,43601,Karnataka,Other
+06/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,24245,24245,24245,Karnataka,Other
+07/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,55095,22000,28637,Karnataka,Other
+08/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,54601,20000,24653,Karnataka,Other
+23/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,53829,20100,29403,Karnataka,Other
+04/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,54708,20000,32378,Karnataka,Other
+21/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,54657,20000,26687,Karnataka,Other
+13/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,54700,20000,32268,Karnataka,Other
+14/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,52688,52029,52523,Karnataka,Other
+19/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,23810,23810,23810,Karnataka,Other
+27/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,53229,24000,24300,Karnataka,Other
+23/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,52248,50650,51389,Karnataka,Other
+24/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,55801,20000,31125,Karnataka,Other
+23/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,54950,52421,53726,Karnataka,Other
+24/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,52855,20000,26715,Karnataka,Other
+20/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,53544,53544,53544,Karnataka,Other
+17/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,20000,20000,20000,Karnataka,Other
+11/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,52770,20000,24774,Karnataka,Other
+02/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,52931,26000,37557,Karnataka,Other
+10/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,50658,20000,24266,Karnataka,Other
+25/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,54228,24537,31739,Karnataka,Other
+16/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,53805,26207,32725,Karnataka,Other
+21/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,49794,49794,49794,Karnataka,Other
+27/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,54573,25000,29421,Karnataka,Other
+10/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,53780,20000,28636,Karnataka,Other
+14/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Sira APMC,52495,20000,20322,Karnataka,Other
+30/08/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47500,44000,46000,Karnataka,Rashi
+31/08/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47200,44000,45800,Karnataka,Rashi
+28/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,49000,45600,47200,Karnataka,Rashi
+03/05/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,51100,48500,49650,Karnataka,Rashi
+20/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,49500,48100,48600,Karnataka,Rashi
+03/02/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47200,42100,43400,Karnataka,Rashi
+08/02/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47200,42100,43500,Karnataka,Rashi
+13/03/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48250,44000,46400,Karnataka,Rashi
+20/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,43100,42200,42500,Karnataka,Rashi
+26/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,43400,42500,42700,Karnataka,Rashi
+08/04/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,52600,49800,50900,Karnataka,Rashi
+09/09/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,58600,55100,56100,Karnataka,Rashi
+10/09/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,55800,52500,53600,Karnataka,Rashi
+11/09/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,55500,52600,53800,Karnataka,Rashi
+29/09/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,58500,55500,56900,Karnataka,Rashi
+30/09/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,58200,55000,56200,Karnataka,Rashi
+04/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,59800,56800,57100,Karnataka,Rashi
+09/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48200,45500,46500,Karnataka,Rashi
+23/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48100,46000,47100,Karnataka,Rashi
+31/12/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48500,46000,47100,Karnataka,Rashi
+12/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48000,44500,46100,Karnataka,Other
+27/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48000,45100,46800,Karnataka,Other
+27/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,50600,48000,49500,Karnataka,Rashi
+24/02/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46100,44200,45100,Karnataka,Other
+06/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45400,44800,45100,Karnataka,Other
+21/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48200,46500,47200,Karnataka,Other
+24/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48400,46600,47100,Karnataka,Other
+05/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48200,47100,47400,Karnataka,Other
+03/08/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,54200,53000,53800,Karnataka,Other
+21/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45900,44800,45100,Karnataka,Rashi
+04/02/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45800,45100,45400,Karnataka,Rashi
+13/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45600,44200,44600,Karnataka,Rashi
+11/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45050,44600,44750,Karnataka,Rashi
+18/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46900,45900,46400,Karnataka,Rashi
+29/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48200,47100,47500,Karnataka,Rashi
+30/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48400,47250,47550,Karnataka,Rashi
+13/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,50850,49800,50350,Karnataka,Rashi
+23/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,43100,42400,42650,Karnataka,Rashi
+14/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,55900,54400,55150,Karnataka,Rashi
+05/08/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,54350,53100,53600,Karnataka,Rashi
+02/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,49200,48600,48950,Karnataka,Rashi
+28/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46800,44500,45100,Karnataka,Rashi
+31/10/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46700,45200,46100,Karnataka,Rashi
+13/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45100,43600,44500,Karnataka,Rashi
+17/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45600,43600,44200,Karnataka,Rashi
+22/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45500,43800,44500,Karnataka,Rashi
+05/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46200,45000,45600,Karnataka,Rashi
+11/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46100,44500,45500,Karnataka,Rashi
+21/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47600,45500,46500,Karnataka,Rashi
+22/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47100,45600,46100,Karnataka,Rashi
+27/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,54200,52800,53500,Karnataka,Rashi
+31/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,55200,54000,54500,Karnataka,Rashi
+19/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,53000,51000,52300,Karnataka,Other
+06/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,55000,52500,53600,Karnataka,Rashi
+17/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,54600,51500,53100,Karnataka,Rashi
+05/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46200,44800,45100,Karnataka,Other
+15/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,51300,50300,50650,Karnataka,Other
+17/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,55900,54600,55200,Karnataka,Other
+20/02/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45400,44100,44800,Karnataka,Rashi
+16/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,44400,43700,44050,Karnataka,Rashi
+17/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,44500,43500,44100,Karnataka,Rashi
+20/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,44800,43600,44200,Karnataka,Rashi
+30/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45100,44500,44650,Karnataka,Rashi
+17/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48050,47200,47450,Karnataka,Rashi
+29/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,52200,50800,51300,Karnataka,Rashi
+04/10/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45550,43100,44150,Karnataka,Rashi
+16/10/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,44800,43000,43800,Karnataka,Rashi
+21/10/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46100,44500,45000,Karnataka,Rashi
+30/10/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46700,45200,45800,Karnataka,Rashi
+08/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46500,44200,45300,Karnataka,Rashi
+06/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46500,45100,45600,Karnataka,Rashi
+09/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,49600,48500,49100,Karnataka,Rashi
+26/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48000,44000,46100,Karnataka,Rashi
+27/09/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45800,42500,43600,Karnataka,Rashi
+18/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,50800,48500,49500,Karnataka,Rashi
+28/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,50400,48600,49500,Karnataka,Rashi
+13/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,40600,39100,39500,Karnataka,Rashi
+15/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,42600,40300,41600,Karnataka,Rashi
+29/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,44100,42200,43200,Karnataka,Rashi
+06/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,59100,55100,56500,Karnataka,Rashi
+17/09/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,55900,52600,54100,Karnataka,Rashi
+14/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,53600,52000,53100,Karnataka,Rashi
+15/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,53500,51000,52500,Karnataka,Rashi
+20/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,53000,51500,52200,Karnataka,Rashi
+28/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,54800,53500,54000,Karnataka,Rashi
+20/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,53100,50800,51600,Karnataka,Other
+02/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,53100,51000,52000,Karnataka,Rashi
+08/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,53200,51000,52100,Karnataka,Rashi
+10/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,53500,51000,52100,Karnataka,Rashi
+22/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48800,46100,47650,Karnataka,Rashi
+26/02/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47100,44200,45250,Karnataka,Rashi
+15/03/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48000,46000,47100,Karnataka,Rashi
+05/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45100,44200,44600,Karnataka,Other
+29/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48400,46800,47100,Karnataka,Other
+21/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,53100,52100,52450,Karnataka,Other
+12/10/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,43950,42100,43200,Karnataka,Other
+11/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46000,44600,45200,Karnataka,Rashi
+20/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46000,45100,45400,Karnataka,Rashi
+21/02/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45300,44150,44650,Karnataka,Rashi
+23/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,44950,44200,44400,Karnataka,Rashi
+27/03/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,44800,43500,44500,Karnataka,Rashi
+06/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45200,44500,44650,Karnataka,Rashi
+13/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46100,45000,45400,Karnataka,Rashi
+20/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47950,47100,47250,Karnataka,Rashi
+17/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,52100,51000,51200,Karnataka,Rashi
+13/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,55800,54200,55100,Karnataka,Rashi
+24/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,54500,52800,53200,Karnataka,Rashi
+17/08/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,49100,48100,48450,Karnataka,Rashi
+06/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48500,46100,47100,Karnataka,Rashi
+14/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,49500,46000,48100,Karnataka,Rashi
+10/10/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45200,42100,43450,Karnataka,Rashi
+19/10/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46000,44600,45100,Karnataka,Rashi
+27/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46200,45100,45400,Karnataka,Rashi
+08/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46500,44800,45500,Karnataka,Rashi
+16/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,42800,41100,41800,Karnataka,Rashi
+25/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47500,45800,46910,Karnataka,Rashi
+21/02/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46800,43100,44600,Karnataka,Rashi
+21/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,52800,51000,51600,Karnataka,Rashi
+23/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,53100,51000,52100,Karnataka,Rashi
+07/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,53100,51000,52400,Karnataka,Rashi
+09/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,53200,51500,52100,Karnataka,Rashi
+17/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,54500,51200,53100,Karnataka,Other
+04/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,54600,52000,53100,Karnataka,Rashi
+12/08/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,56100,53600,54200,Karnataka,Rashi
+29/08/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,56500,51500,53100,Karnataka,Rashi
+26/09/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,58000,55000,56200,Karnataka,Rashi
+09/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,64000,58000,63000,Karnataka,Churu
+08/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,63100,58000,62100,Karnataka,Rashi
+10/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,64500,59000,61800,Karnataka,Rashi
+12/02/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46400,42800,43600,Karnataka,Rashi
+12/03/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48100,44500,46200,Karnataka,Rashi
+14/03/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47800,45100,46100,Karnataka,Rashi
+30/03/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47500,46000,46500,Karnataka,Rashi
+25/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48000,44100,46100,Karnataka,Rashi
+07/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45200,43000,44200,Karnataka,Rashi
+26/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,49500,45800,48100,Karnataka,Rashi
+28/11/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47800,45500,46500,Karnataka,Rashi
+06/02/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,49600,48000,49100,Karnataka,Rashi
+06/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,49500,47100,48100,Karnataka,Rashi
+23/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48200,47000,47600,Karnataka,Other
+05/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,49400,48200,49050,Karnataka,Other
+14/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,51200,50100,50650,Karnataka,Other
+08/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48100,46200,47200,Karnataka,Other
+09/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46900,45500,46150,Karnataka,Rashi
+22/02/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45400,44250,44700,Karnataka,Rashi
+21/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,55400,54600,55100,Karnataka,Rashi
+01/08/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,54050,53100,53500,Karnataka,Rashi
+09/08/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,52900,52000,52350,Karnataka,Rashi
+12/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48600,46500,47100,Karnataka,Rashi
+21/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47200,44500,45500,Karnataka,Rashi
+27/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46100,44200,45100,Karnataka,Rashi
+07/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46100,44200,45200,Karnataka,Rashi
+04/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46500,45000,45400,Karnataka,Rashi
+06/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45100,43900,44600,Karnataka,Rashi
+22/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,43000,42000,42400,Karnataka,Rashi
+02/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,55100,54000,54200,Karnataka,Rashi
+24/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,52800,50600,51200,Karnataka,Rashi
+01/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,52900,49900,51500,Karnataka,Rashi
+03/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,53500,51200,52100,Karnataka,Rashi
+29/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,55000,50500,52600,Karnataka,Rashi
+03/09/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,56500,52600,53600,Karnataka,Rashi
+15/09/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,54500,52000,53100,Karnataka,Rashi
+15/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,63800,57900,61600,Karnataka,Rashi
+16/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,63600,56500,61200,Karnataka,Rashi
+31/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,58500,56500,57100,Karnataka,Rashi
+05/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,54900,52200,53500,Karnataka,Rashi
+10/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,54500,52100,53200,Karnataka,Rashi
+23/06/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,53100,51000,52100,Karnataka,Rashi
+01/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,52900,49900,51500,Karnataka,Rashi
+04/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,54200,50500,51500,Karnataka,Rashi
+11/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,53100,51000,52100,Karnataka,Rashi
+15/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,55000,51000,52100,Karnataka,Rashi
+16/07/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,54600,50000,52100,Karnataka,Rashi
+20/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,50700,49000,50100,Karnataka,Rashi
+31/01/2025,Arecanut(Betelnut/Supari),140,Tumkur,Ref grade-1,Tumkur,50100,48500,49500,Karnataka,Rashi
+08/10/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46000,43100,44500,Karnataka,Rashi
+18/09/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,55800,53000,54500,Karnataka,Rashi
+13/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,64000,58500,61500,Karnataka,Rashi
+14/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,64200,5800,61300,Karnataka,Rashi
+27/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur,61500,58000,60500,Karnataka,Rashi
+27/12/2022,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,43800,42100,43100,Karnataka,Rashi
+31/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45900,44800,45200,Karnataka,Other
+27/02/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45500,44600,45050,Karnataka,Other
+10/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46100,44800,45200,Karnataka,Rashi
+16/01/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45900,44600,45100,Karnataka,Rashi
+01/02/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45800,44600,45200,Karnataka,Rashi
+12/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,45500,44500,44800,Karnataka,Rashi
+20/04/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47200,45600,46500,Karnataka,Rashi
+01/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48100,46500,47100,Karnataka,Rashi
+06/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48100,47200,47500,Karnataka,Rashi
+22/05/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48200,47200,48000,Karnataka,Rashi
+07/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,49600,48400,49100,Karnataka,Rashi
+09/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,49950,48800,49200,Karnataka,Rashi
+16/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,51400,50500,50800,Karnataka,Rashi
+26/06/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,53500,52100,52500,Karnataka,Rashi
+01/07/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,52100,50500,51200,Karnataka,Rashi
+07/08/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,52800,51600,52100,Karnataka,Rashi
+20/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48500,46800,47200,Karnataka,Rashi
+22/09/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48100,46500,47200,Karnataka,Rashi
+04/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46400,45100,45400,Karnataka,Rashi
+09/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46400,44500,45100,Karnataka,Rashi
+10/11/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46500,44600,45200,Karnataka,Rashi
+13/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46850,45500,46100,Karnataka,Rashi
+14/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46900,45500,46100,Karnataka,Rashi
+18/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,46600,45200,46000,Karnataka,Rashi
+29/12/2023,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47200,46100,46500,Karnataka,Rashi
+01/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47200,45800,46200,Karnataka,Rashi
+02/01/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,48100,46100,46800,Karnataka,Rashi
+02/02/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47500,43800,44426,Karnataka,Rashi
+01/03/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,47500,44000,45200,Karnataka,Rashi
+19/06/2024,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,52500,48000,49800,Karnataka,Rashi
+22/05/2025,Arecanut(Betelnut/Supari),140,Tumkur,FAQ,Tumkur,53200,51200,52300,Karnataka,Rashi
+25/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55600,50800,53000,Karnataka,Rashi
+31/01/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54000,51000,51800,Karnataka,Rashi
+02/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54600,51500,52500,Karnataka,Rashi
+07/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55800,50600,52100,Karnataka,Rashi
+18/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,52600,48500,50500,Karnataka,Rashi
+19/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,53000,49000,51000,Karnataka,Rashi
+25/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,52600,48000,49800,Karnataka,Rashi
+01/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,52500,48600,51200,Karnataka,Rashi
+10/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54500,51000,52600,Karnataka,Rashi
+18/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54800,50000,52100,Karnataka,Rashi
+28/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54500,50600,51600,Karnataka,Rashi
+30/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54900,50800,52000,Karnataka,Rashi
+08/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54000,49600,52500,Karnataka,Rashi
+03/12/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,56800,54000,55100,Karnataka,Rashi
+06/01/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55000,53600,54000,Karnataka,Rashi
+15/01/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,53000,50800,51600,Karnataka,Rashi
+30/01/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54200,50800,51500,Karnataka,Rashi
+29/01/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54500,50600,51300,Karnataka,Rashi
+27/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54800,51000,51600,Karnataka,Other
+24/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55800,51500,52600,Karnataka,Rashi
+26/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,52000,48500,49600,Karnataka,Rashi
+11/12/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55700,52000,53800,Karnataka,Churu
+04/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54000,51000,52500,Karnataka,Rashi
+20/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55500,51000,52500,Karnataka,Rashi
+24/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55000,50500,52000,Karnataka,Rashi
+27/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55800,50000,51600,Karnataka,Rashi
+02/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55200,51000,52300,Karnataka,Rashi
+06/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54000,48500,51800,Karnataka,Rashi
+25/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,52500,49000,51000,Karnataka,Rashi
+04/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55200,50000,51600,Karnataka,Rashi
+23/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55200,51500,52500,Karnataka,Rashi
+03/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54500,51000,51500,Karnataka,Rashi
+04/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54800,51000,52100,Karnataka,Rashi
+10/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,56500,51500,52100,Karnataka,Rashi
+13/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55800,50000,51600,Karnataka,Rashi
+30/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,52600,48100,50600,Karnataka,Rashi
+16/12/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,53000,50800,51600,Karnataka,Rashi
+19/12/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,53500,50000,51200,Karnataka,Rashi
+06/11/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,56000,53800,54500,Karnataka,Rashi
+11/11/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55100,52000,53000,Karnataka,Rashi
+26/11/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55100,52000,53000,Karnataka,Rashi
+13/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55500,51000,53100,Karnataka,Rashi
+23/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55100,51000,52400,Karnataka,Rashi
+07/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54500,48000,52100,Karnataka,Rashi
+13/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,52500,48000,50500,Karnataka,Rashi
+15/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,52000,50500,50800,Karnataka,Rashi
+19/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,51000,48000,50100,Karnataka,Rashi
+22/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,52500,49000,50500,Karnataka,Rashi
+20/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,56000,51600,53500,Karnataka,Other
+19/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,56100,52000,53200,Karnataka,Rashi
+05/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55600,50600,52000,Karnataka,Rashi
+11/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55600,50600,51400,Karnataka,Rashi
+16/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54000,49000,51500,Karnataka,Rashi
+02/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54000,50500,53100,Karnataka,Rashi
+16/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54800,52000,53100,Karnataka,Rashi
+17/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54900,51500,53100,Karnataka,Rashi
+22/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55000,51000,53000,Karnataka,Rashi
+29/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54800,51000,52100,Karnataka,Rashi
+04/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55000,50000,52500,Karnataka,Rashi
+05/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55400,51000,51600,Karnataka,Rashi
+14/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,52800,50000,50900,Karnataka,Rashi
+20/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,52000,48500,50500,Karnataka,Rashi
+21/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,52500,49000,50500,Karnataka,Rashi
+09/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54800,51500,52600,Karnataka,Other
+06/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55200,51200,52500,Karnataka,Rashi
+09/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,56100,51000,52500,Karnataka,Rashi
+24/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,52600,49500,50600,Karnataka,Rashi
+23/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,52800,48500,50200,Karnataka,Rashi
+27/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,52600,48000,51000,Karnataka,Rashi
+24/12/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,53200,50000,51000,Karnataka,Rashi
+29/12/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54100,52000,53200,Karnataka,Rashi
+02/01/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,56500,53400,54500,Karnataka,Rashi
+09/01/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,57100,54000,55200,Karnataka,Rashi
+18/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55600,51200,52800,Karnataka,Rashi
+21/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55400,50800,51800,Karnataka,Rashi
+26/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55800,51500,52600,Karnataka,Rashi
+14/11/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,56000,53100,54500,Karnataka,Rashi
+06/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54600,51000,52500,Karnataka,Rashi
+07/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55000,51600,52600,Karnataka,Rashi
+15/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55000,51500,53000,Karnataka,Rashi
+11/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,55600,50000,51800,Karnataka,Rashi
+12/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,54500,49500,51600,Karnataka,Rashi
+18/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Local,Tumkur APMC,51800,48100,50500,Karnataka,Rashi
+30/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Ref grade-1,Turvekere,25800,25800,25800,Karnataka,Chali
+15/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Ref grade-1,Turvekere,24500,24500,24500,Karnataka,Rashi
+09/09/2025,Arecanut(Betelnut/Supari),140,Tumkur,Local,Turvekere,53982,53982,53982,Karnataka,Rashi
+15/09/2025,Arecanut(Betelnut/Supari),140,Tumkur,Ref grade-1,Turvekere,25000,25000,25000,Karnataka,Chali
+03/11/2025,Arecanut(Betelnut/Supari),140,Tumkur,Ref grade-1,Turvekere,27500,26500,26500,Karnataka,Chali
+31/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Ref grade-1,Turvekere,26200,26200,26200,Karnataka,Chali
+23/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Ref grade-1,Turvekere,25000,21000,23000,Karnataka,Chali
+13/10/2025,Arecanut(Betelnut/Supari),140,Tumkur,Ref grade-1,Turvekere,28000,24500,24500,Karnataka,Rashi
+09/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,27000,27000,27000,Karnataka,Chali
+22/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,28000,28000,28000,Karnataka,Chali
+27/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,27000,24000,24000,Karnataka,Chali
+05/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25000,25000,25000,Karnataka,Chali
+16/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,26000,26000,26000,Karnataka,Chali
+01/12/2025,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,31000,26000,26000,Karnataka,Chali
+15/12/2025,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,26000,23500,25000,Karnataka,Chali
+21/01/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25000,25000,25000,Karnataka,Chali
+27/01/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,27000,25000,25200,Karnataka,Chali
+04/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,24500,24500,24500,Karnataka,Chali
+16/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25800,24500,24700,Karnataka,Chali
+18/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25500,24500,24500,Karnataka,Chali
+25/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25500,25000,25000,Karnataka,Chali
+16/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,26000,26000,26000,Karnataka,Chali
+15/12/2025,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25700,23500,25000,Karnataka,Chali
+04/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,26000,26000,26000,Karnataka,Chali
+09/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,28000,25000,25000,Karnataka,Chali
+10/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,28000,25000,25000,Karnataka,Chali
+21/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25900,25500,25500,Karnataka,Chali
+29/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25600,25500,25500,Karnataka,Chali
+13/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25500,25500,25500,Karnataka,Chali
+18/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,24800,24800,24800,Karnataka,Chali
+05/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25000,25000,25000,Karnataka,Chali
+27/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,27000,24200,25000,Karnataka,Chali
+23/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,24500,24500,24500,Karnataka,Chali
+26/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25500,25000,25000,Karnataka,Chali
+13/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,24800,24800,24800,Karnataka,Chali
+24/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,24000,24000,24000,Karnataka,Chali
+27/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,51748,51748,51748,Karnataka,Rashi
+08/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,28000,24000,27900,Karnataka,Chali
+15/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25000,25000,25000,Karnataka,Chali
+24/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25500,25500,25500,Karnataka,Chali
+28/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25600,25500,25500,Karnataka,Chali
+30/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25700,25700,25700,Karnataka,Chali
+02/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,27000,26000,26000,Karnataka,Chali
+25/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,28000,28000,28000,Karnataka,Chali
+03/11/2025,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,27500,26500,26500,Karnataka,Chali
+27/11/2025,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,24250,24250,24250,Karnataka,Chali
+24/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,22500,22500,22500,Karnataka,Chali
+02/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,27000,24000,25800,Karnataka,Chali
+10/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25700,25700,25700,Karnataka,Chali
+23/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,24000,24000,24000,Karnataka,Chali
+23/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,27000,24000,24000,Karnataka,Chali
+20/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,27000,27000,27000,Karnataka,Chali
+04/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,52027,52027,52027,Karnataka,Rashi
+03/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,26000,26000,26000,Karnataka,Chali
+12/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25000,24000,24500,Karnataka,Chali
+30/03/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,24500,24500,24500,Karnataka,Chali
+30/01/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25800,25800,25800,Karnataka,Chali
+02/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25000,25000,25000,Karnataka,Chali
+09/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25000,25000,25000,Karnataka,Chali
+20/02/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,24800,24200,24200,Karnataka,Chali
+07/04/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,27900,27900,27900,Karnataka,Chali
+14/05/2026,Arecanut(Betelnut/Supari),140,Tumkur,Grade Range-1,Turvekere APMC,25750,25750,25750,Karnataka,Chali

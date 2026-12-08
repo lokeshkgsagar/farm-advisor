@@ -443,9 +443,10 @@ def train_commodity_model(
     state: str,
     rows: Sequence[Any],
     min_months: int = MIN_HISTORY_MONTHS,
+    variety: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """
-    Train seasonal + Ridge forecasting weights for one (commodity, state) series.
+    Train seasonal + Ridge forecasting weights for one (commodity, state[, variety]) series.
     Returns None when real observed months < min_months.
     """
     monthly_series = aggregate_monthly_series(rows)
@@ -509,6 +510,7 @@ def train_commodity_model(
 
     return {
         "commodity": commodity,
+        "variety": variety,
         "state": state,
         "months_count": len(real_months),
         "dense_months_count": len(monthly_series),
@@ -564,7 +566,7 @@ def train_all_from_session(
     max_year: int = DEFAULT_MAX_YEAR,
     min_months: int = MIN_HISTORY_MONTHS,
 ) -> Dict[str, Any]:
-    """Load real MarketPriceHistory rows from SQLAlchemy session and train all eligible commodities."""
+    """Load real MarketPriceHistory rows from SQLAlchemy session and train all eligible commodities & varieties."""
     query = db.query(models.MarketPriceHistory).filter(
         models.MarketPriceHistory.source.in_(agmarknet.REAL_SOURCES),
         models.MarketPriceHistory.year >= int(min_year),
@@ -580,8 +582,12 @@ def train_all_from_session(
     ).all()
 
     grouped: Dict[Tuple[str, str], List[Any]] = {}
+    grouped_varieties: Dict[Tuple[str, str, str], List[Any]] = {}
     for r in rows:
         grouped.setdefault((r.state, r.commodity), []).append(r)
+        norm_var = agmarknet.normalize_variety(r.commodity, getattr(r, "variety", None))
+        if norm_var:
+            grouped_varieties.setdefault((r.state, r.commodity, norm_var), []).append(r)
 
     by_state: Dict[str, Dict[str, Any]] = {}
     primary_commodities: Dict[str, Any] = {}
@@ -593,6 +599,7 @@ def train_all_from_session(
             state=st,
             rows=group_rows,
             min_months=min_months,
+            variety=None,
         )
         if result is None:
             distinct_months = len({(int(r.year), int(r.month)) for r in group_rows})
@@ -605,17 +612,60 @@ def train_all_from_session(
         ):
             primary_commodities[comm] = result
 
+    varieties_by_state: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    primary_varieties: Dict[str, Dict[str, Any]] = {}
+    skipped_varieties: List[Dict[str, Any]] = []
+
+    for (st, comm, var_name), v_rows in sorted(grouped_varieties.items()):
+        v_result = train_commodity_model(
+            commodity=comm,
+            state=st,
+            rows=v_rows,
+            min_months=min_months,
+            variety=var_name,
+        )
+        if v_result is None:
+            distinct_months = len({(int(r.year), int(r.month)) for r in v_rows})
+            latest_row = max(v_rows, key=lambda r: r.arrival_date)
+            parent_var = (
+                agmarknet.ARECA_VARIETY_PARENT_MAP.get(var_name)
+                if comm == agmarknet.ARECA_NUT_COMMODITY_NAME
+                else None
+            )
+            skipped_varieties.append({
+                "state": st,
+                "commodity": comm,
+                "variety": var_name,
+                "months_count": distinct_months,
+                "latest_modal_inr": round(float(latest_row.modal_price_inr), 2),
+                "mapped_parent_variety": parent_var,
+            })
+            continue
+        varieties_by_state.setdefault(st, {}).setdefault(comm, {})[var_name] = v_result
+        comm_prim = primary_varieties.setdefault(comm, {})
+        existing_v = comm_prim.get(var_name)
+        if existing_v is None or st == "Karnataka" or (
+            existing_v.get("state") != "Karnataka" and v_result["months_count"] > existing_v["months_count"]
+        ):
+            comm_prim[var_name] = v_result
+
     return {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "trained_at": datetime.now(timezone.utc).isoformat(),
         "source_window": f"{min_year}-{max_year}",
         "min_history_months": int(min_months),
         "total_rows_loaded": len(rows),
         "commodities_trained": len(primary_commodities),
         "commodities_skipped": len(skipped),
+        "varieties_trained": sum(len(v) for v in primary_varieties.values()),
+        "varieties_skipped": len(skipped_varieties),
         "skipped": skipped,
+        "skipped_varieties": skipped_varieties,
+        "variety_parent_map": dict(agmarknet.ARECA_VARIETY_PARENT_MAP),
         "commodities": primary_commodities,
         "by_state": by_state,
+        "varieties": primary_varieties,
+        "varieties_by_state": varieties_by_state,
     }
 
 
@@ -678,7 +728,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     print(
         f"[Forecaster] Dialect={artifact['database_dialect']} | "
         f"rows={artifact['total_rows_loaded']} | "
-        f"trained={artifact['commodities_trained']} | "
+        f"commodities_trained={artifact['commodities_trained']} | "
+        f"varieties_trained={artifact.get('varieties_trained', 0)} | "
         f"skipped={artifact['commodities_skipped']} -> {args.output}"
     )
     for comm, entry in sorted(artifact.get("commodities", {}).items()):
@@ -690,6 +741,17 @@ def main(argv: Optional[List[str]] = None) -> int:
             f"Peak={','.join(entry['peak_months'])} | "
             f"15d={p['15d']:+.1f}% 30d={p['30d']:+.1f}% 90d={p['90d']:+.1f}%"
         )
+    for comm, var_map in sorted(artifact.get("varieties", {}).items()):
+        print(f"  [Varieties: {comm}]")
+        for var_name, entry in sorted(var_map.items()):
+            m = entry["metrics"]
+            p = entry["default_projections_pct"]
+            print(
+                f"    * {var_name:22} ({entry['state']}, {entry['months_count']}m) | "
+                f"MAPE={m['mape_pct']:.2f}% | RMSE=₹{m['rmse_inr']:,.0f} | "
+                f"Peak={','.join(entry['peak_months'])} | "
+                f"15d={p['15d']:+.1f}% 30d={p['30d']:+.1f}% 90d={p['90d']:+.1f}%"
+            )
     return 0
 
 

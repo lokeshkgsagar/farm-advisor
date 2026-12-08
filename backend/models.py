@@ -95,14 +95,15 @@ class MarketPriceHistory(Base):
             "state",
             "market_name",
             "arrival_date",
-            name="uq_market_price_history_comm_state_mkt_date",
+            "variety",
+            name="uq_market_price_history_comm_state_mkt_date_var",
         ),
         Index("ix_market_price_history_comm_date", "commodity", "arrival_date"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     commodity = Column(String(150), nullable=False, index=True)
-    variety = Column(String(100), nullable=True, index=True)
+    variety = Column(String(100), nullable=False, default="", server_default="", index=True)
     market_name = Column(String(150), nullable=False, default="APMC Yeshwanthpur")
     district = Column(String(150), nullable=False, default="Bengaluru Urban", index=True)
     state = Column(String(150), nullable=False, default="Karnataka", index=True)
