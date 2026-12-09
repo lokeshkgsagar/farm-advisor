@@ -182,12 +182,13 @@ def test_daily_alert_dispatcher_10_calls_sends_only_once_per_user(alerts_test_en
         finally:
             db.close()
 
-    # Exactly 1 scheme text + 1 mandi text = 2 texts per user (4 total across 2 users)
+    # Exactly 1 scheme text + 0 mandi texts = 1 text per user (2 total across 2 users)
     scheme_texts = [m for m in sent_text_messages if "ಯೋಜನೆ" in m["text"]["body"]]
     mandi_texts = [m for m in sent_text_messages if "ಮಾರುಕಟ್ಟೆ" in m["text"]["body"]]
+    assert len(sent_text_messages) == 2
     assert len(scheme_texts) == 2
-    assert len(mandi_texts) == 2
-    assert len(sent_audio_messages) == 4
+    assert len(mandi_texts) == 0
+    assert len(sent_audio_messages) == 2
 
     # Verify DB deduplication state persisted on WhatsAppUserSession and DailyAlertDispatchLog
     db = SessionMaker()
@@ -195,7 +196,8 @@ def test_daily_alert_dispatcher_10_calls_sends_only_once_per_user(alerts_test_en
         sess_a = db.query(models.WhatsAppUserSession).filter_by(phone_number=phone_a).first()
         assert sess_a.last_scheme_alert_date == date(2026, 12, 2)
         logs = db.query(models.DailyAlertDispatchLog).all()
-        assert len(logs) == 4  # 2 users x (scheme + mandi)
+        assert len(logs) == 2  # 2 users x scheme-only
+        assert all(l.alert_type == "scheme" for l in logs)
     finally:
         db.close()
 
@@ -224,11 +226,13 @@ def test_kannada_session_receives_pure_kannada_scheme_text_without_english(alert
     assert alert["language_code"] == "kn-IN"
     body_text = alert["payload"]["text"]["body"]
 
-    # Pure Kannada script: zero ASCII English words and no numeric hyphen ranges
+    # Pure Kannada script: zero ASCII English words, no numeric hyphen ranges, and no mandi/commodity rates
     assert "ಕರ್ನಾಟಕ ಪರಿಹಾರ" in body_text
     assert "ಯೋಜನೆ" in body_text
     assert "ಅರ್ಹತೆ" in body_text
     assert "ಕೊನೆಯ ದಿನಾಂಕ" in body_text
+    assert "ಮಾರುಕಟ್ಟೆ" not in body_text
+    assert "2450" not in body_text
     assert not re.search(r"[A-Za-z]", body_text), f"Unexpected English text found: {body_text}"
     assert not re.search(r"\d+\s*[-–]\s*\d+", body_text), f"Hyphen range found: {body_text}"
 
@@ -406,10 +410,12 @@ def test_within_24h_window_sends_freeform_text_and_audio_without_template(alerts
     assert resp.status_code == 200
     body = resp.json()
     assert body["ok"] is True
-    assert body["dispatched"] == 2
+    assert body["dispatched"] == 1
     assert body["failed"] == 0
-    assert len(sent_payloads) == 2
+    assert len(sent_payloads) == 1
     assert all(p["type"] == "text" for p in sent_payloads)
+    assert "ಯೋಜನೆ" in sent_payloads[0]["text"]["body"]
+    assert "ಮಾರುಕಟ್ಟೆ" not in sent_payloads[0]["text"]["body"]
     assert not any(p.get("template", {}).get("name") == "scheme_deadline_alert" for p in sent_payloads)
 
 
@@ -482,9 +488,10 @@ def test_scheme_alert_uses_freeform_when_phone_normalized_session_within_24h(ale
     assert resp.status_code == 200
     body = resp.json()
     assert body["ok"] is True
-    assert body["dispatched"] == 2
-    assert len(sent_payloads) == 2
+    assert body["dispatched"] == 1
+    assert len(sent_payloads) == 1
     assert all(p["type"] == "text" for p in sent_payloads)
+    assert "ಮಾರುಕಟ್ಟೆ" not in sent_payloads[0]["text"]["body"]
 
 
 def test_dispatch_daily_force_resend_bypasses_deduplication(alerts_test_env, monkeypatch):
@@ -524,7 +531,7 @@ def test_dispatch_daily_force_resend_bypasses_deduplication(alerts_test_env, mon
         json={"target_date": "2026-12-02", "dry_run": False},
     )
     assert r1.status_code == 200
-    assert r1.json()["dispatched"] == 2
+    assert r1.json()["dispatched"] == 1
     assert r1.json()["skipped_duplicates"] == 0
 
     # 2. Normal repeat (force_resend defaults to False) -> deduplicated
@@ -535,7 +542,7 @@ def test_dispatch_daily_force_resend_bypasses_deduplication(alerts_test_env, mon
     )
     assert r2.status_code == 200
     assert r2.json()["dispatched"] == 0
-    assert r2.json()["skipped_duplicates"] == 2
+    assert r2.json()["skipped_duplicates"] == 1
 
     # 3. Manual test run with force_resend=True -> re-dispatches without skipping duplicates
     r3 = client.post(
@@ -546,10 +553,10 @@ def test_dispatch_daily_force_resend_bypasses_deduplication(alerts_test_env, mon
     assert r3.status_code == 200
     d3 = r3.json()
     assert d3["ok"] is True
-    assert d3["dispatched"] == 2
+    assert d3["dispatched"] == 1
     assert d3["skipped_duplicates"] == 0
     assert d3["failed"] == 0
-    assert len(sent_payloads) == 4
+    assert len(sent_payloads) == 2
 
 
 def test_failed_meta_sends_do_not_block_retries_as_duplicates(alerts_test_env, monkeypatch):
@@ -664,7 +671,7 @@ def test_dispatch_daily_endpoint_cron_secret_and_health_safety(alerts_test_env, 
     assert set(body.keys()) == {"ok", "alert_date", "dispatched", "skipped_duplicates", "failed", "message"}
     assert body["ok"] is True
     assert body["alert_date"] == "2026-12-02"
-    assert body["dispatched"] == 2
+    assert body["dispatched"] == 1
     assert body["skipped_duplicates"] == 0
     assert body["failed"] == 0
     assert isinstance(body["message"], str) and body["message"]
@@ -681,13 +688,13 @@ def test_dispatch_daily_endpoint_cron_secret_and_health_safety(alerts_test_env, 
     assert repeat_body["ok"] is True
     assert repeat_body["alert_date"] == "2026-12-02"
     assert repeat_body["dispatched"] == 0
-    assert repeat_body["skipped_duplicates"] == 2
+    assert repeat_body["skipped_duplicates"] == 1
     assert repeat_body["failed"] == 0
 
     db = SessionMaker()
     try:
         logs = db.query(models.DailyAlertDispatchLog).filter_by(phone_number=phone).all()
-        assert {l.alert_type for l in logs} == {"scheme", "mandi"}
+        assert {l.alert_type for l in logs} == {"scheme"}
     finally:
         db.close()
 
@@ -727,8 +734,9 @@ def test_dispatch_daily_alerts_isolates_agmarknet_db_errors_and_avoids_pending_r
         )
         assert res["status"] == "dispatched"
         assert res["agmarknet_sync"]["live"] is False
+        assert res["dispatched"] == 1
         assert res["scheme_alerts"]["dispatched_count"] == 1
-        assert res["mandi_alerts"]["dispatched_count"] == 1
+        assert "mandi_alerts" not in res
     finally:
         db.close()
 
@@ -757,7 +765,7 @@ def test_dispatch_daily_endpoint_compact_payload_with_many_users_and_dedup(alert
     assert "alerts" not in d1
     assert d1["ok"] is True
     assert d1["alert_date"] == "2026-12-02"
-    assert d1["dispatched"] == 24
+    assert d1["dispatched"] == 12
     assert d1["skipped_duplicates"] == 0
     assert d1["failed"] == 0
 
@@ -771,12 +779,13 @@ def test_dispatch_daily_endpoint_compact_payload_with_many_users_and_dedup(alert
     d2 = r2.json()
     assert d2["ok"] is True
     assert d2["dispatched"] == 0
-    assert d2["skipped_duplicates"] == 24
+    assert d2["skipped_duplicates"] == 12
     assert d2["failed"] == 0
 
     db = SessionMaker()
     try:
-        assert db.query(models.DailyAlertDispatchLog).count() == 24
+        assert db.query(models.DailyAlertDispatchLog).count() == 12
+        assert db.query(models.DailyAlertDispatchLog).filter_by(alert_type="mandi").count() == 0
     finally:
         db.close()
 
@@ -818,8 +827,8 @@ def test_dispatch_daily_endpoint_logs_errors_and_returns_compact_failure_summary
     assert set(body.keys()) == {"ok", "alert_date", "dispatched", "skipped_duplicates", "failed", "message"}
     assert body["ok"] is False
     assert body["alert_date"] == "2026-12-02"
-    assert body["dispatched"] == 2
-    assert body["failed"] == 2
+    assert body["dispatched"] == 1
+    assert body["failed"] == 1
     assert "VERBOSE_META_TRACEBACK_" not in resp.text
 
     # Verify detailed error and outcomes were logged server-side and recorded in DB
@@ -827,7 +836,151 @@ def test_dispatch_daily_endpoint_logs_errors_and_returns_compact_failure_summary
     db = SessionMaker()
     try:
         failed_logs = db.query(models.DailyAlertDispatchLog).filter_by(phone_number=phone_fail).all()
-        assert len(failed_logs) == 2
-        assert all(l.delivery_status == "failed" for l in failed_logs)
+        assert len(failed_logs) == 1
+        assert failed_logs[0].alert_type == "scheme"
+        assert failed_logs[0].delivery_status == "failed"
+    finally:
+        db.close()
+
+
+def test_daily_dispatch_excludes_commodity_prices_and_tailors_by_location_and_language(alerts_test_env, monkeypatch):
+    """Daily dispatch sends only location- and language-tailored scheme/subsidy alerts (zero mandi/commodity prices)."""
+    client, SessionMaker = alerts_test_env
+    now_utc = datetime.now(timezone.utc)
+
+    # Seed a Karnataka farmer (Kannada) and a Maharashtra farmer (Marathi)
+    db = SessionMaker()
+    try:
+        db.add(
+            models.UserLocation(
+                user_id="919845100001",
+                phone_number="919845100001",
+                state="Karnataka",
+                district="Shivamogga",
+                location_name="Shivamogga, Karnataka",
+                language_code="kn",
+                rtc_ownership_type="sole_owner",
+                land_acres=2.5,
+                land_guntas=0.0,
+                land_hectares=1.0117,
+                farmer_category="small",
+                has_fruits_id=True,
+                whatsapp_onboarding_step="completed",
+                updated_at=now_utc.replace(tzinfo=None),
+            )
+        )
+        db.add(
+            models.WhatsAppUserSession(
+                phone_number="919845100001",
+                language_code="kn",
+                district="Shivamogga",
+                updated_at=now_utc,
+            )
+        )
+        db.add(
+            models.UserLocation(
+                user_id="919820200002",
+                phone_number="919820200002",
+                state="Maharashtra",
+                district="Pune",
+                location_name="Pune, Maharashtra",
+                language_code="mr",
+                rtc_ownership_type="sole_owner",
+                land_acres=2.5,
+                land_guntas=0.0,
+                land_hectares=1.0117,
+                farmer_category="small",
+                has_fruits_id=False,
+                whatsapp_onboarding_step="completed",
+                updated_at=now_utc.replace(tzinfo=None),
+            )
+        )
+        db.add(
+            models.WhatsAppUserSession(
+                phone_number="919820200002",
+                language_code="mr",
+                district="Pune",
+                updated_at=now_utc,
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    sent_payloads = []
+    tts_inputs = []
+
+    monkeypatch.setattr(config, "WHATSAPP_ACCESS_TOKEN", "mock_wa_token")
+    monkeypatch.setattr(config, "WHATSAPP_PHONE_NUMBER_ID", "1234567890")
+    monkeypatch.setenv("CRON_SECRET", "cron-secret-scheme-only")
+
+    async def fake_synthesize(text, language_code="kn-IN"):
+        tts_inputs.append({"text": text, "language_code": language_code})
+        return base64.b64encode(b"ID3" + b"\x00" * 600).decode("ascii")
+
+    async def fake_upload(audio_bytes, mime_type="audio/mpeg"):
+        return "media_scheme_only"
+
+    async def fake_send_audio(recipient_phone, media_id, is_voice_ogg=False):
+        return {"messages": [{"id": "wamid.audio.scheme"}]}
+
+    async def fake_graph_post(payload, dry_run=False):
+        sent_payloads.append(payload)
+        return {"status": "sent", "sent": True}
+
+    monkeypatch.setattr(voice, "synthesize_speech", fake_synthesize)
+    monkeypatch.setattr(whatsapp_bot, "upload_whatsapp_media", fake_upload)
+    monkeypatch.setattr(whatsapp_bot, "send_whatsapp_audio", fake_send_audio)
+    monkeypatch.setattr(alerts, "_send_graph_payload", fake_graph_post)
+
+    # On 2026-12-10, central-pmfby (All India) closes today, while ka-parihara (Karnataka) already closed.
+    resp = client.post(
+        "/api/alerts/dispatch-daily",
+        headers={"X-Cron-Secret": "cron-secret-scheme-only"},
+        json={"target_date": "2026-12-10", "dry_run": False},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["dispatched"] == 2
+    assert body["failed"] == 0
+
+    by_phone = {p["to"]: p["text"]["body"] for p in sent_payloads}
+    assert len(by_phone) == 2
+
+    # Kannada farmer gets Kannada scheme alert; Marathi farmer gets Marathi scheme alert
+    assert "ಪ್ರಧಾನ ಮಂತ್ರಿ ಫಸಲ್ ಬಿಮಾ ಯೋಜನೆ" in by_phone["919845100001"]
+    assert "प्रधानमंत्री पीक विमा योजना" in by_phone["919820200002"]
+
+    # Neither WhatsApp text nor TTS audio contains commodity/mandi price figures
+    for text_body in by_phone.values():
+        assert "2450" not in text_body
+        assert "ಮಾರುಕಟ್ಟೆ" not in text_body
+        assert "मंडी" not in text_body
+        assert "बाजारभाव" not in text_body
+    for tts in tts_inputs:
+        assert "2450" not in tts["text"]
+        assert "ಮಾರುಕಟ್ಟೆ" not in tts["text"]
+        assert "बाजारभाव" not in tts["text"]
+
+    # On 2026-12-02, ka-parihara (Karnataka) qualifies, so only the Karnataka farmer receives it (not Maharashtra farmer)
+    sent_payloads.clear()
+    tts_inputs.clear()
+    resp_ka = client.post(
+        "/api/alerts/dispatch-daily",
+        headers={"X-Cron-Secret": "cron-secret-scheme-only"},
+        json={"target_date": "2026-12-02", "dry_run": False},
+    )
+    assert resp_ka.status_code == 200
+    assert resp_ka.json()["dispatched"] == 1
+    assert len(sent_payloads) == 1
+    assert sent_payloads[0]["to"] == "919845100001"
+    assert "ಕರ್ನಾಟಕ ಪರಿಹಾರ" in sent_payloads[0]["text"]["body"]
+
+    db = SessionMaker()
+    try:
+        logs = db.query(models.DailyAlertDispatchLog).all()
+        assert len(logs) == 3
+        assert all(l.alert_type == "scheme" for l in logs)
     finally:
         db.close()

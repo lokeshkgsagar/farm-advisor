@@ -1,8 +1,8 @@
 """
-WhatsApp Scheme Deadline & Daily Mandi Alert Dispatcher Router.
+WhatsApp Government Scheme & Subsidy Alert Dispatcher Router.
 - Uses DB-backed daily deduplication (DailyAlertDispatchLog + WhatsAppUserSession.last_scheme_alert_date)
   keyed by Asia/Kolkata (IST) date so repeated cron triggers or restarts never send duplicate alerts.
-- Localizes scheme & mandi alert messages strictly into the farmer's selected language script.
+- Localizes government scheme, subsidy, and deadline alert messages strictly into the farmer's selected language script.
 - Synthesizes edge-tts voice notes via prepare_text_for_tts() and sends audio alongside text within 24h CSW.
 - Exposes secured POST /api/alerts/dispatch-daily (X-Cron-Secret) returning a compact <2KB summary payload.
 """
@@ -30,6 +30,7 @@ import market_i18n
 import models
 import scheme_service
 import whatsapp_bot
+from routers import schemes as schemes_router
 from routers import voice
 from services import agmarknet
 
@@ -197,6 +198,41 @@ _LOCALIZED_SCHEME_TITLES: Dict[str, Dict[str, str]] = {
         "ta": "பசு ஆதார் காது வில்லை மற்றும் கால்நடை காப்பீடு புதுப்பிப்பு",
         "mr": "पशु आधार टॅग आणि पशुधन विमा नूतनीकरण",
     },
+    "ka-pmksy": {
+        "kn": "ಪ್ರಧಾನ ಮಂತ್ರಿ ಕೃಷಿ ಸಿಂಚಾಯಿ ಯೋಜನೆ ಹನಿ ನೀರಾವರಿ ಸಹಾಯಧನ",
+        "hi": "प्रधानमंत्री कृषि सिंचाई योजना सूक्ष्म सिंचाई सब्सिडी",
+        "te": "ప్రధాన మంత్రి కృషి సించాయి యోజన బిందు సేద్యం సబ్సిడీ",
+        "ta": "பிரதமர் நுண்ணீர் பாசன மானியத் திட்டம்",
+        "mr": "प्रधानमंत्री कृषी सिंचन योजना ठिबक सिंचन अनुदान",
+    },
+    "ka-krishi-bhagya": {
+        "kn": "ಕರ್ನಾಟಕ ಕೃಷಿ ಭಾಗ್ಯ ಕೃಷಿ ಹೊಂಡ ಮತ್ತು ಪಂಪ್ ಸಹಾಯಧನ",
+        "hi": "कर्नाटक कृषि भाग्य खेत तालाब एवं पंप सब्सिडी",
+        "te": "కర్ణాటక కృషి భాగ్య పంట కుంట మరియు పంపు సబ్సిడీ",
+        "ta": "கர்நாடக கிருஷி பாக்யா பண்ணைக் குட்டை மானியம்",
+        "mr": "कर्नाटक कृषी भाग्य शेततळे व पंप अनुदान",
+    },
+    "central-smam": {
+        "kn": "ಕೃಷಿ ಯಾಂತ್ರೀಕರಣ ಮತ್ತು ಕೃಷಿ ಯಂತ್ರಧಾರೆ ಸಬ್ಸಿಡಿ ಯೋಜನೆ",
+        "hi": "कृषि मशीनीकरण एवं कृषि उपकरण सब्सिडी योजना",
+        "te": "వ్యవసాయ యాంత్రీకరణ యంత్రాల సబ్సిడీ పథకం",
+        "ta": "வேளாண் இயந்திரமயமாக்கல் மானியத் திட்டம்",
+        "mr": "कृषी यांत्रिकीकरण व कृषी अवजारे अनुदान योजना",
+    },
+    "central-nlm-cattle-insurance": {
+        "kn": "ರಾಷ್ಟ್ರೀಯ ಜಾನುವಾರು ಮಿಷನ್ ಹಸು ಮತ್ತು ಎಮ್ಮೆ ವಿಮಾ ಯೋಜನೆ",
+        "hi": "राष्ट्रीय पशुधन मिशन गाय एवं भैंस बीमा योजना",
+        "te": "జాతీయ పశుసంవర్ధక మిషన్ పశువుల బీమా పథకం",
+        "ta": "தேசிய கால்நடை இயக்க கால்நடை காப்பீட்டுத் திட்டம்",
+        "mr": "राष्ट्रीय पशुधन अभियान पशुधन विमा योजना",
+    },
+    "ka-kmf-cattle-yashaswini": {
+        "kn": "ಕೆಎಂಎಫ್ ನಂದಿನಿ ಜಾನುವಾರು ವಿಮೆ ಮತ್ತು ಯಶಸ್ವಿನಿ ಯೋಜನೆ",
+        "hi": "केएमएफ नंदिनी मवेशी बीमा एवं यशस्विनी योजना",
+        "te": "కేఎంఎఫ్ నందిని పశువుల బీమా మరియు యశస్విని పథకం",
+        "ta": "கேஎம்எப் நந்தினி கால்நடை காப்பீடு மற்றும் யசஸ்வினி திட்டம்",
+        "mr": "केएमएफ नंदिनी पशुधन विमा व यशस्विनी योजना",
+    },
 }
 
 _DOC_TRANSLATIONS: Dict[str, Dict[str, str]] = {
@@ -311,6 +347,104 @@ _DOC_TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "te": "పాల సహకార సంఘం రైతు గుర్తింపు సంఖ్య",
         "ta": "பால் கூட்டுறவு சங்க உறுப்பினர் எண்",
         "mr": "दूध सहकारी संस्था शेतकरी ओळखपत्र",
+    },
+    "water source proof": {
+        "kn": "ನೀರಿನ ಮೂಲದ ದೃಢೀಕರಣ ಪತ್ರ",
+        "hi": "जल स्रोत प्रमाण पत्र",
+        "te": "నీటి వనరు ధృవీకరణ పత్రం",
+        "ta": "நீர் ஆதாரச் சான்றிதழ்",
+        "mr": "पाण्याच्या स्रोताचा पुरावा",
+    },
+    "empaneled vendor quotation": {
+        "kn": "ಅಧಿಕೃತ ಮಾರಾಟಗಾರರ ದರಪಟ್ಟಿ",
+        "hi": "सूचीबद्ध विक्रेता कोटेशन",
+        "te": "అధికృత విక్రేత ధర పట్టిక",
+        "ta": "அங்கீகரிக்கப்பட்ட விற்பனையாளர் விலைப்பட்டியல்",
+        "mr": "नोंदणीकृत विक्रेत्याचे कोटेशन",
+    },
+    "caste certificate (for 90% sc/st slab)": {
+        "kn": "ಜಾತಿ ಪ್ರಮಾಣಪತ್ರ",
+        "hi": "जाति प्रमाण पत्र",
+        "te": "కుల ధృవీకరణ పత్రం",
+        "ta": "சாதிச் சான்றிதழ்",
+        "mr": "जात प्रमाणपत्र",
+    },
+    "caste certificate (if sc/st)": {
+        "kn": "ಜಾತಿ ಪ್ರಮಾಣಪತ್ರ",
+        "hi": "जाति प्रमाण पत्र",
+        "te": "కుల ధృవీకరణ పత్రం",
+        "ta": "சாதிச் சான்றிதழ்",
+        "mr": "जात प्रमाणपत्र",
+    },
+    "sowing certificate (millet crop)": {
+        "kn": "ಸಿರಿಧಾನ್ಯ ಬಿತ್ತನೆ ಪ್ರಮಾಣಪತ್ರ",
+        "hi": "मोटा अनाज बुवाई प्रमाण पत्र",
+        "te": "చిరుధాన్యాల విత్తన ధృవీకరణ పత్రం",
+        "ta": "சிறுதானிய விதைப்புச் சான்றிதழ்",
+        "mr": "भरडधान्य पेरणी प्रमाणपत्र",
+    },
+    "small / marginal farmer certificate": {
+        "kn": "ಸಣ್ಣ ಮತ್ತು ಅತಿ ಸಣ್ಣ ರೈತ ಪ್ರಮಾಣಪತ್ರ",
+        "hi": "लघु एवं सीमांत किसान प्रमाण पत्र",
+        "te": "చిన్న మరియు సన్నకారు రైతు ధృవీకరణ పత్రం",
+        "ta": "சிறு மற்றும் குறு விவசாயி சான்றிதழ்",
+        "mr": "अल्प व अत्यल्प भूधारक शेतकरी प्रमाणपत्र",
+    },
+    "caste & income certificate": {
+        "kn": "ಜಾತಿ ಮತ್ತು ಆದಾಯ ಪ್ರಮಾಣಪತ್ರ",
+        "hi": "जाति एवं आय प्रमाण पत्र",
+        "te": "కుల మరియు ఆదాయ ధృవీకరణ పత్రం",
+        "ta": "சாதி மற்றும் வருமானச் சான்றிதழ்",
+        "mr": "जात व उत्पन्न प्रमाणपत्र",
+    },
+    "pm-kisan e-kyc receipt": {
+        "kn": "ಪಿಎಂ ಕಿಸಾನ್ ಇಕೆವೈಸಿ ರಶೀದಿ",
+        "hi": "पीएम किसान ई-केवाईसी रसीद",
+        "te": "పీఎం కిసాన్ ఈ-కేవైసీ రసీదు",
+        "ta": "பிஎம் கிசான் மின்-அடையாள ரசீது",
+        "mr": "पीएम किसान ई-केवायसी पावती",
+    },
+    "veterinary health certificate": {
+        "kn": "ಪಶು ವೈದ್ಯಕೀಯ ಆರೋಗ್ಯ ಪ್ರಮಾಣಪತ್ರ",
+        "hi": "पशु चिकित्सा स्वास्थ्य प्रमाण पत्र",
+        "te": "పశు వైద్య ఆరోగ్య ధృవీకరణ పత్రం",
+        "ta": "கால்நடை மருத்துவ ஆரோக்கியச் சான்றிதழ்",
+        "mr": "पशुवैद्यकीय आरोग्य प्रमाणपत्र",
+    },
+    "dairy society member card (dcs id)": {
+        "kn": "ಹಾಲು ಉತ್ಪಾದಕರ ಸಂಘದ ಸದಸ್ಯತ್ವ ಕಾರ್ಡ್",
+        "hi": "दुग्ध समिति सदस्य कार्ड",
+        "te": "పాల సహకార సంఘం సభ్యత్వ కార్డు",
+        "ta": "பால் கூட்டுறவு சங்க உறுப்பினர் அட்டை",
+        "mr": "दूध सहकारी संस्था सभासद कार्ड",
+    },
+    "milk union passbook": {
+        "kn": "ಹಾಲು ಒಕ್ಕೂಟದ ಪಾಸ್‌ಬುಕ್",
+        "hi": "दुग्ध संघ पासबुक",
+        "te": "పాల సమాఖ్య పాస్‌బుక్",
+        "ta": "பால் கூட்டமைப்பு கணக்குப் புத்தகம்",
+        "mr": "दूध संघ पासबुक",
+    },
+    "yashaswini enrollment form": {
+        "kn": "ಯಶಸ್ವಿನಿ ನೋಂದಣಿ ಅರ್ಜಿ",
+        "hi": "यशस्विनी नामांकन पत्र",
+        "te": "యశస్విని నమోదు పత్రం",
+        "ta": "யசஸ்வினி பதிவுப் படிவம்",
+        "mr": "यशस्विनी नोंदणी अर्ज",
+    },
+    "vet vaccination / fmd certificate": {
+        "kn": "ಜಾನುವಾರು ಲಸಿಕೆ ಪ್ರಮಾಣಪತ್ರ",
+        "hi": "पशु टीकाकरण प्रमाण पत्र",
+        "te": "పశువుల టీకా ధృవీకరణ పత్రం",
+        "ta": "கால்நடை தடுப்பூசிச் சான்றிதழ்",
+        "mr": "पशुधन लसीकरण प्रमाणपत्र",
+    },
+    "rural residence proof": {
+        "kn": "ಗ್ರಾಮೀಣ ವಾಸಸ್ಥಳ ದೃಢೀಕರಣ",
+        "hi": "ग्रामीण निवास प्रमाण पत्र",
+        "te": "గ్రామీణ నివాస ధృవీకరణ పత్రం",
+        "ta": "கிராமப்புற இருப்பிடச் சான்றிதழ்",
+        "mr": "ग्रामीण रहिवासी पुरावा",
     },
 }
 
@@ -601,8 +735,9 @@ def _generate_scheme_alert_with_gemini_sync(
     reason_text: str,
     pending_docs: List[str],
     norm_lang: str,
+    farmer_location: Optional[str] = None,
 ) -> Optional[str]:
-    """Use Gemini to generate a complete pure-script WhatsApp scheme alert in target language."""
+    """Use Gemini to generate a complete pure-script WhatsApp scheme & subsidy alert in target language."""
     if not config.has_gemini():
         return None
     try:
@@ -614,9 +749,12 @@ def _generate_scheme_alert_with_gemini_sync(
     cfg = language_config.get_language_config(norm_lang, default="kn-IN")
     lang_name = str(cfg.get("gemini_name") or "Kannada (ಕನ್ನಡ)")
     pure_rule = language_config.build_pure_script_prompt_rule(norm_lang)
+    loc_line = f"Farmer Location: {farmer_location}\n" if farmer_location else ""
 
     prompt = (
-        f"Write a concise, farmer-friendly WhatsApp scheme deadline alert in {lang_name}.\n"
+        f"Write a concise, farmer-friendly WhatsApp government scheme and subsidy deadline alert in {lang_name}.\n"
+        f"{loc_line}"
+        f"Include ONLY government scheme, subsidy, and deadline details (never mention mandi/commodity prices or rates).\n"
         f"Include ALL five items clearly:\n"
         f"1. Scheme Name: {scheme_dict.get('title')}\n"
         f"2. Alert Timing: {reason_text}\n"
@@ -642,6 +780,7 @@ def _generate_scheme_alert_with_gemini_sync(
                 config=gtypes.GenerateContentConfig(
                     system_instruction=(
                         f"You are Farm Advisor's WhatsApp scheme alert writer. {pure_rule} "
+                        f"Only write about government schemes and subsidies; do not mention crop/mandi prices. "
                         f"Do not output URLs or Latin letters."
                     ),
                     max_output_tokens=600,
@@ -664,8 +803,9 @@ async def _build_localized_scheme_alert_text(
     reason_en: str,
     pending_docs: List[str],
     norm_lang: str,
+    farmer_location: Optional[str] = None,
 ) -> str:
-    """Build scheme alert text strictly in the farmer's selected language."""
+    """Build government scheme & subsidy alert text strictly in the farmer's selected language."""
     short_lang = (norm_lang or "kn-IN").split("-")[0].lower()
     if short_lang != "en" and config.has_gemini():
         gemini_text = await asyncio.to_thread(
@@ -674,6 +814,7 @@ async def _build_localized_scheme_alert_text(
             reason_en,
             pending_docs,
             norm_lang,
+            farmer_location,
         )
         if gemini_text:
             return gemini_text
@@ -1073,6 +1214,24 @@ def _collect_target_recipients(
     return list(recipients_by_key.values()), skipped_farmers
 
 
+def _resolve_recipient_location(
+    farmer: Optional[models.UserLocation],
+    wa_session: Optional[models.WhatsAppUserSession],
+) -> Tuple[str, Optional[str]]:
+    """Resolve (state, district) from UserLocation and WhatsAppUserSession for scheme tailoring."""
+    raw_state = farmer.state.strip() if (farmer and farmer.state and farmer.state.strip()) else None
+    raw_district = (
+        (farmer.district.strip() if (farmer and farmer.district and farmer.district.strip()) else None)
+        or (wa_session.district.strip() if (wa_session and wa_session.district and wa_session.district.strip()) else None)
+    )
+    loc_hint = (
+        (farmer.location_name.strip() if (farmer and farmer.location_name and farmer.location_name.strip()) else None)
+        or raw_district
+    )
+    resolved_state = schemes_router.normalize_state(raw_state, loc_hint)
+    return resolved_state, raw_district
+
+
 def _resolve_recipient_language(
     farmer: Optional[models.UserLocation],
     wa_state: Optional[models.WhatsAppUserState],
@@ -1146,12 +1305,14 @@ async def dispatch_whatsapp_alerts(
             recent_inbound_at=rec.get("recent_inbound_at"),
         )
         norm_lang = _resolve_recipient_language(farmer, wa_state, wa_session)
+        resolved_state, resolved_district = _resolve_recipient_location(farmer, wa_session)
+        farmer_location = f"{resolved_district}, {resolved_state}" if resolved_district else resolved_state
 
         elig_res = scheme_service.get_farmer_eligible_schemes(
             db=db,
             user_id=farmer.user_id if farmer else phone,
             phone_number=phone,
-            state=(farmer.state if farmer and farmer.state else "Karnataka"),
+            state=resolved_state,
             today=ref_date,
         )
 
@@ -1198,6 +1359,7 @@ async def dispatch_whatsapp_alerts(
                 reason_en=alert_reason,
                 pending_docs=pending_docs,
                 norm_lang=norm_lang,
+                farmer_location=farmer_location,
             )
 
             payload = _build_whatsapp_alert_payload(
@@ -1307,193 +1469,6 @@ async def dispatch_whatsapp_alerts(
     return summary
 
 
-def _build_localized_mandi_alert_text(
-    commodities: List[models.Commodity],
-    norm_lang: str,
-    date_ist: date,
-) -> str:
-    """Build daily APMC mandi price update strictly in the farmer's selected language."""
-    short_lang = (norm_lang or "kn-IN").split("-")[0].lower()
-    headers = {
-        "kn": "🌾 *ದೈನಂದಿನ ಮಾರುಕಟ್ಟೆ ದರ ಮಾಹಿತಿ*",
-        "hi": "🌾 *दैनिक मंडी भाव अपडेट*",
-        "te": "🌾 *రోజువారీ మార్కెట్ ధరల సమాచారం*",
-        "ta": "🌾 *தினசரி சந்தை விலை தகவல்*",
-        "mr": "🌾 *दैनिक बाजारभाव माहिती*",
-        "en": "🌾 *Daily APMC Mandi Rates*",
-    }
-    currency = _SCHEME_ALERT_STRINGS.get(short_lang, _SCHEME_ALERT_STRINGS["kn"])["currency"]
-    date_label = _localize_iso_date(date_ist.isoformat(), short_lang)
-    lines = [f"{headers.get(short_lang, headers['kn'])} ({date_label})"]
-
-    for c in commodities[:4]:
-        loc_name = market_i18n.translate_commodity_name(c.name, short_lang) if short_lang != "en" else c.name
-        loc_unit = market_i18n.translate_unit(c.unit or "quintal", short_lang) if short_lang != "en" else (c.unit or "quintal")
-        price_val = int(round(float(c.current_price or 0.0)))
-        lines.append(f"• *{loc_name}:* {price_val} {currency} / {loc_unit}")
-
-    body = "\n".join(lines)
-    if short_lang != "en":
-        return _sanitize_pure_indic_alert_text(body, norm_lang)
-    return body
-
-
-async def dispatch_mandi_alerts(
-    db: Session,
-    target_date: Optional[str] = None,
-    farmer_id: Optional[str] = None,
-    dry_run: bool = False,
-    now_override: Optional[datetime] = None,
-    include_details: bool = True,
-    force_resend: bool = False,
-) -> Dict[str, Any]:
-    """Dispatch once-per-IST-day localized APMC mandi rate alerts + voice notes within 24h CSW."""
-    ref_date = date.fromisoformat(target_date.strip()[:10]) if target_date else get_current_ist_date(now_override)
-    now = now_override or datetime.now(timezone.utc)
-
-    commodities = db.query(models.Commodity).order_by(models.Commodity.id.asc()).limit(5).all()
-    if not commodities:
-        empty_res: Dict[str, Any] = {
-            "success": True,
-            "target_date": ref_date.isoformat(),
-            "dispatched_count": 0,
-            "deduplicated_skipped_count": 0,
-            "failed_count": 0,
-        }
-        if include_details:
-            empty_res["alerts"] = []
-        return empty_res
-
-    recipients, _ = _collect_target_recipients(db, farmer_id=farmer_id)
-    dispatched: List[Dict[str, Any]] = []
-    dispatched_count = 0
-    dedup_skipped = 0
-    failed_count = 0
-
-    for rec in recipients:
-        phone = rec["phone"]
-        farmer = rec["farmer"]
-        wa_session = rec["wa_session"]
-        wa_state = rec.get("wa_state") or (
-            db.query(models.WhatsAppUserState)
-            .filter(models.WhatsAppUserState.phone_number == phone)
-            .first()
-        )
-        within_24h = _is_within_24h_window(
-            farmer,
-            wa_state,
-            wa_session,
-            now,
-            recent_inbound_at=rec.get("recent_inbound_at"),
-        )
-        if not within_24h:
-            logger.info("[Mandi Alerts] Skipping phone_suffix=%s (outside 24h customer service window).", phone[-4:])
-            continue
-
-        if not _try_claim_daily_alert_slot(
-            db=db,
-            phone_number=phone,
-            alert_type="mandi",
-            alert_date_ist=ref_date,
-            wa_session=wa_session,
-            force_resend=force_resend,
-        ):
-            dedup_skipped += 1
-            logger.info("[Mandi Alerts] Skipped duplicate alert_date=%s phone_suffix=%s", ref_date.isoformat(), phone[-4:])
-            continue
-
-        norm_lang = _resolve_recipient_language(farmer, wa_state, wa_session)
-        mandi_text = _build_localized_mandi_alert_text(commodities, norm_lang, ref_date)
-        payload = {
-            "messaging_product": "whatsapp",
-            "recipient_type": "individual",
-            "to": phone,
-            "type": "text",
-            "text": {"body": mandi_text},
-        }
-        try:
-            send_result = await _send_graph_payload(payload, dry_run=dry_run)
-            audio_result = await _synthesize_and_send_alert_audio(
-                recipient_phone=phone,
-                alert_text=mandi_text,
-                language_code=norm_lang,
-                within_24h=within_24h,
-                dry_run=dry_run,
-            )
-        except Exception as exc:
-            failed_count += 1
-            _update_dispatch_log_status(
-                db=db,
-                phone_number=phone,
-                alert_type="mandi",
-                alert_date_ist=ref_date,
-                status="failed",
-            )
-            logger.error(
-                "[Mandi Alerts] Delivery exception alert_date=%s phone_suffix=%s error=%s",
-                ref_date.isoformat(),
-                phone[-4:],
-                exc,
-                exc_info=True,
-            )
-            continue
-
-        send_status = send_result.get("status", "dispatched")
-        if not _is_delivery_success(send_result, dry_run=dry_run):
-            failed_count += 1
-            _update_dispatch_log_status(
-                db=db,
-                phone_number=phone,
-                alert_type="mandi",
-                alert_date_ist=ref_date,
-                status="failed",
-            )
-            logger.error(
-                "[Mandi Alerts] Graph API failed alert_date=%s phone_suffix=%s error=%s",
-                ref_date.isoformat(),
-                phone[-4:],
-                send_result.get("error"),
-            )
-            continue
-
-        _mark_dispatch_succeeded(
-            db=db,
-            phone_number=phone,
-            alert_type="mandi",
-            alert_date_ist=ref_date,
-            status=send_status,
-            wa_session=wa_session,
-        )
-        dispatched_count += 1
-        logger.info(
-            "[Mandi Alerts] Delivered alert_date=%s phone_suffix=%s lang=%s status=%s audio_status=%s",
-            ref_date.isoformat(),
-            phone[-4:],
-            norm_lang,
-            send_status,
-            audio_result.get("status"),
-        )
-        if include_details:
-            dispatched.append({
-                "phone_number": phone,
-                "language_code": norm_lang,
-                "payload": payload,
-                "send_result": send_result,
-                "audio_result": audio_result,
-            })
-
-    summary: Dict[str, Any] = {
-        "success": failed_count == 0,
-        "target_date": ref_date.isoformat(),
-        "dispatched_count": dispatched_count,
-        "deduplicated_skipped_count": dedup_skipped,
-        "failed_count": failed_count,
-    }
-    if include_details:
-        summary["alerts"] = dispatched
-    return summary
-
-
 def _build_compact_daily_summary(
     alert_date: str,
     dispatched: int,
@@ -1506,7 +1481,7 @@ def _build_compact_daily_summary(
     is_ok = (failed == 0) if ok is None else bool(ok)
     msg = (
         message
-        or f"Daily alerts processed for {alert_date} IST: {dispatched} dispatched, {skipped_duplicates} skipped_duplicates, {failed} failed."
+        or f"Daily scheme alerts processed for {alert_date} IST: {dispatched} dispatched, {skipped_duplicates} skipped_duplicates, {failed} failed."
     )[:240]
     return {
         "ok": is_ok,
@@ -1526,7 +1501,7 @@ async def dispatch_daily_alerts(
     now_override: Optional[datetime] = None,
     force_resend: bool = False,
 ) -> Dict[str, Any]:
-    """Run Agmarknet daily price sync + scheme deadline alerts + daily mandi rate alerts for today's IST date."""
+    """Run Agmarknet daily price sync + government scheme & subsidy deadline WhatsApp alerts for today's IST date."""
     try:
         agmarknet_sync_res = agmarknet.fetch_and_sync_agmarknet_prices(db=db, state="Karnataka", limit=500)
     except Exception as exc:
@@ -1546,18 +1521,9 @@ async def dispatch_daily_alerts(
         include_details=False,
         force_resend=force_resend,
     )
-    mandi_res = await dispatch_mandi_alerts(
-        db=db,
-        target_date=target_date,
-        farmer_id=farmer_id,
-        dry_run=dry_run,
-        now_override=now_override,
-        include_details=False,
-        force_resend=force_resend,
-    )
-    total_dispatched = int(scheme_res.get("dispatched_count", 0)) + int(mandi_res.get("dispatched_count", 0))
-    total_skipped = int(scheme_res.get("deduplicated_skipped_count", 0)) + int(mandi_res.get("deduplicated_skipped_count", 0))
-    total_failed = int(scheme_res.get("failed_count", 0)) + int(mandi_res.get("failed_count", 0))
+    total_dispatched = int(scheme_res.get("dispatched_count", 0))
+    total_skipped = int(scheme_res.get("deduplicated_skipped_count", 0))
+    total_failed = int(scheme_res.get("failed_count", 0))
     alert_date = scheme_res["target_date"]
     compact = _build_compact_daily_summary(
         alert_date=alert_date,
@@ -1579,7 +1545,6 @@ async def dispatch_daily_alerts(
         "date_ist": alert_date,
         "agmarknet_sync": agmarknet_sync_res,
         "scheme_alerts": scheme_res,
-        "mandi_alerts": mandi_res,
     }
 
 
@@ -1588,7 +1553,7 @@ async def _run_daily_dispatch_background(
     farmer_id: Optional[str] = None,
     dry_run: bool = False,
 ) -> None:
-    """Execute daily scheme + mandi dispatch in a fresh DB session for BackgroundTasks."""
+    """Execute daily scheme & subsidy alert dispatch in a fresh DB session for BackgroundTasks."""
     db = database.SessionLocal()
     try:
         await dispatch_daily_alerts(
@@ -1640,7 +1605,7 @@ async def trigger_dispatch_daily(
     db: Session = Depends(get_db),
 ):
     """
-    Secured 9:00 AM IST cron trigger for daily scheme + mandi WhatsApp alerts.
+    Secured 9:00 AM IST cron trigger for daily government scheme & subsidy WhatsApp alerts.
     Protected by CRON_SECRET via X-Cron-Secret header, Authorization: Bearer token, or cron_secret query param.
     Returns a compact (< 2 KB) fixed-size JSON summary payload safe for cron-job.org.
     """
