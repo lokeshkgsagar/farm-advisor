@@ -1263,16 +1263,14 @@ def _ensure_whatsapp_user_session(
             db.commit()
             db.refresh(row)
         else:
-            changed = False
+            if row.last_scan_summary and not _is_session_scan_active(row.updated_at):
+                row.last_scan_summary = None
+                row.last_scan_mode = None
             if norm_district and not row.district:
-                if row.last_scan_summary and not _is_session_scan_active(row.updated_at):
-                    row.last_scan_summary = None
-                    row.last_scan_mode = None
                 row.district = norm_district
-                changed = True
-            if changed:
-                db.commit()
-                db.refresh(row)
+            row.updated_at = datetime.now(timezone.utc)
+            db.commit()
+            db.refresh(row)
         db.expunge(row)
         return row
     finally:

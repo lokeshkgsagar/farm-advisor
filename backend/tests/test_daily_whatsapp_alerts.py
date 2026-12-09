@@ -410,6 +410,146 @@ def test_within_24h_window_sends_freeform_text_and_audio_without_template(alerts
     assert body["failed"] == 0
     assert len(sent_payloads) == 2
     assert all(p["type"] == "text" for p in sent_payloads)
+    assert not any(p.get("template", {}).get("name") == "scheme_deadline_alert" for p in sent_payloads)
+
+
+def test_scheme_alert_uses_freeform_when_phone_normalized_session_within_24h(alerts_test_env, monkeypatch):
+    """If UserLocation (+91...) is stale (>24h) but WhatsAppUserSession/ProcessedWhatsAppMessage (91...) is within 24h, Scheme Alert sends free-form text (no template)."""
+    client, SessionMaker = alerts_test_env
+    old_ts = datetime.now(timezone.utc) - timedelta(hours=72)
+    recent_ts = datetime.now(timezone.utc) - timedelta(hours=2)
+
+    db = SessionMaker()
+    try:
+        db.add(
+            models.UserLocation(
+                user_id="+919845991111",
+                phone_number="+919845991111",
+                state="Karnataka",
+                district="Hassan",
+                language_code="kn",
+                rtc_ownership_type="sole_owner",
+                land_acres=2.0,
+                land_guntas=0.0,
+                land_hectares=0.81,
+                farmer_category="marginal",
+                has_fruits_id=True,
+                whatsapp_onboarding_step="completed",
+                updated_at=old_ts.replace(tzinfo=None),
+            )
+        )
+        db.add(
+            models.WhatsAppUserSession(
+                phone_number="919845991111",
+                language_code="kn",
+                district="Hassan",
+                updated_at=recent_ts,
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    monkeypatch.setattr(config, "WHATSAPP_ACCESS_TOKEN", "mock_wa_token")
+    monkeypatch.setattr(config, "WHATSAPP_PHONE_NUMBER_ID", "1234567890")
+    monkeypatch.setenv("CRON_SECRET", "cron-secret-norm-24h")
+
+    sent_payloads = []
+
+    async def fake_synthesize(text, language_code="kn-IN"):
+        return base64.b64encode(b"ID3" + b"\x00" * 600).decode("ascii")
+
+    async def fake_upload(audio_bytes, mime_type="audio/mpeg"):
+        return "media_norm_01"
+
+    async def fake_send_audio(recipient_phone, media_id, is_voice_ogg=False):
+        return {"messages": [{"id": "wamid.audio.norm"}]}
+
+    async def fake_graph_post(payload, dry_run=False):
+        sent_payloads.append(payload)
+        return {"status": "sent", "sent": True}
+
+    monkeypatch.setattr(voice, "synthesize_speech", fake_synthesize)
+    monkeypatch.setattr(whatsapp_bot, "upload_whatsapp_media", fake_upload)
+    monkeypatch.setattr(whatsapp_bot, "send_whatsapp_audio", fake_send_audio)
+    monkeypatch.setattr(alerts, "_send_graph_payload", fake_graph_post)
+
+    resp = client.post(
+        "/api/alerts/dispatch-daily",
+        headers={"X-Cron-Secret": "cron-secret-norm-24h"},
+        json={"target_date": "2026-12-02", "dry_run": False},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["dispatched"] == 2
+    assert len(sent_payloads) == 2
+    assert all(p["type"] == "text" for p in sent_payloads)
+
+
+def test_dispatch_daily_force_resend_bypasses_deduplication(alerts_test_env, monkeypatch):
+    """force_resend=True re-dispatches alerts even when records already exist for target_date."""
+    client, SessionMaker = alerts_test_env
+    phone = "919845992222"
+    _seed_kannada_farmer_with_session(SessionMaker, phone, within_24h=True)
+
+    monkeypatch.setattr(config, "WHATSAPP_ACCESS_TOKEN", "mock_wa_token")
+    monkeypatch.setattr(config, "WHATSAPP_PHONE_NUMBER_ID", "1234567890")
+    monkeypatch.setenv("CRON_SECRET", "cron-secret-force-resend")
+
+    sent_payloads = []
+
+    async def fake_synthesize(text, language_code="kn-IN"):
+        return base64.b64encode(b"ID3" + b"\x00" * 600).decode("ascii")
+
+    async def fake_upload(audio_bytes, mime_type="audio/mpeg"):
+        return "media_force_01"
+
+    async def fake_send_audio(recipient_phone, media_id, is_voice_ogg=False):
+        return {"messages": [{"id": "wamid.audio.force"}]}
+
+    async def fake_graph_post(payload, dry_run=False):
+        sent_payloads.append(payload)
+        return {"status": "sent", "sent": True}
+
+    monkeypatch.setattr(voice, "synthesize_speech", fake_synthesize)
+    monkeypatch.setattr(whatsapp_bot, "upload_whatsapp_media", fake_upload)
+    monkeypatch.setattr(whatsapp_bot, "send_whatsapp_audio", fake_send_audio)
+    monkeypatch.setattr(alerts, "_send_graph_payload", fake_graph_post)
+
+    # 1. Initial scheduled run
+    r1 = client.post(
+        "/api/alerts/dispatch-daily",
+        headers={"X-Cron-Secret": "cron-secret-force-resend"},
+        json={"target_date": "2026-12-02", "dry_run": False},
+    )
+    assert r1.status_code == 200
+    assert r1.json()["dispatched"] == 2
+    assert r1.json()["skipped_duplicates"] == 0
+
+    # 2. Normal repeat (force_resend defaults to False) -> deduplicated
+    r2 = client.post(
+        "/api/alerts/dispatch-daily",
+        headers={"X-Cron-Secret": "cron-secret-force-resend"},
+        json={"target_date": "2026-12-02", "dry_run": False},
+    )
+    assert r2.status_code == 200
+    assert r2.json()["dispatched"] == 0
+    assert r2.json()["skipped_duplicates"] == 2
+
+    # 3. Manual test run with force_resend=True -> re-dispatches without skipping duplicates
+    r3 = client.post(
+        "/api/alerts/dispatch-daily",
+        headers={"X-Cron-Secret": "cron-secret-force-resend"},
+        json={"target_date": "2026-12-02", "dry_run": False, "force_resend": True},
+    )
+    assert r3.status_code == 200
+    d3 = r3.json()
+    assert d3["ok"] is True
+    assert d3["dispatched"] == 2
+    assert d3["skipped_duplicates"] == 0
+    assert d3["failed"] == 0
+    assert len(sent_payloads) == 4
 
 
 def test_failed_meta_sends_do_not_block_retries_as_duplicates(alerts_test_env, monkeypatch):

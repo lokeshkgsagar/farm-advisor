@@ -54,6 +54,7 @@ class DispatchAlertsRequest(BaseModel):
     target_date: Optional[str] = None  # YYYY-MM-DD, defaults to today in IST
     farmer_id: Optional[str] = None
     dry_run: bool = False
+    force_resend: bool = False
 
 
 def get_current_ist_date(now_override: Optional[datetime] = None) -> date:
@@ -117,8 +118,9 @@ def _is_within_24h_window(
     wa_state: Optional[models.WhatsAppUserState],
     wa_session: Optional[models.WhatsAppUserSession],
     now: datetime,
+    recent_inbound_at: Optional[datetime] = None,
 ) -> bool:
-    """Return True if the farmer interacted within the last 24 hours."""
+    """Return True if the farmer had any active WhatsApp interaction within the last 24 hours."""
     now_utc = _to_naive_utc(now) or database.utc_now()
     timestamps = [
         _to_naive_utc(ts)
@@ -126,6 +128,7 @@ def _is_within_24h_window(
             farmer.updated_at if farmer else None,
             wa_state.updated_at if wa_state else None,
             wa_session.updated_at if wa_session else None,
+            recent_inbound_at,
         )
         if ts is not None
     ]
@@ -878,13 +881,15 @@ def _try_claim_daily_alert_slot(
     alert_date_ist: date,
     scheme_code: Optional[str] = None,
     wa_session: Optional[models.WhatsAppUserSession] = None,
+    force_resend: bool = False,
 ) -> bool:
     """
     Atomically claim today's IST dispatch slot before sending so concurrent/repeated triggers
     cannot send duplicates once an alert is claimed or delivered. Previous failed attempts
-    (delivery_status == 'failed') remain eligible for retry.
+    (delivery_status == 'failed') remain eligible for retry, and force_resend=True bypasses
+    deduplication for manual testing.
     """
-    if alert_type == "scheme" and wa_session is not None and wa_session.last_scheme_alert_date == alert_date_ist:
+    if not force_resend and alert_type == "scheme" and wa_session is not None and wa_session.last_scheme_alert_date == alert_date_ist:
         return False
 
     existing = (
@@ -897,7 +902,7 @@ def _try_claim_daily_alert_slot(
         .first()
     )
     if existing is not None:
-        if existing.delivery_status == "failed":
+        if force_resend or existing.delivery_status == "failed":
             existing.delivery_status = "claimed"
             if scheme_code is not None:
                 existing.scheme_code = scheme_code
@@ -984,6 +989,17 @@ def _update_dispatch_log_status(
         db.commit()
 
 
+def _phone_key(phone: Optional[str]) -> str:
+    """Normalize phone identifiers so '+9198...' and '9198...' link to the same WhatsApp session."""
+    raw = (phone or "").strip()
+    if not raw:
+        return ""
+    digits = re.sub(r"\D", "", raw)
+    if len(digits) == 10:
+        return f"91{digits}"
+    return digits or raw
+
+
 def _collect_target_recipients(
     db: Session,
     farmer_id: Optional[str] = None,
@@ -1004,32 +1020,57 @@ def _collect_target_recipients(
         q_sessions = q_sessions.filter(models.WhatsAppUserSession.phone_number == farmer_id)
     sessions = q_sessions.all()
 
-    sessions_by_phone = {s.phone_number.strip(): s for s in sessions if s.phone_number and s.phone_number.strip()}
-    recipients_by_phone: Dict[str, Dict[str, Any]] = {}
+    sessions_by_key: Dict[str, models.WhatsAppUserSession] = {}
+    for s in sessions:
+        if s.phone_number and s.phone_number.strip():
+            sessions_by_key[_phone_key(s.phone_number)] = s
+
+    states_by_key: Dict[str, models.WhatsAppUserState] = {}
+    for st in db.query(models.WhatsAppUserState).all():
+        if st.phone_number and st.phone_number.strip():
+            states_by_key[_phone_key(st.phone_number)] = st
+
+    inbound_by_key: Dict[str, datetime] = {}
+    for msg_row in db.query(models.ProcessedWhatsAppMessage).all():
+        key = _phone_key(msg_row.sender_phone)
+        ts = _to_naive_utc(msg_row.created_at)
+        if key and ts is not None:
+            prev = inbound_by_key.get(key)
+            if prev is None or ts > prev:
+                inbound_by_key[key] = ts
+
+    recipients_by_key: Dict[str, Dict[str, Any]] = {}
     skipped_farmers = 0
 
     for farmer in farmers:
-        phone = (farmer.phone_number or "").strip()
-        if not phone and farmer.user_id and farmer.user_id.strip().isdigit():
-            phone = farmer.user_id.strip()
-        if not phone:
+        raw_phone = (farmer.phone_number or "").strip()
+        if not raw_phone and farmer.user_id and farmer.user_id.strip().isdigit():
+            raw_phone = farmer.user_id.strip()
+        if not raw_phone:
             skipped_farmers += 1
             continue
-        recipients_by_phone[phone] = {
-            "phone": phone,
+        key = _phone_key(raw_phone)
+        sess = sessions_by_key.get(key)
+        canonical_phone = sess.phone_number.strip() if (sess and sess.phone_number) else raw_phone
+        recipients_by_key[key] = {
+            "phone": canonical_phone,
             "farmer": farmer,
-            "wa_session": sessions_by_phone.get(phone),
+            "wa_session": sess,
+            "wa_state": states_by_key.get(key),
+            "recent_inbound_at": inbound_by_key.get(key),
         }
 
-    for phone, sess in sessions_by_phone.items():
-        if phone not in recipients_by_phone:
-            recipients_by_phone[phone] = {
-                "phone": phone,
+    for key, sess in sessions_by_key.items():
+        if key not in recipients_by_key:
+            recipients_by_key[key] = {
+                "phone": sess.phone_number.strip(),
                 "farmer": None,
                 "wa_session": sess,
+                "wa_state": states_by_key.get(key),
+                "recent_inbound_at": inbound_by_key.get(key),
             }
 
-    return list(recipients_by_phone.values()), skipped_farmers
+    return list(recipients_by_key.values()), skipped_farmers
 
 
 def _resolve_recipient_language(
@@ -1055,6 +1096,7 @@ async def dispatch_whatsapp_alerts(
     dry_run: bool = False,
     now_override: Optional[datetime] = None,
     include_details: bool = True,
+    force_resend: bool = False,
 ) -> Dict[str, Any]:
     """
     Core scheme alert dispatcher:
@@ -1091,13 +1133,18 @@ async def dispatch_whatsapp_alerts(
         phone = rec["phone"]
         farmer: Optional[models.UserLocation] = rec["farmer"]
         wa_session: Optional[models.WhatsAppUserSession] = rec["wa_session"]
-
-        wa_state = (
+        wa_state: Optional[models.WhatsAppUserState] = rec.get("wa_state") or (
             db.query(models.WhatsAppUserState)
             .filter(models.WhatsAppUserState.phone_number == phone)
             .first()
         )
-        within_24h = _is_within_24h_window(farmer, wa_state, wa_session, now)
+        within_24h = _is_within_24h_window(
+            farmer,
+            wa_state,
+            wa_session,
+            now,
+            recent_inbound_at=rec.get("recent_inbound_at"),
+        )
         norm_lang = _resolve_recipient_language(farmer, wa_state, wa_session)
 
         elig_res = scheme_service.get_farmer_eligible_schemes(
@@ -1127,6 +1174,7 @@ async def dispatch_whatsapp_alerts(
             alert_date_ist=ref_date,
             scheme_code=top_scheme.get("scheme_code"),
             wa_session=wa_session,
+            force_resend=force_resend,
         )
         if not claimed:
             dedup_skipped += 1
@@ -1297,6 +1345,7 @@ async def dispatch_mandi_alerts(
     dry_run: bool = False,
     now_override: Optional[datetime] = None,
     include_details: bool = True,
+    force_resend: bool = False,
 ) -> Dict[str, Any]:
     """Dispatch once-per-IST-day localized APMC mandi rate alerts + voice notes within 24h CSW."""
     ref_date = date.fromisoformat(target_date.strip()[:10]) if target_date else get_current_ist_date(now_override)
@@ -1325,12 +1374,18 @@ async def dispatch_mandi_alerts(
         phone = rec["phone"]
         farmer = rec["farmer"]
         wa_session = rec["wa_session"]
-        wa_state = (
+        wa_state = rec.get("wa_state") or (
             db.query(models.WhatsAppUserState)
             .filter(models.WhatsAppUserState.phone_number == phone)
             .first()
         )
-        within_24h = _is_within_24h_window(farmer, wa_state, wa_session, now)
+        within_24h = _is_within_24h_window(
+            farmer,
+            wa_state,
+            wa_session,
+            now,
+            recent_inbound_at=rec.get("recent_inbound_at"),
+        )
         if not within_24h:
             logger.info("[Mandi Alerts] Skipping phone_suffix=%s (outside 24h customer service window).", phone[-4:])
             continue
@@ -1341,6 +1396,7 @@ async def dispatch_mandi_alerts(
             alert_type="mandi",
             alert_date_ist=ref_date,
             wa_session=wa_session,
+            force_resend=force_resend,
         ):
             dedup_skipped += 1
             logger.info("[Mandi Alerts] Skipped duplicate alert_date=%s phone_suffix=%s", ref_date.isoformat(), phone[-4:])
@@ -1468,6 +1524,7 @@ async def dispatch_daily_alerts(
     farmer_id: Optional[str] = None,
     dry_run: bool = False,
     now_override: Optional[datetime] = None,
+    force_resend: bool = False,
 ) -> Dict[str, Any]:
     """Run Agmarknet daily price sync + scheme deadline alerts + daily mandi rate alerts for today's IST date."""
     try:
@@ -1487,6 +1544,7 @@ async def dispatch_daily_alerts(
         dry_run=dry_run,
         now_override=now_override,
         include_details=False,
+        force_resend=force_resend,
     )
     mandi_res = await dispatch_mandi_alerts(
         db=db,
@@ -1495,6 +1553,7 @@ async def dispatch_daily_alerts(
         dry_run=dry_run,
         now_override=now_override,
         include_details=False,
+        force_resend=force_resend,
     )
     total_dispatched = int(scheme_res.get("dispatched_count", 0)) + int(mandi_res.get("dispatched_count", 0))
     total_skipped = int(scheme_res.get("deduplicated_skipped_count", 0)) + int(mandi_res.get("deduplicated_skipped_count", 0))
@@ -1605,6 +1664,7 @@ async def trigger_dispatch_daily(
             target_date=date_ist,
             farmer_id=req.farmer_id,
             dry_run=req.dry_run,
+            force_resend=req.force_resend,
         )
         return _build_compact_daily_summary(
             alert_date=result["alert_date"],
@@ -1646,6 +1706,7 @@ async def trigger_dispatch_whatsapp(
         target_date=req.target_date,
         farmer_id=req.farmer_id,
         dry_run=req.dry_run,
+        force_resend=req.force_resend,
     )
 
 
