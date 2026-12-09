@@ -684,6 +684,22 @@ async def _build_localized_scheme_alert_text(
     )
 
 
+def _map_whatsapp_template_language(language_code: Optional[str]) -> str:
+    """
+    Map internal BCP-47 / locale codes to Meta WhatsApp template language codes.
+    E.g. 'kn-IN' / 'kn_IN' -> 'kn', 'hi-IN' -> 'hi', 'en-IN' / 'en' -> 'en_US'.
+    """
+    raw = (language_code or "en_US").strip().replace("-", "_")
+    if not raw:
+        return "en_US"
+    short = raw.split("_")[0].lower()
+    if short in ("en", ""):
+        return "en_GB" if raw.lower() == "en_gb" else "en_US"
+    if short in ("kn", "hi", "te", "ta", "mr", "ml", "bn", "gu", "pa", "or", "as", "ur"):
+        return short
+    return raw
+
+
 def _build_whatsapp_alert_payload(
     recipient_phone: str,
     scheme_dict: Dict[str, Any],
@@ -715,7 +731,7 @@ def _build_whatsapp_alert_payload(
         }
 
     # Outside 24-hour customer service window -> use Meta approved template payload
-    wa_lang = "en_US" if (language_code or "").startswith("en") else (language_code or "en_US").replace("-", "_")
+    wa_lang = _map_whatsapp_template_language(language_code)
     return {
         "messaging_product": "whatsapp",
         "to": recipient_phone,
@@ -864,8 +880,9 @@ def _try_claim_daily_alert_slot(
     wa_session: Optional[models.WhatsAppUserSession] = None,
 ) -> bool:
     """
-    Atomically claim today's IST dispatch slot before sending so repeated triggers,
-    concurrent requests, or server restarts can never send more than 1 alert per farmer per day.
+    Atomically claim today's IST dispatch slot before sending so concurrent/repeated triggers
+    cannot send duplicates once an alert is claimed or delivered. Previous failed attempts
+    (delivery_status == 'failed') remain eligible for retry.
     """
     if alert_type == "scheme" and wa_session is not None and wa_session.last_scheme_alert_date == alert_date_ist:
         return False
@@ -880,6 +897,12 @@ def _try_claim_daily_alert_slot(
         .first()
     )
     if existing is not None:
+        if existing.delivery_status == "failed":
+            existing.delivery_status = "claimed"
+            if scheme_code is not None:
+                existing.scheme_code = scheme_code
+            db.commit()
+            return True
         return False
 
     log_entry = models.DailyAlertDispatchLog(
@@ -890,8 +913,6 @@ def _try_claim_daily_alert_slot(
         delivery_status="claimed",
     )
     db.add(log_entry)
-    if alert_type == "scheme" and wa_session is not None:
-        wa_session.last_scheme_alert_date = alert_date_ist
 
     try:
         db.commit()
@@ -899,6 +920,47 @@ def _try_claim_daily_alert_slot(
     except IntegrityError:
         db.rollback()
         return False
+
+
+def _mark_dispatch_succeeded(
+    db: Session,
+    phone_number: str,
+    alert_type: str,
+    alert_date_ist: date,
+    status: str,
+    wa_session: Optional[models.WhatsAppUserSession] = None,
+) -> None:
+    """Persist successful delivery status and mark WhatsAppUserSession deduplicated for IST date."""
+    _update_dispatch_log_status(
+        db=db,
+        phone_number=phone_number,
+        alert_type=alert_type,
+        alert_date_ist=alert_date_ist,
+        status=status,
+    )
+    if alert_type == "scheme" and wa_session is not None:
+        orig_updated_at = wa_session.updated_at
+        db.query(models.WhatsAppUserSession).filter(
+            models.WhatsAppUserSession.phone_number == wa_session.phone_number
+        ).update(
+            {
+                models.WhatsAppUserSession.last_scheme_alert_date: alert_date_ist,
+                models.WhatsAppUserSession.updated_at: orig_updated_at,
+            },
+            synchronize_session=False,
+        )
+        db.commit()
+        db.refresh(wa_session)
+
+
+def _is_delivery_success(send_result: Dict[str, Any], dry_run: bool) -> bool:
+    """Return True when live Meta API succeeded (sent=True) or simulated/dry-run succeeded."""
+    send_status = str(send_result.get("status") or "").lower()
+    if send_status == "error":
+        return False
+    if send_result.get("sent") is True:
+        return True
+    return (dry_run or not config.has_whatsapp()) and send_status in ("dry_run", "simulated")
 
 
 def _update_dispatch_log_status(
@@ -1127,7 +1189,7 @@ async def dispatch_whatsapp_alerts(
             continue
 
         send_status = send_result.get("status", "dispatched")
-        if send_status == "error":
+        if not _is_delivery_success(send_result, dry_run=dry_run):
             failed_count += 1
             _update_dispatch_log_status(
                 db=db,
@@ -1145,12 +1207,13 @@ async def dispatch_whatsapp_alerts(
             )
             continue
 
-        _update_dispatch_log_status(
+        _mark_dispatch_succeeded(
             db=db,
             phone_number=phone,
             alert_type="scheme",
             alert_date_ist=ref_date,
             status=send_status,
+            wa_session=wa_session,
         )
         dispatched_count += 1
         logger.info(
@@ -1320,7 +1383,7 @@ async def dispatch_mandi_alerts(
             continue
 
         send_status = send_result.get("status", "dispatched")
-        if send_status == "error":
+        if not _is_delivery_success(send_result, dry_run=dry_run):
             failed_count += 1
             _update_dispatch_log_status(
                 db=db,
@@ -1337,12 +1400,13 @@ async def dispatch_mandi_alerts(
             )
             continue
 
-        _update_dispatch_log_status(
+        _mark_dispatch_succeeded(
             db=db,
             phone_number=phone,
             alert_type="mandi",
             alert_date_ist=ref_date,
             status=send_status,
+            wa_session=wa_session,
         )
         dispatched_count += 1
         logger.info(

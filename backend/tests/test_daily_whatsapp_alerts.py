@@ -336,7 +336,144 @@ def test_outside_24h_window_skips_session_audio_cleanly(alerts_test_env, monkeyp
     alert = res["alerts"][0]
     assert alert["within_24h_window"] is False
     assert alert["delivery_mode"] == "template"
+    assert alert["payload"]["type"] == "template"
+    assert alert["payload"]["template"]["language"]["code"] == "kn"
     assert alert["audio_result"]["status"] == "skipped_outside_24h_window"
+
+
+def test_template_language_code_normalization():
+    """Verify Meta WhatsApp template language normalization (kn-IN/kn_IN -> kn, hi-IN -> hi, en-IN -> en_US)."""
+    assert alerts._map_whatsapp_template_language("kn-IN") == "kn"
+    assert alerts._map_whatsapp_template_language("kn_IN") == "kn"
+    assert alerts._map_whatsapp_template_language("kn") == "kn"
+    assert alerts._map_whatsapp_template_language("hi-IN") == "hi"
+    assert alerts._map_whatsapp_template_language("hi_IN") == "hi"
+    assert alerts._map_whatsapp_template_language("te-IN") == "te"
+    assert alerts._map_whatsapp_template_language("ta-IN") == "ta"
+    assert alerts._map_whatsapp_template_language("mr-IN") == "mr"
+    assert alerts._map_whatsapp_template_language("en-IN") == "en_US"
+    assert alerts._map_whatsapp_template_language("en_US") == "en_US"
+    assert alerts._map_whatsapp_template_language("en") == "en_US"
+
+    # Also verify payload generation for a session stored with 'kn_IN'
+    payload = alerts._build_whatsapp_alert_payload(
+        recipient_phone="919845444099",
+        scheme_dict={"title": "PMFBY", "application_end_date": "2026-12-05"},
+        alert_reason="Closing in 3 day(s)",
+        pending_docs=["Aadhaar Card"],
+        within_24h=False,
+        language_code="kn_IN",
+    )
+    assert payload["type"] == "template"
+    assert payload["template"]["language"]["code"] == "kn"
+
+
+def test_within_24h_window_sends_freeform_text_and_audio_without_template(alerts_test_env, monkeypatch):
+    """Farmers with an active session within 24h receive free-form WhatsApp text + audio (never template)."""
+    client, SessionMaker = alerts_test_env
+    phone = "919845990001"
+    _seed_kannada_farmer_with_session(SessionMaker, phone, within_24h=True)
+
+    monkeypatch.setattr(config, "WHATSAPP_ACCESS_TOKEN", "mock_wa_token")
+    monkeypatch.setattr(config, "WHATSAPP_PHONE_NUMBER_ID", "1234567890")
+    monkeypatch.setenv("CRON_SECRET", "cron-secret-24h-freeform")
+
+    sent_payloads = []
+
+    async def fake_synthesize(text, language_code="kn-IN"):
+        return base64.b64encode(b"ID3" + b"\x00" * 600).decode("ascii")
+
+    async def fake_upload(audio_bytes, mime_type="audio/mpeg"):
+        return "media_freeform_01"
+
+    async def fake_send_audio(recipient_phone, media_id, is_voice_ogg=False):
+        return {"messages": [{"id": "wamid.audio.freeform"}]}
+
+    async def fake_graph_post(payload, dry_run=False):
+        sent_payloads.append(payload)
+        return {"status": "sent", "sent": True}
+
+    monkeypatch.setattr(voice, "synthesize_speech", fake_synthesize)
+    monkeypatch.setattr(whatsapp_bot, "upload_whatsapp_media", fake_upload)
+    monkeypatch.setattr(whatsapp_bot, "send_whatsapp_audio", fake_send_audio)
+    monkeypatch.setattr(alerts, "_send_graph_payload", fake_graph_post)
+
+    resp = client.post(
+        "/api/alerts/dispatch-daily",
+        headers={"X-Cron-Secret": "cron-secret-24h-freeform"},
+        json={"target_date": "2026-12-02", "dry_run": False},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["dispatched"] == 2
+    assert body["failed"] == 0
+    assert len(sent_payloads) == 2
+    assert all(p["type"] == "text" for p in sent_payloads)
+
+
+def test_failed_meta_sends_do_not_block_retries_as_duplicates(alerts_test_env, monkeypatch):
+    """Failed Meta API sends (e.g. HTTP 404 / #132001) are NOT skipped as duplicates on retry."""
+    client, SessionMaker = alerts_test_env
+    phone = "919845990002"
+    _seed_kannada_farmer_with_session(SessionMaker, phone, within_24h=False)
+
+    monkeypatch.setattr(config, "WHATSAPP_ACCESS_TOKEN", "mock_wa_token")
+    monkeypatch.setattr(config, "WHATSAPP_PHONE_NUMBER_ID", "1234567890")
+    monkeypatch.setenv("CRON_SECRET", "cron-secret-retry-test")
+
+    attempt_state = {"should_fail": True}
+
+    async def fake_graph_post(payload, dry_run=False):
+        if attempt_state["should_fail"]:
+            return {
+                "status": "error",
+                "sent": False,
+                "error": '{"error":{"message":"(#132001) Template name does not exist in the translation","code":132001}}',
+            }
+        return {"status": "sent", "sent": True}
+
+    monkeypatch.setattr(alerts, "_send_graph_payload", fake_graph_post)
+
+    # 1st attempt: Meta returns #132001 error -> counted in failed, NOT marked dispatched
+    r1 = client.post(
+        "/api/alerts/dispatch-daily",
+        headers={"X-Cron-Secret": "cron-secret-retry-test"},
+        json={"target_date": "2026-12-02", "dry_run": False},
+    )
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert d1["ok"] is False
+    assert d1["dispatched"] == 0
+    assert d1["skipped_duplicates"] == 0
+    assert d1["failed"] == 1
+
+    # 2nd attempt (retry on same IST date after fix): MUST NOT be skipped as duplicate!
+    attempt_state["should_fail"] = False
+    r2 = client.post(
+        "/api/alerts/dispatch-daily",
+        headers={"X-Cron-Secret": "cron-secret-retry-test"},
+        json={"target_date": "2026-12-02", "dry_run": False},
+    )
+    assert r2.status_code == 200
+    d2 = r2.json()
+    assert d2["ok"] is True
+    assert d2["dispatched"] == 1
+    assert d2["skipped_duplicates"] == 0
+    assert d2["failed"] == 0
+
+    # 3rd attempt (same IST date after successful send): now deduplicated!
+    r3 = client.post(
+        "/api/alerts/dispatch-daily",
+        headers={"X-Cron-Secret": "cron-secret-retry-test"},
+        json={"target_date": "2026-12-02", "dry_run": False},
+    )
+    assert r3.status_code == 200
+    d3 = r3.json()
+    assert d3["ok"] is True
+    assert d3["dispatched"] == 0
+    assert d3["skipped_duplicates"] == 1
+    assert d3["failed"] == 0
 
 
 def test_dispatch_daily_endpoint_cron_secret_and_health_safety(alerts_test_env, monkeypatch):
