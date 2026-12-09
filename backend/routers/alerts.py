@@ -4,7 +4,7 @@ WhatsApp Scheme Deadline & Daily Mandi Alert Dispatcher Router.
   keyed by Asia/Kolkata (IST) date so repeated cron triggers or restarts never send duplicate alerts.
 - Localizes scheme & mandi alert messages strictly into the farmer's selected language script.
 - Synthesizes edge-tts voice notes via prepare_text_for_tts() and sends audio alongside text within 24h CSW.
-- Exposes secured POST /api/alerts/dispatch-daily (X-Cron-Secret) running via BackgroundTasks.
+- Exposes secured POST /api/alerts/dispatch-daily (X-Cron-Secret) returning a compact <2KB summary payload.
 """
 import asyncio
 import base64
@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -40,6 +41,8 @@ except Exception:
     IST_TZ = timezone(timedelta(hours=5, minutes=30))
 
 logger = logging.getLogger("alerts")
+logger.disabled = False
+logger.propagate = True
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
 
 GRAPH_API_VERSION = "v26.0"
@@ -750,8 +753,21 @@ async def _send_graph_payload(payload: Dict[str, Any], dry_run: bool) -> Dict[st
             resp = await client.post(url, headers=headers, json=payload)
             resp.raise_for_status()
             return {"status": "sent", "sent": True, "response": resp.json()}
+    except httpx.HTTPStatusError as exc:
+        err_body = exc.response.text if exc.response is not None else str(exc)
+        logger.error(
+            "[Alerts Dispatch] Meta Graph API HTTP %s for phone_suffix=%s: %s",
+            exc.response.status_code if exc.response is not None else "unknown",
+            str(payload.get("to") or "")[-4:],
+            err_body,
+        )
+        return {"status": "error", "sent": False, "error": err_body}
     except Exception as exc:
-        logger.warning("[Alerts Dispatch] Meta Graph API error for %s: %s", payload.get("to"), exc)
+        logger.warning(
+            "[Alerts Dispatch] Meta Graph API error for phone_suffix=%s: %s",
+            str(payload.get("to") or "")[-4:],
+            exc,
+        )
         return {"status": "error", "sent": False, "error": str(exc)}
 
 
@@ -976,6 +992,7 @@ async def dispatch_whatsapp_alerts(
     farmer_id: Optional[str] = None,
     dry_run: bool = False,
     now_override: Optional[datetime] = None,
+    include_details: bool = True,
 ) -> Dict[str, Any]:
     """
     Core scheme alert dispatcher:
@@ -1004,7 +1021,9 @@ async def dispatch_whatsapp_alerts(
 
     recipients, skipped_farmers = _collect_target_recipients(db, farmer_id=farmer_id)
     dispatched: List[Dict[str, Any]] = []
+    dispatched_count = 0
     dedup_skipped = 0
+    failed_count = 0
 
     for rec in recipients:
         phone = rec["phone"]
@@ -1049,72 +1068,132 @@ async def dispatch_whatsapp_alerts(
         )
         if not claimed:
             dedup_skipped += 1
+            logger.info(
+                "[Scheme Alerts] Skipped duplicate alert_date=%s phone_suffix=%s scheme=%s",
+                ref_date.isoformat(),
+                phone[-4:],
+                top_scheme.get("scheme_code"),
+            )
             continue
 
         req_docs = top_scheme.get("required_documents") or []
         checked_docs = set(top_scheme.get("checked_documents") or [])
         pending_docs = [d for d in req_docs if d not in checked_docs]
 
-        localized_body = await _build_localized_scheme_alert_text(
-            scheme_dict=top_scheme,
-            reason_code=reason_code,
-            days_left=days_left,
-            reason_en=alert_reason,
-            pending_docs=pending_docs,
-            norm_lang=norm_lang,
-        )
+        try:
+            localized_body = await _build_localized_scheme_alert_text(
+                scheme_dict=top_scheme,
+                reason_code=reason_code,
+                days_left=days_left,
+                reason_en=alert_reason,
+                pending_docs=pending_docs,
+                norm_lang=norm_lang,
+            )
 
-        payload = _build_whatsapp_alert_payload(
-            recipient_phone=phone,
-            scheme_dict=top_scheme,
-            alert_reason=alert_reason,
-            pending_docs=pending_docs,
-            within_24h=within_24h,
-            language_code=norm_lang,
-            localized_body_text=localized_body,
-        )
-        send_result = await _send_graph_payload(payload, dry_run=dry_run)
-        audio_result = await _synthesize_and_send_alert_audio(
-            recipient_phone=phone,
-            alert_text=localized_body,
-            language_code=norm_lang,
-            within_24h=within_24h,
-            dry_run=dry_run,
-        )
+            payload = _build_whatsapp_alert_payload(
+                recipient_phone=phone,
+                scheme_dict=top_scheme,
+                alert_reason=alert_reason,
+                pending_docs=pending_docs,
+                within_24h=within_24h,
+                language_code=norm_lang,
+                localized_body_text=localized_body,
+            )
+            send_result = await _send_graph_payload(payload, dry_run=dry_run)
+            audio_result = await _synthesize_and_send_alert_audio(
+                recipient_phone=phone,
+                alert_text=localized_body,
+                language_code=norm_lang,
+                within_24h=within_24h,
+                dry_run=dry_run,
+            )
+        except Exception as exc:
+            failed_count += 1
+            _update_dispatch_log_status(
+                db=db,
+                phone_number=phone,
+                alert_type="scheme",
+                alert_date_ist=ref_date,
+                status="failed",
+            )
+            logger.error(
+                "[Scheme Alerts] Delivery exception alert_date=%s phone_suffix=%s scheme=%s error=%s",
+                ref_date.isoformat(),
+                phone[-4:],
+                top_scheme.get("scheme_code"),
+                exc,
+                exc_info=True,
+            )
+            continue
+
+        send_status = send_result.get("status", "dispatched")
+        if send_status == "error":
+            failed_count += 1
+            _update_dispatch_log_status(
+                db=db,
+                phone_number=phone,
+                alert_type="scheme",
+                alert_date_ist=ref_date,
+                status="failed",
+            )
+            logger.error(
+                "[Scheme Alerts] Graph API failed alert_date=%s phone_suffix=%s scheme=%s error=%s",
+                ref_date.isoformat(),
+                phone[-4:],
+                top_scheme.get("scheme_code"),
+                send_result.get("error"),
+            )
+            continue
+
         _update_dispatch_log_status(
             db=db,
             phone_number=phone,
             alert_type="scheme",
             alert_date_ist=ref_date,
-            status=send_result.get("status", "dispatched"),
+            status=send_status,
+        )
+        dispatched_count += 1
+        logger.info(
+            "[Scheme Alerts] Delivered alert_date=%s phone_suffix=%s scheme=%s lang=%s mode=%s status=%s audio_status=%s",
+            ref_date.isoformat(),
+            phone[-4:],
+            top_scheme.get("scheme_code"),
+            norm_lang,
+            "text" if within_24h else "template",
+            send_status,
+            audio_result.get("status"),
         )
 
-        dispatched.append({
-            "farmer_id": farmer.user_id if farmer else phone,
-            "phone_number": phone,
-            "language_code": norm_lang,
-            "scheme_id": sch_id,
-            "scheme_code": top_scheme.get("scheme_code"),
-            "scheme_title": top_scheme.get("title"),
-            "alert_reason": alert_reason,
-            "deadline": top_scheme.get("application_end_date"),
-            "pending_documents": pending_docs,
-            "within_24h_window": within_24h,
-            "delivery_mode": "text" if within_24h else "template",
-            "payload": payload,
-            "send_result": send_result,
-            "audio_result": audio_result,
-        })
+        if include_details:
+            dispatched.append({
+                "farmer_id": farmer.user_id if farmer else phone,
+                "phone_number": phone,
+                "language_code": norm_lang,
+                "scheme_id": sch_id,
+                "scheme_code": top_scheme.get("scheme_code"),
+                "scheme_title": top_scheme.get("title"),
+                "alert_reason": alert_reason,
+                "deadline": top_scheme.get("application_end_date"),
+                "pending_documents": pending_docs,
+                "within_24h_window": within_24h,
+                "delivery_mode": "text" if within_24h else "template",
+                "payload": payload,
+                "send_result": send_result,
+                "audio_result": audio_result,
+            })
 
-    return {
-        "success": True,
+    summary = {
+        "success": failed_count == 0,
         "target_date": ref_date.isoformat(),
         "qualifying_schemes_count": len(qualifying_info),
-        "dispatched_count": len(dispatched),
+        "dispatched_count": dispatched_count,
         "deduplicated_skipped_count": dedup_skipped,
+        "failed_count": failed_count,
         "skipped_farmers_without_phone": skipped_farmers,
-        "alerts": dispatched,
     }
+    if include_details:
+        summary["alerts"] = dispatched
+    return summary
 
 
 def _build_localized_mandi_alert_text(
@@ -1154,6 +1233,7 @@ async def dispatch_mandi_alerts(
     farmer_id: Optional[str] = None,
     dry_run: bool = False,
     now_override: Optional[datetime] = None,
+    include_details: bool = True,
 ) -> Dict[str, Any]:
     """Dispatch once-per-IST-day localized APMC mandi rate alerts + voice notes within 24h CSW."""
     ref_date = date.fromisoformat(target_date.strip()[:10]) if target_date else get_current_ist_date(now_override)
@@ -1161,10 +1241,22 @@ async def dispatch_mandi_alerts(
 
     commodities = db.query(models.Commodity).order_by(models.Commodity.id.asc()).limit(5).all()
     if not commodities:
-        return {"success": True, "target_date": ref_date.isoformat(), "dispatched_count": 0, "alerts": []}
+        empty_res: Dict[str, Any] = {
+            "success": True,
+            "target_date": ref_date.isoformat(),
+            "dispatched_count": 0,
+            "deduplicated_skipped_count": 0,
+            "failed_count": 0,
+        }
+        if include_details:
+            empty_res["alerts"] = []
+        return empty_res
 
     recipients, _ = _collect_target_recipients(db, farmer_id=farmer_id)
     dispatched: List[Dict[str, Any]] = []
+    dispatched_count = 0
+    dedup_skipped = 0
+    failed_count = 0
 
     for rec in recipients:
         phone = rec["phone"]
@@ -1177,7 +1269,7 @@ async def dispatch_mandi_alerts(
         )
         within_24h = _is_within_24h_window(farmer, wa_state, wa_session, now)
         if not within_24h:
-            logger.info("[Mandi Alerts] Skipping %s (outside 24h customer service window).", phone)
+            logger.info("[Mandi Alerts] Skipping phone_suffix=%s (outside 24h customer service window).", phone[-4:])
             continue
 
         if not _try_claim_daily_alert_slot(
@@ -1187,6 +1279,8 @@ async def dispatch_mandi_alerts(
             alert_date_ist=ref_date,
             wa_session=wa_session,
         ):
+            dedup_skipped += 1
+            logger.info("[Mandi Alerts] Skipped duplicate alert_date=%s phone_suffix=%s", ref_date.isoformat(), phone[-4:])
             continue
 
         norm_lang = _resolve_recipient_language(farmer, wa_state, wa_session)
@@ -1198,34 +1292,109 @@ async def dispatch_mandi_alerts(
             "type": "text",
             "text": {"body": mandi_text},
         }
-        send_result = await _send_graph_payload(payload, dry_run=dry_run)
-        audio_result = await _synthesize_and_send_alert_audio(
-            recipient_phone=phone,
-            alert_text=mandi_text,
-            language_code=norm_lang,
-            within_24h=within_24h,
-            dry_run=dry_run,
-        )
+        try:
+            send_result = await _send_graph_payload(payload, dry_run=dry_run)
+            audio_result = await _synthesize_and_send_alert_audio(
+                recipient_phone=phone,
+                alert_text=mandi_text,
+                language_code=norm_lang,
+                within_24h=within_24h,
+                dry_run=dry_run,
+            )
+        except Exception as exc:
+            failed_count += 1
+            _update_dispatch_log_status(
+                db=db,
+                phone_number=phone,
+                alert_type="mandi",
+                alert_date_ist=ref_date,
+                status="failed",
+            )
+            logger.error(
+                "[Mandi Alerts] Delivery exception alert_date=%s phone_suffix=%s error=%s",
+                ref_date.isoformat(),
+                phone[-4:],
+                exc,
+                exc_info=True,
+            )
+            continue
+
+        send_status = send_result.get("status", "dispatched")
+        if send_status == "error":
+            failed_count += 1
+            _update_dispatch_log_status(
+                db=db,
+                phone_number=phone,
+                alert_type="mandi",
+                alert_date_ist=ref_date,
+                status="failed",
+            )
+            logger.error(
+                "[Mandi Alerts] Graph API failed alert_date=%s phone_suffix=%s error=%s",
+                ref_date.isoformat(),
+                phone[-4:],
+                send_result.get("error"),
+            )
+            continue
+
         _update_dispatch_log_status(
             db=db,
             phone_number=phone,
             alert_type="mandi",
             alert_date_ist=ref_date,
-            status=send_result.get("status", "dispatched"),
+            status=send_status,
         )
-        dispatched.append({
-            "phone_number": phone,
-            "language_code": norm_lang,
-            "payload": payload,
-            "send_result": send_result,
-            "audio_result": audio_result,
-        })
+        dispatched_count += 1
+        logger.info(
+            "[Mandi Alerts] Delivered alert_date=%s phone_suffix=%s lang=%s status=%s audio_status=%s",
+            ref_date.isoformat(),
+            phone[-4:],
+            norm_lang,
+            send_status,
+            audio_result.get("status"),
+        )
+        if include_details:
+            dispatched.append({
+                "phone_number": phone,
+                "language_code": norm_lang,
+                "payload": payload,
+                "send_result": send_result,
+                "audio_result": audio_result,
+            })
 
-    return {
-        "success": True,
+    summary: Dict[str, Any] = {
+        "success": failed_count == 0,
         "target_date": ref_date.isoformat(),
-        "dispatched_count": len(dispatched),
-        "alerts": dispatched,
+        "dispatched_count": dispatched_count,
+        "deduplicated_skipped_count": dedup_skipped,
+        "failed_count": failed_count,
+    }
+    if include_details:
+        summary["alerts"] = dispatched
+    return summary
+
+
+def _build_compact_daily_summary(
+    alert_date: str,
+    dispatched: int,
+    skipped_duplicates: int,
+    failed: int,
+    ok: Optional[bool] = None,
+    message: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Return a fixed-size (< 2 KB) summary JSON payload safe for cron-job.org."""
+    is_ok = (failed == 0) if ok is None else bool(ok)
+    msg = (
+        message
+        or f"Daily alerts processed for {alert_date} IST: {dispatched} dispatched, {skipped_duplicates} skipped_duplicates, {failed} failed."
+    )[:240]
+    return {
+        "ok": is_ok,
+        "alert_date": alert_date,
+        "dispatched": int(dispatched),
+        "skipped_duplicates": int(skipped_duplicates),
+        "failed": int(failed),
+        "message": msg,
     }
 
 
@@ -1253,6 +1422,7 @@ async def dispatch_daily_alerts(
         farmer_id=farmer_id,
         dry_run=dry_run,
         now_override=now_override,
+        include_details=False,
     )
     mandi_res = await dispatch_mandi_alerts(
         db=db,
@@ -1260,10 +1430,30 @@ async def dispatch_daily_alerts(
         farmer_id=farmer_id,
         dry_run=dry_run,
         now_override=now_override,
+        include_details=False,
+    )
+    total_dispatched = int(scheme_res.get("dispatched_count", 0)) + int(mandi_res.get("dispatched_count", 0))
+    total_skipped = int(scheme_res.get("deduplicated_skipped_count", 0)) + int(mandi_res.get("deduplicated_skipped_count", 0))
+    total_failed = int(scheme_res.get("failed_count", 0)) + int(mandi_res.get("failed_count", 0))
+    alert_date = scheme_res["target_date"]
+    compact = _build_compact_daily_summary(
+        alert_date=alert_date,
+        dispatched=total_dispatched,
+        skipped_duplicates=total_skipped,
+        failed=total_failed,
+    )
+    logger.info(
+        "[Daily Dispatch] date_ist=%s dispatched=%d skipped_duplicates=%d failed=%d agmarknet_live=%s",
+        alert_date,
+        total_dispatched,
+        total_skipped,
+        total_failed,
+        bool(agmarknet_sync_res.get("live")),
     )
     return {
+        **compact,
         "status": "dispatched",
-        "date_ist": scheme_res["target_date"],
+        "date_ist": alert_date,
         "agmarknet_sync": agmarknet_sync_res,
         "scheme_alerts": scheme_res,
         "mandi_alerts": mandi_res,
@@ -1320,15 +1510,16 @@ def _verify_cron_secret(
 
 @router.post("/dispatch-daily")
 async def trigger_dispatch_daily(
-    background_tasks: BackgroundTasks,
     payload: Optional[DispatchAlertsRequest] = None,
     x_cron_secret: Optional[str] = Header(default=None, alias="X-Cron-Secret"),
     authorization: Optional[str] = Header(default=None, alias="Authorization"),
     cron_secret: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
 ):
     """
     Secured 9:00 AM IST cron trigger for daily scheme + mandi WhatsApp alerts.
     Protected by CRON_SECRET via X-Cron-Secret header, Authorization: Bearer token, or cron_secret query param.
+    Returns a compact (< 2 KB) fixed-size JSON summary payload safe for cron-job.org.
     """
     _verify_cron_secret(
         x_cron_secret=x_cron_secret,
@@ -1344,13 +1535,36 @@ async def trigger_dispatch_daily(
     else:
         date_ist = get_current_ist_date().isoformat()
 
-    background_tasks.add_task(
-        _run_daily_dispatch_background,
-        target_date=date_ist,
-        farmer_id=req.farmer_id,
-        dry_run=req.dry_run,
-    )
-    return {"status": "dispatched", "date_ist": date_ist}
+    try:
+        result = await dispatch_daily_alerts(
+            db=db,
+            target_date=date_ist,
+            farmer_id=req.farmer_id,
+            dry_run=req.dry_run,
+        )
+        return _build_compact_daily_summary(
+            alert_date=result["alert_date"],
+            dispatched=result["dispatched"],
+            skipped_duplicates=result["skipped_duplicates"],
+            failed=result["failed"],
+            ok=result["ok"],
+            message=result["message"],
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("[Daily Dispatch Endpoint ERROR] date=%s | exc=%s", date_ist, exc, exc_info=True)
+        return JSONResponse(
+            status_code=500,
+            content=_build_compact_daily_summary(
+                alert_date=date_ist,
+                dispatched=0,
+                skipped_duplicates=0,
+                failed=1,
+                ok=False,
+                message="Daily alert dispatch encountered an internal error; see server logs.",
+            ),
+        )
 
 
 @router.post("/dispatch-whatsapp")

@@ -375,14 +375,37 @@ def test_dispatch_daily_endpoint_cron_secret_and_health_safety(alerts_test_env, 
     )
     assert r_wrong.status_code == 403
 
-    # 3. Valid X-Cron-Secret dispatches via BackgroundTasks and returns immediately
+    # 3. Valid X-Cron-Secret dispatches alerts and returns a compact (< 2 KB) summary payload
     r_ok = client.post(
         "/api/alerts/dispatch-daily",
         headers={"X-Cron-Secret": "super-secret-9am-ist"},
         json={"target_date": "2026-12-02", "dry_run": True},
     )
     assert r_ok.status_code == 200
-    assert r_ok.json() == {"status": "dispatched", "date_ist": "2026-12-02"}
+    assert len(r_ok.content) < 2048
+    body = r_ok.json()
+    assert set(body.keys()) == {"ok", "alert_date", "dispatched", "skipped_duplicates", "failed", "message"}
+    assert body["ok"] is True
+    assert body["alert_date"] == "2026-12-02"
+    assert body["dispatched"] == 2
+    assert body["skipped_duplicates"] == 0
+    assert body["failed"] == 0
+    assert isinstance(body["message"], str) and body["message"]
+
+    # 4. Repeat trigger on the same IST date deduplicates cleanly with compact summary
+    r_repeat = client.post(
+        "/api/alerts/dispatch-daily",
+        headers={"X-Cron-Secret": "super-secret-9am-ist"},
+        json={"target_date": "2026-12-02", "dry_run": True},
+    )
+    assert r_repeat.status_code == 200
+    assert len(r_repeat.content) < 2048
+    repeat_body = r_repeat.json()
+    assert repeat_body["ok"] is True
+    assert repeat_body["alert_date"] == "2026-12-02"
+    assert repeat_body["dispatched"] == 0
+    assert repeat_body["skipped_duplicates"] == 2
+    assert repeat_body["failed"] == 0
 
     db = SessionMaker()
     try:
@@ -429,5 +452,105 @@ def test_dispatch_daily_alerts_isolates_agmarknet_db_errors_and_avoids_pending_r
         assert res["agmarknet_sync"]["live"] is False
         assert res["scheme_alerts"]["dispatched_count"] == 1
         assert res["mandi_alerts"]["dispatched_count"] == 1
+    finally:
+        db.close()
+
+
+def test_dispatch_daily_endpoint_compact_payload_with_many_users_and_dedup(alerts_test_env, monkeypatch):
+    """Even with many recipients, /api/alerts/dispatch-daily stays < 2 KB and deduplicates repeats."""
+    client, SessionMaker = alerts_test_env
+    for idx in range(12):
+        _seed_kannada_farmer_with_session(SessionMaker, f"919845770{idx:03d}", within_24h=True)
+
+    async def fake_synthesize(text, language_code="kn-IN"):
+        return base64.b64encode(b"ID3" + b"\x00" * 600).decode("ascii")
+
+    monkeypatch.setattr(voice, "synthesize_speech", fake_synthesize)
+    monkeypatch.setenv("CRON_SECRET", "cron-secret-many-users")
+
+    r1 = client.post(
+        "/api/alerts/dispatch-daily",
+        headers={"X-Cron-Secret": "cron-secret-many-users"},
+        json={"target_date": "2026-12-02", "dry_run": True},
+    )
+    assert r1.status_code == 200
+    assert len(r1.content) < 2048
+    d1 = r1.json()
+    assert set(d1.keys()) == {"ok", "alert_date", "dispatched", "skipped_duplicates", "failed", "message"}
+    assert "alerts" not in d1
+    assert d1["ok"] is True
+    assert d1["alert_date"] == "2026-12-02"
+    assert d1["dispatched"] == 24
+    assert d1["skipped_duplicates"] == 0
+    assert d1["failed"] == 0
+
+    r2 = client.post(
+        "/api/alerts/dispatch-daily",
+        headers={"X-Cron-Secret": "cron-secret-many-users"},
+        json={"target_date": "2026-12-02", "dry_run": True},
+    )
+    assert r2.status_code == 200
+    assert len(r2.content) < 2048
+    d2 = r2.json()
+    assert d2["ok"] is True
+    assert d2["dispatched"] == 0
+    assert d2["skipped_duplicates"] == 24
+    assert d2["failed"] == 0
+
+    db = SessionMaker()
+    try:
+        assert db.query(models.DailyAlertDispatchLog).count() == 24
+    finally:
+        db.close()
+
+
+def test_dispatch_daily_endpoint_logs_errors_and_returns_compact_failure_summary(alerts_test_env, monkeypatch, caplog):
+    """Per-recipient failures are logged server-side and counted in 'failed' without verbose response dumps."""
+    client, SessionMaker = alerts_test_env
+    phone_ok = "919845880001"
+    phone_fail = "919845880002"
+    _seed_kannada_farmer_with_session(SessionMaker, phone_ok, within_24h=True)
+    _seed_kannada_farmer_with_session(SessionMaker, phone_fail, within_24h=True)
+
+    async def fake_synthesize(text, language_code="kn-IN"):
+        return base64.b64encode(b"ID3" + b"\x00" * 600).decode("ascii")
+
+    huge_error_dump = "VERBOSE_META_TRACEBACK_" + ("X" * 5000)
+
+    async def fake_graph_post(payload, dry_run=False):
+        if payload.get("to") == phone_fail:
+            return {"status": "error", "sent": False, "error": huge_error_dump}
+        return {"status": "sent", "sent": True}
+
+    monkeypatch.setattr(voice, "synthesize_speech", fake_synthesize)
+    monkeypatch.setattr(alerts, "_send_graph_payload", fake_graph_post)
+    monkeypatch.setenv("CRON_SECRET", "cron-secret-fail-probe")
+
+    alerts.logger.disabled = False
+    alerts.logger.propagate = True
+    with caplog.at_level("INFO", logger=alerts.logger.name):
+        resp = client.post(
+            "/api/alerts/dispatch-daily",
+            headers={"X-Cron-Secret": "cron-secret-fail-probe"},
+            json={"target_date": "2026-12-02", "dry_run": False},
+        )
+
+    assert resp.status_code == 200
+    assert len(resp.content) < 2048
+    body = resp.json()
+    assert set(body.keys()) == {"ok", "alert_date", "dispatched", "skipped_duplicates", "failed", "message"}
+    assert body["ok"] is False
+    assert body["alert_date"] == "2026-12-02"
+    assert body["dispatched"] == 2
+    assert body["failed"] == 2
+    assert "VERBOSE_META_TRACEBACK_" not in resp.text
+
+    # Verify detailed error and outcomes were logged server-side and recorded in DB
+    assert any("VERBOSE_META_TRACEBACK_" in rec.message for rec in caplog.records)
+    db = SessionMaker()
+    try:
+        failed_logs = db.query(models.DailyAlertDispatchLog).filter_by(phone_number=phone_fail).all()
+        assert len(failed_logs) == 2
+        assert all(l.delivery_status == "failed" for l in failed_logs)
     finally:
         db.close()

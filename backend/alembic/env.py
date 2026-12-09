@@ -28,7 +28,7 @@ config = context.config
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # Read DATABASE_URL from environment and normalize postgres:// -> postgresql://
 database_url = normalize_database_url(os.getenv("DATABASE_URL"))
