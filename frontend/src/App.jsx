@@ -8,7 +8,6 @@ import { LocationProvider, useLocation } from './context/LocationContext'
 import { AuthProvider, useAuth, normalizeBackendRole } from './context/AuthContext'
 import ErrorBoundary from './components/ErrorBoundary'
 
-const CommodityAnalyticsModal = lazy(() => import('./components/CommodityAnalyticsModal'))
 const VoiceAssistant = lazy(() => import('./components/VoiceAssistant'))
 const NotificationDrawer = lazy(() => import('./components/NotificationDrawer'))
 const LandOnboardingModal = lazy(() => import('./components/LandOnboardingModal'))
@@ -63,9 +62,12 @@ const ADMIN_PORTAL_SWITCHES = [
 function AppContent() {
   const initialSearchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
   const initialPathname = typeof window !== 'undefined' ? window.location.pathname : ''
+  const initialTabParam = (initialSearchParams?.get('tab') || '').toLowerCase()
+  const initialCropParam = initialSearchParams?.get('crop') || ''
   const initialDairySubTab = initialSearchParams?.get('tab') || null
   const initialQueryRole = normalizeBackendRole(initialSearchParams?.get('role'))
   const startsAtDairy = initialPathname.startsWith('/dairy') || initialDairySubTab === 'passbook'
+  const startsAtMarkets = initialTabParam === 'markets' || initialTabParam === 'market'
 
   const {
     user,
@@ -79,9 +81,11 @@ function AppContent() {
   const [verifyRoute, setVerifyRoute] = useState(() => parseVerifyCertificateRoute(initialPathname))
   const [adminLoginRoute, setAdminLoginRoute] = useState(() => isAdminLoginPath(initialPathname))
   const [adminInspectPortal, setAdminInspectPortal] = useState('admin')
-  const [activeTab, setActiveTab] = useState(startsAtDairy ? 'dairy' : 'home')
+  const [activeTab, setActiveTab] = useState(startsAtDairy ? 'dairy' : startsAtMarkets ? 'market' : 'home')
   const [helpCategoryFilter, setHelpCategoryFilter] = useState({ category: 'All', nonce: 0 })
-  const [selectedCommodityModal, setSelectedCommodityModal] = useState(null)
+  const [selectedMarketCrop, setSelectedMarketCrop] = useState(initialCropParam || 'Areca Nut')
+  const [marketSelectionNonce, setMarketSelectionNonce] = useState(0)
+  const [marketViewAllNonce, setMarketViewAllNonce] = useState(0)
   const [voiceQueryTrigger, setVoiceQueryTrigger] = useState(null)
   const [isNotificationOpen, setIsNotificationOpen] = useState(false)
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0)
@@ -192,8 +196,41 @@ function AppContent() {
     return () => controller.abort()
   }, [isAuthenticated, farmerProfileUserId, state, district, location_name, activeLang, profileVersion])
 
+  const syncMarketsQueryParams = (isMarkets, cropName = null) => {
+    if (typeof window === 'undefined') return
+    const url = new URL(window.location.href)
+    if (isMarkets) {
+      url.searchParams.set('tab', 'markets')
+      if (cropName) {
+        url.searchParams.set('crop', cropName)
+      } else {
+        url.searchParams.delete('crop')
+      }
+    } else {
+      const currentTab = (url.searchParams.get('tab') || '').toLowerCase()
+      if (currentTab === 'markets' || currentTab === 'market') {
+        url.searchParams.delete('tab')
+      }
+      url.searchParams.delete('crop')
+    }
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+  }
+
   const handleSelectCommodity = (commodityName) => {
-    setSelectedCommodityModal(commodityName)
+    if (commodityName) {
+      setSelectedMarketCrop(commodityName)
+      setMarketSelectionNonce(n => n + 1)
+    } else {
+      setMarketViewAllNonce(n => n + 1)
+    }
+    setActiveTab('market')
+    syncMarketsQueryParams(true, commodityName || null)
+  }
+
+  const handleOpenMarkets = () => {
+    setMarketViewAllNonce(n => n + 1)
+    setActiveTab('market')
+    syncMarketsQueryParams(true, null)
   }
 
   const handleAskVoice = (prompt, context = null) => {
@@ -208,6 +245,7 @@ function AppContent() {
         setHelpCategoryFilter({ category: options.category, nonce: Date.now() })
       }
       setActiveTab(tabId)
+      syncMarketsQueryParams(tabId === 'market')
     }
   }
 
@@ -238,7 +276,9 @@ function AppContent() {
       case 'market':
         return (
           <MarketsPage
-            defaultCommodity={selectedCommodityModal || 'Areca Nut'}
+            defaultCommodity={selectedMarketCrop || 'Areca Nut'}
+            selectionNonce={marketSelectionNonce}
+            viewAllNonce={marketViewAllNonce}
           />
         )
       case 'news':
@@ -392,7 +432,10 @@ function AppContent() {
       {/* Sticky ticker at very top (inside shell, below app header) */}
       {effectivePortalRole !== 'admin' && (
         <ErrorBoundary sectionName="Commodity Ticker">
-          <CommodityTicker onSelectCommodity={handleSelectCommodity} />
+          <CommodityTicker
+            onSelectCommodity={handleSelectCommodity}
+            onViewAll={handleOpenMarkets}
+          />
         </ErrorBoundary>
       )}
 
@@ -402,16 +445,6 @@ function AppContent() {
           {renderPage()}
         </Suspense>
       </ErrorBoundary>
-
-      {/* Interactive 6-Year Historical Analytics Modal when any commodity chip or row is clicked */}
-      {selectedCommodityModal && (
-        <Suspense fallback={null}>
-          <CommodityAnalyticsModal
-            commodityName={selectedCommodityModal}
-            onClose={() => setSelectedCommodityModal(null)}
-          />
-        </Suspense>
-      )}
 
       {/* WhatsApp AI Simulator Modal wired to /api/whatsapp/simulate */}
       {isWhatsAppModalOpen && (

@@ -20,7 +20,7 @@ const CATEGORY_FILTERS = [
   { id: 'oilseeds_plantation', key: 'markets_cat_oilseeds_plantation', fallback: 'Oilseeds & Plantation' },
 ]
 
-export default function MarketsPage({ defaultCommodity = 'Areca Nut' }) {
+export default function MarketsPage({ defaultCommodity = 'Areca Nut', selectionNonce = 0, viewAllNonce = 0 }) {
   const { lang, t, getCommodityName, getStateName, getUnitLabel } = useI18n()
   const { location } = useLocationContext()
   const [commodities, setCommodities] = useState([])
@@ -59,6 +59,25 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut' }) {
     })
   }, [commodities, activeCategory, search, getCommodityName])
 
+  const resolveCommodityName = (list, targetName) => {
+    if (!Array.isArray(list) || list.length === 0) return targetName
+    const needle = String(targetName || '').trim().toLowerCase()
+    const exact = list.find(c => c.name.toLowerCase() === needle)
+    if (exact) return exact.name
+    const cleanMatch = list.find(
+      c => cleanCropDisplayName(c.name).toLowerCase() === cleanCropDisplayName(targetName).toLowerCase()
+    )
+    return cleanMatch ? cleanMatch.name : null
+  }
+
+  const resetDrillDown = () => {
+    setSelectedMandi(null)
+    setMandiVarietiesData(null)
+    setMandiCheckLoading(false)
+    setSelectedMandiVariety(null)
+    setAutoSkippedToVariety(false)
+  }
+
   // Load commodities list when location/state or language changes
   useEffect(() => {
     let active = true
@@ -68,23 +87,37 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut' }) {
         const list = res.data || []
         setCommodities(list)
         if (list.length > 0) {
-          setSelectedCommodity(prev => {
-            const exists = list.some(c => c.name.toLowerCase() === String(prev || '').toLowerCase())
-            return exists ? prev : list[0].name
-          })
+          setSelectedCommodity(prev => resolveCommodityName(list, prev) || list[0].name)
         }
       })
       .catch(() => {})
     return () => { active = false }
   }, [location?.state, location?.district, location?.location_name, location?.lat, location?.lon, lang])
 
+  // Sync when parent passes a new defaultCommodity or ticker selection
+  useEffect(() => {
+    if (defaultCommodity) {
+      setSelectedCommodity(resolveCommodityName(commodities, defaultCommodity) || defaultCommodity)
+    }
+    if (selectionNonce > 0) {
+      setActiveCategory('all')
+      setSearch('')
+      resetDrillDown()
+    }
+  }, [defaultCommodity, selectionNonce])
+
+  // Reset drill-down back to full commodity list & cross-mandi comparison on View All
+  useEffect(() => {
+    if (viewAllNonce > 0) {
+      setActiveCategory('all')
+      setSearch('')
+      resetDrillDown()
+    }
+  }, [viewAllNonce])
+
   // Reset drill-down state when commodity or state changes
   useEffect(() => {
-    setSelectedMandi(null)
-    setMandiVarietiesData(null)
-    setMandiCheckLoading(false)
-    setSelectedMandiVariety(null)
-    setAutoSkippedToVariety(false)
+    resetDrillDown()
   }, [selectedCommodity, location?.state])
 
   // Load Level 1 analytics for selected commodity
