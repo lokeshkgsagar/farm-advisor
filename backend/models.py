@@ -1,7 +1,7 @@
 """SQLAlchemy ORM models for Farm Advisor (Sprint 1 & Sprint 2)."""
 from datetime import datetime, timezone
 from typing import Optional
-from sqlalchemy import Column, Integer, String, Float, Date, DateTime, Text, Boolean, ForeignKey, JSON, Index, UniqueConstraint
+from sqlalchemy import Column, Integer, String, Float, Date, DateTime, Text, Boolean, ForeignKey, JSON, Index, UniqueConstraint, func, true as sa_true
 from database import Base, utc_now
 
 
@@ -408,6 +408,11 @@ class ServiceContact(Base):
     verification_status = Column(String(50), nullable=False, default="approved", index=True)  # "pending", "approved", "rejected"
     specialization = Column(String(200), nullable=True)
     qualification_or_reg = Column(String(150), nullable=True)
+    crop_domains = Column(JSON, nullable=True)
+    specific_crops = Column(JSON, nullable=True)
+    whatsapp_number = Column(String(100), nullable=True)
+    languages = Column(JSON, nullable=True)
+    is_verified = Column(Boolean, nullable=False, default=True, server_default=sa_true())
     submitted_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     verified_by_admin = Column(String(150), nullable=True)
     created_at = Column(DateTime, default=utc_now)
@@ -838,3 +843,35 @@ class AgriDemandSignal(Base):
     district = Column(String(150), nullable=True, index=True)
     taluk = Column(String(150), nullable=True, index=True)
     created_at = Column(DateTime, nullable=False, default=utc_now, index=True)
+
+
+class DiversificationSignal(Base):
+    """
+    Anonymized pre-season crop diversification exploration & agronomist routing signals.
+    Aggregated by district and target_crop for B2B input and irrigation stocking insights.
+    """
+
+    __tablename__ = "diversification_signals"
+    __table_args__ = (
+        Index("ix_diversification_signals_district_crop_created", "district", "target_crop", "created_at"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True, index=True)
+    farmer_hash = Column(String(128), nullable=True)
+    district = Column(String(150), nullable=False, index=True)
+    taluk = Column(String(150), nullable=True)
+    soil_type = Column(String(120), nullable=True)
+    current_crops = Column(JSON, nullable=True)
+    target_crop = Column(String(150), nullable=False, index=True)
+    crop_category = Column(String(100), nullable=True)
+    water_requirement = Column(String(100), nullable=True)
+    event_type = Column(String(64), nullable=False)
+    intent_score = Column(Integer, nullable=False, default=1)
+    agronomist_id = Column(Integer, nullable=True)
+    created_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        default=lambda: datetime.now(timezone.utc),
+        index=True,
+    )

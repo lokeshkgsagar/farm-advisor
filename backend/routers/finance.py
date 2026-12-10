@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from database import get_db
 import models
 from routers.auth import require_role
+from services import diversification_service
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
@@ -373,6 +374,7 @@ def get_profit_comparison(
         recommended_alternatives.append({
             "id": b.id,
             "crop_name": b.crop_name,
+            "crop_category": diversification_service.normalize_crop_and_category(b.crop_name)[1],
             "crop_kannada": b.crop_kannada,
             "suitable_soils": soils,
             "is_soil_match": is_soil_match,

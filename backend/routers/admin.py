@@ -388,6 +388,7 @@ def review_service_contact(
         raise HTTPException(status_code=404, detail=f"Service contact #{contact_id} not found")
 
     contact.verification_status = "approved" if payload.action == "approve" else "rejected"
+    contact.is_verified = payload.action == "approve"
     contact.verified_by_admin = current_admin["full_name"]
     db.commit()
     db.refresh(contact)

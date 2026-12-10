@@ -3,9 +3,11 @@ import {
   Activity,
   AlertTriangle,
   CheckCircle2,
+  Droplets,
   FlaskConical,
   MapPin,
   PackagePlus,
+  PhoneCall,
   RefreshCw,
   ShieldCheck,
   Sprout,
@@ -27,14 +29,25 @@ const CATEGORY_BADGE_STYLES = {
 
 export default function LocalDemandRadarCard({
   defaultDistrict = 'Hassan',
+  defaultTab = 'radar',
   inventoryVersion = 0,
   onQuickAddToStock,
 }) {
+  const [activeView, setActiveView] = useState(defaultTab || 'radar')
   const [district, setDistrict] = useState(defaultDistrict || 'Hassan')
-  const [days, setDays] = useState(15)
+  const [days, setDays] = useState(defaultTab === 'diversification' ? 30 : 15)
   const [radar, setRadar] = useState(null)
+  const [divData, setDivData] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [divLoading, setDivLoading] = useState(false)
   const [error, setError] = useState('')
+  const [divError, setDivError] = useState('')
+
+  useEffect(() => {
+    if (defaultTab) {
+      setActiveView(defaultTab)
+    }
+  }, [defaultTab])
 
   useEffect(() => {
     if (defaultDistrict && defaultDistrict.trim()) {
@@ -60,14 +73,34 @@ export default function LocalDemandRadarCard({
       })
   }, [district, days])
 
+  const fetchDiversification = useCallback(() => {
+    setDivLoading(true)
+    setDivError('')
+    insightsApi
+      .getDiversificationInsights({
+        district: district === 'ALL' ? undefined : district,
+        days: Math.max(days, 30),
+      })
+      .then((res) => {
+        setDivData(res.data)
+        setDivLoading(false)
+      })
+      .catch((err) => {
+        setDivError(err?.response?.data?.detail || 'Could not load crop diversification insights.')
+        setDivLoading(false)
+      })
+  }, [district, days])
+
   useEffect(() => {
     fetchRadar()
-  }, [fetchRadar, inventoryVersion])
+    fetchDiversification()
+  }, [fetchRadar, fetchDiversification, inventoryVersion])
 
   const districtOptions = Array.from(
     new Set([
       ...(district && district !== 'ALL' ? [district] : []),
       ...(radar?.available_districts || []),
+      ...(divData?.available_districts || []),
       ...DEFAULT_DISTRICTS,
     ])
   )
@@ -136,16 +169,231 @@ export default function LocalDemandRadarCard({
 
           <button
             type="button"
-            onClick={fetchRadar}
+            onClick={() => {
+              fetchRadar()
+              fetchDiversification()
+            }}
             className="p-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white transition-colors"
             title="Refresh demand radar"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${(loading || divLoading) ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
 
+      {/* View Switcher Bar */}
+      <div className="px-4 pt-3 pb-2 bg-slate-50 border-b border-gray-200 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setActiveView('radar')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+            activeView === 'radar'
+              ? 'bg-indigo-600 text-white shadow-2xs'
+              : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-100'
+          }`}
+        >
+          <Activity className="w-3.5 h-3.5" />
+          <span>Outbreak &amp; Input Radar</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveView('diversification')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+            activeView === 'diversification'
+              ? 'bg-emerald-700 text-white shadow-2xs'
+              : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-100'
+          }`}
+        >
+          <Sprout className="w-3.5 h-3.5" />
+          <span>Crop Diversification &amp; Pre-Season Demand</span>
+          {(divData?.summary?.emerging_shifts_count || 0) > 0 && (
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${
+              activeView === 'diversification'
+                ? 'bg-emerald-500 text-white'
+                : 'bg-emerald-100 text-emerald-800'
+            }`}>
+              {divData.summary.emerging_shifts_count} Emerging
+            </span>
+          )}
+        </button>
+      </div>
+
       {/* Body */}
+      {activeView === 'diversification' ? (
+        <div className="p-4 space-y-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+              <div className="text-[10px] font-bold uppercase text-emerald-800">Emerging Crop Shifts</div>
+              <div className="text-lg font-extrabold text-emerald-950 mt-0.5">
+                {divData?.summary?.emerging_shifts_count || 0}
+              </div>
+              <div className="text-[10px] text-emerald-700">Score ≥ 15 or ≥ 3 specialist calls</div>
+            </div>
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3">
+              <div className="text-[10px] font-bold uppercase text-indigo-800">High-Intent Agronomist Calls</div>
+              <div className="text-lg font-extrabold text-indigo-950 mt-0.5">
+                {divData?.summary?.total_high_intent_calls || 0}
+              </div>
+              <div className="text-[10px] text-indigo-700">Direct phone &amp; WhatsApp conversions</div>
+            </div>
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+              <div className="text-[10px] font-bold uppercase text-amber-800">Tracked Alternative Crops</div>
+              <div className="text-lg font-extrabold text-amber-950 mt-0.5">
+                {divData?.summary?.tracked_crops_count || 0}
+              </div>
+              <div className="text-[10px] text-amber-800">Pre-season farmer explorations</div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <div className="text-[10px] font-bold uppercase text-slate-600">Anonymized Signals</div>
+              <div className="text-lg font-extrabold text-slate-900 mt-0.5">
+                {divData?.summary?.total_signals || 0}
+              </div>
+              <div className="text-[10px] text-slate-500">
+                {divData?.district || district} · {divData?.window_days || 30}d window
+              </div>
+            </div>
+          </div>
+
+          {divError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+              {divError}
+            </div>
+          )}
+
+          {divLoading && !divData ? (
+            <div className="py-10 text-center text-xs text-gray-400">
+              Loading pre-season crop diversification shifts…
+            </div>
+          ) : (divData?.shifts || []).length === 0 ? (
+            <div className="py-8 text-center text-xs text-gray-400 bg-slate-50 rounded-xl border border-dashed border-gray-200">
+              No crop diversification signals recorded for {district === 'ALL' ? 'all districts' : district} yet.
+              Signals appear automatically as farmers explore alternative crops in the Profit Ratio Engine and Voice Advisor.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {(divData?.shifts || []).map((shift, idx) => (
+                <div
+                  key={`${shift.district}-${shift.target_crop}-${idx}`}
+                  className={`rounded-2xl border p-4 bg-white space-y-3 shadow-2xs ${
+                    shift.is_emerging_shift ? 'border-emerald-300 ring-1 ring-emerald-200' : 'border-gray-200'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-gray-100 pb-2.5">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-extrabold text-gray-900">{shift.target_crop}</span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-100 text-slate-700 border border-slate-200">
+                          {shift.crop_category}
+                        </span>
+                        {shift.is_emerging_shift && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                            <TrendingUp className="w-3 h-3" />
+                            Emerging Shift
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-gray-500 mt-1 flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 font-semibold text-gray-700">
+                          <MapPin className="w-3 h-3 text-emerald-600" />
+                          {shift.district}
+                        </span>
+                        <span>·</span>
+                        <span>Water: <strong>{shift.water_requirement}</strong></span>
+                        <span>·</span>
+                        <span>Intent Score: <strong>{shift.total_intent_score}</strong></span>
+                      </div>
+                    </div>
+
+                    {/* High-Intent Agronomist Calls Pill */}
+                    <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-2.5 py-1.5 text-right shrink-0">
+                      <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-indigo-800">
+                        <PhoneCall className="w-3 h-3" />
+                        <span>High-Intent Agronomist Calls</span>
+                      </div>
+                      <div className="text-sm font-extrabold text-indigo-950">
+                        {shift.high_intent_calls}{' '}
+                        <span className="text-[10px] font-semibold text-indigo-700">
+                          ({shift.total_explorations} explorations)
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 1) Fertilizer & Pesticide Stocking Alerts */}
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-[11px] font-bold text-amber-950 flex items-center gap-1.5">
+                        <FlaskConical className="w-3.5 h-3.5 text-amber-700" />
+                        <span>Fertilizer &amp; Pesticide Stocking Alerts</span>
+                      </h4>
+                      {onQuickAddToStock && shift.input_shop_recommendations?.[0] && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onQuickAddToStock({
+                              recommended_molecule_or_product: shift.input_shop_recommendations[0],
+                              input_category: 'fertilizer',
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold transition-colors"
+                        >
+                          <PackagePlus className="w-2.5 h-2.5" />
+                          <span>Stock Top Input</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(shift.input_shop_recommendations || []).map((item, rIdx) => (
+                        <span
+                          key={rIdx}
+                          className="px-2 py-0.5 rounded-lg bg-white border border-amber-200 text-[10px] font-semibold text-gray-800"
+                        >
+                          {item}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 2) Irrigation & Machinery Stocking Alerts */}
+                  <div className="rounded-xl border border-cyan-200 bg-cyan-50/40 p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-[11px] font-bold text-cyan-950 flex items-center gap-1.5">
+                        <Droplets className="w-3.5 h-3.5 text-cyan-700" />
+                        <span>Irrigation &amp; Machinery Stocking Alerts</span>
+                      </h4>
+                      {onQuickAddToStock && shift.machinery_irrigation_recommendations?.[0] && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onQuickAddToStock({
+                              recommended_molecule_or_product: shift.machinery_irrigation_recommendations[0],
+                              input_category: 'machinery',
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-700 hover:bg-cyan-800 text-white text-[10px] font-bold transition-colors"
+                        >
+                          <PackagePlus className="w-2.5 h-2.5" />
+                          <span>Stock Equipment</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(shift.machinery_irrigation_recommendations || []).map((item, mIdx) => (
+                        <span
+                          key={mIdx}
+                          className="px-2 py-0.5 rounded-lg bg-white border border-cyan-200 text-[10px] font-semibold text-gray-800"
+                        >
+                          {item}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
       <div className="p-4 space-y-4">
         {/* KPI Strip */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
@@ -385,6 +633,7 @@ export default function LocalDemandRadarCard({
           </div>
         )}
       </div>
+      )}
     </section>
   )
 }

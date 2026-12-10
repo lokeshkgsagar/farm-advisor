@@ -1,9 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react'
 import {
   Mic, Camera, Send, Volume2, VolumeX, Square, X, Loader2,
-  MessageCircle, Zap, AlertCircle, RotateCcw, MapPin, PhoneCall, Store, Package
+  MessageCircle, Zap, AlertCircle, RotateCcw, MapPin, PhoneCall, Store, Package, UserCheck
 } from 'lucide-react'
-import { voiceApi, scanApi } from '../api/client'
+import { voiceApi, scanApi, analyticsApi } from '../api/client'
 import { useI18n, LANGUAGES } from '../context/I18nContext'
 import { useLocationContext } from '../context/LocationContext'
 import SuccessRateBadge from './SuccessRateBadge'
@@ -151,7 +151,108 @@ function speakText(text, langCode, onFinish = null) {
   return true
 }
 
-export default function VoiceAssistant({ initialQuery = null, autoOpen = false }) {
+function renderInlineFormatting(lineText) {
+  const parts = String(lineText || '').split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g)
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-bold text-gray-900">
+          {part.slice(2, -2)}
+        </strong>
+      )
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return (
+        <em key={idx} className="italic">
+          {part.slice(1, -1)}
+        </em>
+      )
+    }
+    return <React.Fragment key={idx}>{part.replace(/\*\*/g, '')}</React.Fragment>
+  })
+}
+
+function FormattedAssistantText({ text }) {
+  const rawLines = String(text || '').split(/\r?\n/)
+  const blocks = []
+  let listItems = []
+  let listType = null
+
+  const flushList = () => {
+    if (listItems.length > 0) {
+      blocks.push({ type: listType, items: listItems })
+      listItems = []
+      listType = null
+    }
+  }
+
+  for (const rawLine of rawLines) {
+    const trimmed = rawLine.trim()
+    if (!trimmed) {
+      flushList()
+      continue
+    }
+    const bulletMatch = trimmed.match(/^[-•*]\s+(.+)$/)
+    const numMatch = trimmed.match(/^\d+[.)]\s+(.+)$/)
+    const headingMatch = trimmed.match(/^#{1,4}\s+(.+)$/)
+
+    if (headingMatch) {
+      flushList()
+      blocks.push({ type: 'heading', text: headingMatch[1] })
+    } else if (bulletMatch) {
+      if (listType !== 'ul') {
+        flushList()
+        listType = 'ul'
+      }
+      listItems.push(bulletMatch[1])
+    } else if (numMatch) {
+      if (listType !== 'ol') {
+        flushList()
+        listType = 'ol'
+      }
+      listItems.push(numMatch[1])
+    } else {
+      flushList()
+      blocks.push({ type: 'p', text: trimmed })
+    }
+  }
+  flushList()
+
+  return (
+    <div className="space-y-1.5 text-sm leading-relaxed text-gray-800">
+      {blocks.map((blk, idx) => {
+        if (blk.type === 'heading') {
+          return (
+            <div key={idx} className="font-bold text-gray-900 text-xs sm:text-sm pt-0.5">
+              {renderInlineFormatting(blk.text)}
+            </div>
+          )
+        }
+        if (blk.type === 'ul') {
+          return (
+            <ul key={idx} className="list-disc pl-4 space-y-1">
+              {blk.items.map((item, itemIdx) => (
+                <li key={itemIdx}>{renderInlineFormatting(item)}</li>
+              ))}
+            </ul>
+          )
+        }
+        if (blk.type === 'ol') {
+          return (
+            <ol key={idx} className="list-decimal pl-4 space-y-1">
+              {blk.items.map((item, itemIdx) => (
+                <li key={itemIdx}>{renderInlineFormatting(item)}</li>
+              ))}
+            </ol>
+          )
+        }
+        return <p key={idx}>{renderInlineFormatting(blk.text)}</p>
+      })}
+    </div>
+  )
+}
+
+export default function VoiceAssistant({ initialQuery = null, initialTrigger = null, autoOpen = false }) {
   const [expanded, setExpanded] = useState(autoOpen)
   const { lang, setLang, t } = useI18n()
   const { location } = useLocationContext()
@@ -193,6 +294,8 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
   const analyserRafRef = useRef(null)
   const [errorToast, setErrorToast] = useState(null)
   const errorToastTimerRef = useRef(null)
+  const activeCropContextRef = useRef(null)
+  const lastHandledTriggerTsRef = useRef(null)
 
   const showErrorToast = (msg, autoDismiss = false) => {
     setErrorToast(msg)
@@ -206,19 +309,40 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
   }
 
   useEffect(() => {
-    if (initialQuery) {
+    if (initialTrigger?.prompt) {
+      if (lastHandledTriggerTsRef.current === initialTrigger.timestamp) return
+      lastHandledTriggerTsRef.current = initialTrigger.timestamp
+      const ctx = initialTrigger.context || null
+      activeCropContextRef.current = ctx?.crop_name || ctx?.source === 'crop_profit_engine' ? ctx : null
       setExpanded(true)
-      submitTextInternal(initialQuery, lang)
+      submitTextInternal(initialTrigger.prompt, lang, false, activeCropContextRef.current, false)
+    } else if (initialQuery) {
+      activeCropContextRef.current = null
+      setExpanded(true)
+      submitTextInternal(initialQuery, lang, false, null, false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialQuery])
+  }, [initialQuery, initialTrigger])
 
   useEffect(() => {
     const handleVoiceEvent = (e) => {
-      const prompt = e.detail?.prompt
+      const detail = e.detail || {}
+      const prompt = detail.prompt
       if (prompt) {
+        const hasCropCtx = Boolean(detail.crop_name || detail.source === 'crop_profit_engine')
+        const ctx = hasCropCtx
+          ? {
+              source: detail.source || 'crop_profit_engine',
+              crop_name: detail.crop_name,
+              crop_category: detail.crop_category,
+              soil_type: detail.soil_type,
+              water_requirement: detail.water_requirement,
+              current_crops: detail.current_crops || [],
+            }
+          : null
+        activeCropContextRef.current = ctx
         setExpanded(true)
-        submitTextInternal(prompt, lang)
+        submitTextInternal(prompt, lang, false, ctx, false)
       }
     }
     window.addEventListener('farmAdvisor:voiceQuery', handleVoiceEvent)
@@ -326,7 +450,13 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
   }, [conversation, loading])
 
   // ─── Core: submit text query ────────────────────────────────────────────────
-  const submitTextInternal = async (queryText, currentLang, isRetry = false) => {
+  const submitTextInternal = async (
+    queryText,
+    currentLang,
+    isRetry = false,
+    explicitContext = undefined,
+    isFollowup = true
+  ) => {
     if (!queryText.trim()) return
     abortInFlightRequests()
     const controller = new AbortController()
@@ -335,9 +465,25 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
     if (!isRetry) {
       setConversation(prev => [...prev, { role: 'user', text: queryText }])
     }
+    const baseCropCtx =
+      explicitContext !== undefined ? explicitContext : activeCropContextRef.current
+    const extraContextPayload = baseCropCtx
+      ? {
+          ...baseCropCtx,
+          district: location?.district || location?.location_name || undefined,
+          is_followup: Boolean(isFollowup),
+        }
+      : null
     try {
       const bcpLang = LANG_BCP47[currentLang] || currentLang || 'kn-IN'
-      const r = await voiceApi.textQuery(queryText, bcpLang, AGRICULTURAL_KEYTERMS, location, controller.signal)
+      const r = await voiceApi.textQuery(
+        queryText,
+        bcpLang,
+        AGRICULTURAL_KEYTERMS,
+        location,
+        controller.signal,
+        extraContextPayload
+      )
       if (controller.signal.aborted) return
       const data = r.data
       const responseText = data.reply_text || data.response || data.response_text
@@ -348,6 +494,8 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
       const audioB64 = data.audio_base64 || null
       const audioMime = data.audio_mime || 'audio/wav'
       const successRateCards = Array.isArray(data.success_rate_cards) ? data.success_rate_cards : []
+      const matchedAgronomist = data.matched_agronomist || null
+      const resolvedCropCtx = data.crop_context || extraContextPayload || null
       setApiStatus('live')
 
       const msgId = conversation.length + (isRetry ? 0 : 1)
@@ -412,6 +560,8 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
           audio_b64: audioB64,
           audio_mime: audioMime,
           success_rate_cards: successRateCards,
+          matched_agronomist: matchedAgronomist,
+          crop_context: resolvedCropCtx,
           status: 'live',
           detectedLang: data.language,
         }
@@ -834,6 +984,21 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
     if (location?.lat != null) fd.append('lat', String(location.lat))
     if (location?.lon != null) fd.append('lon', String(location.lon))
     if (location?.location_name) fd.append('location_name', location.location_name)
+    if (activeCropContextRef.current) {
+      const ctx = activeCropContextRef.current
+      if (ctx.source) fd.append('source', ctx.source)
+      if (ctx.crop_name) fd.append('crop_name', ctx.crop_name)
+      if (ctx.crop_category) fd.append('crop_category', ctx.crop_category)
+      if (ctx.soil_type) fd.append('soil_type', ctx.soil_type)
+      if (ctx.water_requirement) fd.append('water_requirement', ctx.water_requirement)
+      if (Array.isArray(ctx.current_crops) && ctx.current_crops.length > 0) {
+        fd.append('current_crops', JSON.stringify(ctx.current_crops))
+      }
+      if (location?.district || location?.location_name) {
+        fd.append('district', location.district || location.location_name)
+      }
+      fd.append('is_followup', 'true')
+    }
 
     try {
       const r = await voiceApi.voiceQuery(fd, controller.signal)
@@ -846,8 +1011,10 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
       }
       const speechText = data.speech_text || responseText
       const audioB64 = data.audio_base64 || null
-      const audioMime = data.audio_mime || 'audio/wav'
+      const audioMime = data.audio_mime || 'audio/mpeg'
       const successRateCards = Array.isArray(data.success_rate_cards) ? data.success_rate_cards : []
+      const matchedAgronomist = data.matched_agronomist || null
+      const resolvedCropCtx = data.crop_context || activeCropContextRef.current || null
       const detectedLang = data.language || LANG_BCP47[lang]
       setApiStatus('live')
 
@@ -918,6 +1085,8 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
           audio_b64: audioB64,
           audio_mime: audioMime,
           success_rate_cards: successRateCards,
+          matched_agronomist: matchedAgronomist,
+          crop_context: resolvedCropCtx,
           status: 'live',
           detectedLang,
         }
@@ -1450,7 +1619,11 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
                           className="mb-1.5 w-full max-h-40 object-cover rounded-xl border border-green-500/40"
                         />
                       )}
-                      <div className="whitespace-pre-wrap">{msg.text}</div>
+                      {msg.role === 'assistant' ? (
+                        <FormattedAssistantText text={msg.text} />
+                      ) : (
+                        <div className="whitespace-pre-wrap">{msg.text}</div>
+                      )}
                       {msg.role === 'assistant' && msg.success_rate_cards?.length > 0 && (
                         <div className="mt-2 space-y-1.5">
                           {msg.success_rate_cards.map((card, cIdx) => {
@@ -1596,6 +1769,89 @@ export default function VoiceAssistant({ initialQuery = null, autoOpen = false }
                             {msg.detectedLang && (
                               <span className="text-[9px] text-gray-400">{msg.detectedLang}</span>
                             )}
+                          </div>
+                        )
+                      })()}
+                      {msg.role === 'assistant' && msg.matched_agronomist && (() => {
+                        const agro = msg.matched_agronomist
+                        const cropCtx = msg.crop_context || activeCropContextRef.current || {}
+                        const targetCrop = cropCtx.crop_name || 'Diversification Crop'
+                        const soilType = cropCtx.soil_type || ''
+                        const districtName =
+                          cropCtx.district ||
+                          location?.district ||
+                          location?.location_name ||
+                          agro.district ||
+                          'Karnataka'
+                        const cleanPhone = String(agro.phone || '').replace(/\s+/g, '')
+                        const waDigits = String(agro.whatsapp_number || cleanPhone).replace(/\D/g, '')
+                        const waPrefill = encodeURIComponent(
+                          `Namaste ${agro.name}, I am exploring ${targetCrop}${soilType ? ` for ${soilType} soil` : ''} in ${districtName} on Farm Advisor. Please advise on cultivation & inputs.`
+                        )
+                        const trackClick = (eventType) => {
+                          analyticsApi.trackDiversificationEventKeepalive({
+                            district: districtName,
+                            soil_type: soilType || undefined,
+                            current_crops: Array.isArray(cropCtx.current_crops) ? cropCtx.current_crops : undefined,
+                            target_crop: targetCrop,
+                            crop_category: cropCtx.crop_category || undefined,
+                            water_requirement: cropCtx.water_requirement || undefined,
+                            event_type: eventType,
+                            agronomist_id: agro.id,
+                          })
+                        }
+                        return (
+                          <div className="mt-2 rounded-xl border border-emerald-200 bg-white p-2.5 shadow-2xs space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
+                                  <UserCheck className="w-3 h-3 shrink-0" />
+                                  <span>
+                                    {lang === 'kn' ? 'ಶಿಫಾರಸು ಮಾಡಿದ ಬೆಳೆ ತಜ್ಞರು' : 'Recommended Crop Specialist'}
+                                  </span>
+                                </div>
+                                <div className="text-xs font-bold text-gray-900 mt-0.5 truncate">
+                                  {agro.name}
+                                </div>
+                                <div className="text-[11px] text-gray-600 leading-snug">
+                                  {agro.specialization_label}
+                                </div>
+                                <div className="text-[10px] text-gray-500 mt-0.5 flex items-center gap-1">
+                                  <MapPin className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
+                                  <span>{agro.district}</span>
+                                  {agro.qualification && (
+                                    <>
+                                      <span>·</span>
+                                      <span className="truncate">{agro.qualification}</span>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {cleanPhone && (
+                                <a
+                                  href={`tel:${cleanPhone}`}
+                                  onClick={() => trackClick('agronomist_call_click')}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors"
+                                >
+                                  <PhoneCall className="w-3 h-3" />
+                                  <span>Call Agronomist</span>
+                                </a>
+                              )}
+                              {waDigits && (
+                                <a
+                                  href={`https://wa.me/${waDigits}?text=${waPrefill}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={() => trackClick('agronomist_whatsapp_click')}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-green-50 hover:bg-green-100 text-green-800 border border-green-300 text-[11px] font-bold transition-colors"
+                                >
+                                  <MessageCircle className="w-3 h-3" />
+                                  <span>WhatsApp</span>
+                                </a>
+                              )}
+                            </div>
                           </div>
                         )
                       })()}

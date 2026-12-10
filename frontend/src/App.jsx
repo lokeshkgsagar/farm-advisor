@@ -196,8 +196,8 @@ function AppContent() {
     setSelectedCommodityModal(commodityName)
   }
 
-  const handleAskVoice = (prompt) => {
-    setVoiceQueryTrigger({ prompt, timestamp: Date.now() })
+  const handleAskVoice = (prompt, context = null) => {
+    setVoiceQueryTrigger({ prompt, context, timestamp: Date.now() })
   }
 
   const handleTabChange = (tabId, options = null) => {
@@ -467,6 +467,7 @@ function AppContent() {
       <Suspense fallback={null}>
         <VoiceAssistant
           initialQuery={voiceQueryTrigger?.prompt}
+          initialTrigger={voiceQueryTrigger}
           autoOpen={!!voiceQueryTrigger}
         />
       </Suspense>

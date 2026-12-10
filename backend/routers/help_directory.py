@@ -61,6 +61,11 @@ class ServiceContactOut(BaseModel):
     verification_status: str = "approved"
     specialization: Optional[str] = None
     qualification_or_reg: Optional[str] = None
+    crop_domains: Optional[List[str]] = None
+    specific_crops: Optional[List[str]] = None
+    whatsapp_number: Optional[str] = None
+    languages: Optional[List[str]] = None
+    is_verified: bool = True
     submitted_by_user_id: Optional[int] = None
     verified_by_admin: Optional[str] = None
     created_at: datetime
@@ -109,6 +114,7 @@ def _create_approved_service_contact(
         specialization=payload.specialization,
         qualification_or_reg=payload.qualification_or_reg,
         verification_status="approved",
+        is_verified=True,
         submitted_by_user_id=current_admin.get("id"),
         verified_by_admin=current_admin["full_name"],
     )
@@ -138,6 +144,7 @@ def _submit_service_contact_application(
         specialization=payload.specialization,
         qualification_or_reg=payload.qualification_or_reg,
         verification_status="pending",
+        is_verified=False,
         submitted_by_user_id=current_provider["id"],
         verified_by_admin=None,
     )

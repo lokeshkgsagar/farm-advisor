@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from routers.auth import get_optional_current_user
-from services import demand_intelligence
+from services import demand_intelligence, diversification_service
 
 router = APIRouter(prefix="/api/insights", tags=["insights"])
 
@@ -49,4 +49,21 @@ def get_demand_radar_insights(
         taluk=taluk,
         days=days,
         seller_user_id=resolved_seller_id,
+    )
+
+
+@router.get("/diversification")
+def get_diversification_insights(
+    district: Optional[str] = Query(None, description="Optional district filter (e.g., Bengaluru, Mysuru, Tumakuru, Shivamogga)"),
+    days: int = Query(30, ge=1, le=180, description="Lookback window in days (default 30)"),
+    db: Session = Depends(get_db),
+):
+    """
+    Return strictly anonymized pre-season crop diversification insights aggregated by district
+    and target_crop, mapped to input_shop_recommendations and machinery_irrigation_recommendations.
+    """
+    return diversification_service.get_diversification_insights(
+        db=db,
+        district=district,
+        days=days,
     )

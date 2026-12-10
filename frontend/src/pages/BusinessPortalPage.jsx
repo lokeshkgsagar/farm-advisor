@@ -743,13 +743,12 @@ export default function BusinessPortalPage({ portalRole = 'shop_owner' }) {
 
       {portalTab === 'ledger' && (
       <>
-      {isShop && (
-        <LocalDemandRadarCard
-          defaultDistrict={form.district || user?.village_or_city || location?.district || 'Hassan'}
-          inventoryVersion={inventoryVersion}
-          onQuickAddToStock={handleQuickAddToStock}
-        />
-      )}
+      <LocalDemandRadarCard
+        defaultDistrict={form.district || user?.village_or_city || location?.district || 'Hassan'}
+        defaultTab={isShop ? 'radar' : 'diversification'}
+        inventoryVersion={inventoryVersion}
+        onQuickAddToStock={isShop ? handleQuickAddToStock : undefined}
+      />
       {/* Live Public Success Rate Card for Service Provider Portal */}
       {!isShop && publicProviderProfile && (
         <div className="bg-white rounded-2xl border border-amber-200 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">

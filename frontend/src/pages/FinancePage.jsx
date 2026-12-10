@@ -209,11 +209,26 @@ export default function FinancePage({ onAskVoice }) {
       .catch(() => {})
   }
 
-  const triggerVoiceWithPrompt = (prompt) => {
+  const inferCropCategory = (cropName) => {
+    const low = String(cropName || '').toLowerCase()
+    if (/pigeon pea|tur|arhar|gram|pulse|moong/.test(low)) return 'pulses'
+    if (/ginger|pepper|turmeric|cardamom|spice/.test(low)) return 'spices'
+    if (/areca|coconut|sugarcane|coffee/.test(low)) return 'plantation'
+    if (/tomato|onion|banana|mango|chilli|pomegranate/.test(low)) return 'horticulture'
+    if (/paddy|rice|maize|corn|ragi|jowar|wheat/.test(low)) return 'cereals'
+    if (/groundnut|soybean|mustard/.test(low)) return 'oilseeds'
+    return 'general'
+  }
+
+  const triggerVoiceWithPrompt = (prompt, context = null) => {
     if (onAskVoice) {
-      onAskVoice(prompt)
+      onAskVoice(prompt, context)
     } else {
-      window.dispatchEvent(new CustomEvent('farmAdvisor:voiceQuery', { detail: { prompt } }))
+      window.dispatchEvent(
+        new CustomEvent('farmAdvisor:voiceQuery', {
+          detail: { prompt, ...(context || {}) },
+        })
+      )
     }
   }
 
@@ -788,7 +803,19 @@ export default function FinancePage({ onAskVoice }) {
                       <div className="pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
                         <span className="text-gray-500">Duration: <strong>{alt.growth_duration_days} days</strong></span>
                         <button
-                          onClick={() => triggerVoiceWithPrompt(`${alt.crop_name} ಬೆಳೆಯ ಕೃಷಿ ವೆಚ್ಚ, ನಿರೀಕ್ಷಿತ ಲಾಭ ಮತ್ತು ನೀರಾವರಿ ಪದ್ಧತಿ ತಿಳಿಸಿ`)}
+                          onClick={() =>
+                            triggerVoiceWithPrompt(
+                              `${alt.crop_name} ಬೆಳೆಯ ಕೃಷಿ ವೆಚ್ಚ, ನಿರೀಕ್ಷಿತ ಲಾಭ ಮತ್ತು ನೀರಾವರಿ ಪದ್ಧತಿ ತಿಳಿಸಿ`,
+                              {
+                                source: 'crop_profit_engine',
+                                crop_name: alt.crop_name,
+                                crop_category: alt.crop_category || inferCropCategory(alt.crop_name),
+                                soil_type: selectedSoil,
+                                water_requirement: alt.water_demand,
+                                current_crops: farmerCrops.map((c) => c.crop_name).filter(Boolean),
+                              }
+                            )
+                          }
                           className="text-emerald-700 font-semibold hover:underline flex items-center gap-1"
                         >
                           Ask Voice Advisor <ArrowRight className="w-3.5 h-3.5" />

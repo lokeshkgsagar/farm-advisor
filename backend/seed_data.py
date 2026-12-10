@@ -2094,67 +2094,234 @@ def seed_service_contacts(db):
         db.commit()
 
     # Seed verified Karnataka Agronomists & Crop Specialists idempotently
-    if db.query(models.ServiceContact).filter(models.ServiceContact.category == "Agronomist").count() == 0:
-        agronomists = [
-            {
-                "name": "Dr. Raghavendra Bhat",
-                "category": "Agronomist",
-                "phone": "+91 94481 73210",
-                "location": "Sagara / Shivamogga",
-                "specialization": "Areca Nut, Pepper, Ginger & Malnad Soil Health",
-                "qualification_or_reg": "Ph.D. Agronomy (UAHS Shivamogga) · KVK Advisor",
-                "notes": "Advises on Koleroga (Mahali) prevention, Bordeaux mixture preparation, ginger rhizome rot management, and lateritic soil pH correction.",
-                "verification_status": "approved",
-                "verified_by_admin": "Platform Admin",
-            },
-            {
-                "name": "Dr. Kavitha Gowda",
-                "category": "Agronomist",
-                "phone": "+91 98454 61920",
-                "location": "Mandya",
-                "specialization": "Paddy, Sugarcane & Cauvery Basin Soil Nutrient Management",
-                "qualification_or_reg": "M.Sc. Soil Science (UAS Bengaluru) · VC Farm Specialist",
-                "notes": "Specialist in paddy blast & BPH control, Soil Health Card NPK calibration, zinc/boron correction, and sugarcane trash mulching.",
-                "verification_status": "approved",
-                "verified_by_admin": "Platform Admin",
-            },
-            {
-                "name": "Prof. Mallikarjuna Swamy",
-                "category": "Agronomist",
-                "phone": "+91 99005 48231",
-                "location": "Mysuru",
-                "specialization": "Plant Pathology, Ginger, Banana & Integrated Pest Control",
-                "qualification_or_reg": "M.Sc. Plant Pathology (KVK Suttur, Mysuru)",
-                "notes": "Field diagnosis of fungal leaf spots, bacterial wilt in ginger/banana, Trichoderma bio-enrichment, and safe pre-harvest intervals.",
-                "verification_status": "approved",
-                "verified_by_admin": "Platform Admin",
-            },
-            {
-                "name": "Smt. Rajeshwari Patil",
-                "category": "Agronomist",
-                "phone": "+91 94489 55104",
-                "location": "Davanagere",
-                "specialization": "Corn (Maize), Paddy & Drip Fertigation Scheduling",
-                "qualification_or_reg": "B.Sc. (Agri) · Dept. of Agriculture Extension Officer (KA-AG-418)",
-                "notes": "Guides Fall Armyworm IPM in maize, hybrid seed selection, DSR paddy weed management, and balanced fertigation schedules.",
-                "verification_status": "approved",
-                "verified_by_admin": "Platform Admin",
-            },
-            {
-                "name": "Dr. Basavaraj Kulkarni",
-                "category": "Agronomist",
-                "phone": "+91 97401 88452",
-                "location": "Belagavi",
-                "specialization": "Soil Health, Black Soil Micronutrients, Corn & Pulses",
-                "qualification_or_reg": "Ph.D. Agronomy (UAS Dharwad) · ICAR-KVK Specialist",
-                "notes": "Expert in Vertisol (black cotton soil) salinity/drainage management, gypsum/compost amendments, maize, and tur/soybean intercropping.",
-                "verification_status": "approved",
-                "verified_by_admin": "Platform Admin",
-            },
-        ]
-        for a in agronomists:
-            db.add(models.ServiceContact(**a))
-        db.commit()
+    seed_crop_specialized_agronomists(db)
+
+
+def seed_crop_specialized_agronomists(db):
+    """
+    Idempotently seed & enrich verified crop-specialized agronomists across domains
+    (pulses, spices, plantation, horticulture, cereals) and Karnataka districts
+    (Bengaluru, Mysuru, Tumakuru, Shivamogga, Mandya, Davanagere, Belagavi).
+    """
+    agronomist_specs = [
+        {
+            "name": "Dr. Raghavendra Bhat",
+            "category": "Agronomist",
+            "phone": "+91 94481 73210",
+            "whatsapp_number": "919448173210",
+            "location": "Sagara / Shivamogga",
+            "specialization": "Areca Nut, Pepper, Ginger & Malnad Soil Health",
+            "qualification_or_reg": "Ph.D. Agronomy (UAHS Shivamogga) · KVK Advisor",
+            "notes": "Advises on Koleroga (Mahali) prevention, Bordeaux mixture preparation, ginger rhizome rot management, and lateritic soil pH correction.",
+            "crop_domains": ["plantation", "spices"],
+            "specific_crops": ["Areca Nut", "Black Pepper", "Ginger", "Cardamom"],
+            "languages": ["kn", "en"],
+            "verification_status": "approved",
+            "is_verified": True,
+            "verified_by_admin": "Platform Admin",
+        },
+        {
+            "name": "Dr. Kavitha Gowda",
+            "category": "Agronomist",
+            "phone": "+91 98454 61920",
+            "whatsapp_number": "919845461920",
+            "location": "Mandya",
+            "specialization": "Paddy, Sugarcane & Cauvery Basin Soil Nutrient Management",
+            "qualification_or_reg": "M.Sc. Soil Science (UAS Bengaluru) · VC Farm Specialist",
+            "notes": "Specialist in paddy blast & BPH control, Soil Health Card NPK calibration, zinc/boron correction, and sugarcane trash mulching.",
+            "crop_domains": ["cereals", "plantation"],
+            "specific_crops": ["Paddy", "Sugarcane", "Ragi"],
+            "languages": ["kn", "en"],
+            "verification_status": "approved",
+            "is_verified": True,
+            "verified_by_admin": "Platform Admin",
+        },
+        {
+            "name": "Prof. Mallikarjuna Swamy",
+            "category": "Agronomist",
+            "phone": "+91 99005 48231",
+            "whatsapp_number": "919900548231",
+            "location": "Mysuru",
+            "specialization": "Plant Pathology, Ginger, Banana & Integrated Pest Control",
+            "qualification_or_reg": "M.Sc. Plant Pathology (KVK Suttur, Mysuru)",
+            "notes": "Field diagnosis of fungal leaf spots, bacterial wilt in ginger/banana, Trichoderma bio-enrichment, and safe pre-harvest intervals.",
+            "crop_domains": ["spices", "horticulture"],
+            "specific_crops": ["Ginger", "Turmeric", "Banana", "Tomato", "Onion"],
+            "languages": ["kn", "en"],
+            "verification_status": "approved",
+            "is_verified": True,
+            "verified_by_admin": "Platform Admin",
+        },
+        {
+            "name": "Smt. Rajeshwari Patil",
+            "category": "Agronomist",
+            "phone": "+91 94489 55104",
+            "whatsapp_number": "919448955104",
+            "location": "Davanagere",
+            "specialization": "Corn (Maize), Paddy & Drip Fertigation Scheduling",
+            "qualification_or_reg": "B.Sc. (Agri) · Dept. of Agriculture Extension Officer (KA-AG-418)",
+            "notes": "Guides Fall Armyworm IPM in maize, hybrid seed selection, DSR paddy weed management, and balanced fertigation schedules.",
+            "crop_domains": ["cereals", "oilseeds"],
+            "specific_crops": ["Maize", "Paddy", "Groundnut"],
+            "languages": ["kn", "en"],
+            "verification_status": "approved",
+            "is_verified": True,
+            "verified_by_admin": "Platform Admin",
+        },
+        {
+            "name": "Dr. Basavaraj Kulkarni",
+            "category": "Agronomist",
+            "phone": "+91 97401 88452",
+            "whatsapp_number": "919740188452",
+            "location": "Belagavi",
+            "specialization": "Soil Health, Black Soil Micronutrients, Corn & Pulses",
+            "qualification_or_reg": "Ph.D. Agronomy (UAS Dharwad) · ICAR-KVK Specialist",
+            "notes": "Expert in Vertisol (black cotton soil) salinity/drainage management, gypsum/compost amendments, maize, and tur/soybean intercropping.",
+            "crop_domains": ["pulses", "cereals", "oilseeds"],
+            "specific_crops": ["Pigeon Pea", "Maize", "Groundnut", "Cotton"],
+            "languages": ["kn", "en", "mr"],
+            "verification_status": "approved",
+            "is_verified": True,
+            "verified_by_admin": "Platform Admin",
+        },
+        {
+            "name": "Dr. Anand Kumar M.",
+            "category": "Agronomist",
+            "phone": "+91 98451 22410",
+            "whatsapp_number": "919845122410",
+            "location": "Bengaluru",
+            "specialization": "Pulses (Pigeon Pea / Tur Dal), Dryland Agronomy & Bio-Fertilizers",
+            "qualification_or_reg": "Ph.D. Agronomy (GKVK UAS Bengaluru) · Pulse Mission Advisor",
+            "notes": "Specializes in BRG-4/BRG-5 Pigeon Pea, Rhizobium seed treatment, intercropping with Ragi/Maize, and drought-resilient soil moisture conservation.",
+            "crop_domains": ["pulses", "cereals"],
+            "specific_crops": ["Pigeon Pea", "Tur Dal", "Bengal Gram", "Ragi", "Groundnut"],
+            "languages": ["kn", "en", "hi"],
+            "verification_status": "approved",
+            "is_verified": True,
+            "verified_by_admin": "Platform Admin",
+        },
+        {
+            "name": "Dr. Suma N.",
+            "category": "Agronomist",
+            "phone": "+91 94483 67120",
+            "whatsapp_number": "919448367120",
+            "location": "Tumakuru",
+            "specialization": "Pulses, Groundnut & Rainfed Drip Diversification",
+            "qualification_or_reg": "M.Sc. Agronomy (KVK Konehalli, Tumakuru)",
+            "notes": "Guides Tumakuru red-soil farmers transitioning from low-margin crops into Pigeon Pea, Groundnut, and micro-irrigated horticulture.",
+            "crop_domains": ["pulses", "oilseeds"],
+            "specific_crops": ["Pigeon Pea", "Groundnut", "Green Gram"],
+            "languages": ["kn", "en"],
+            "verification_status": "approved",
+            "is_verified": True,
+            "verified_by_admin": "Platform Admin",
+        },
+        {
+            "name": "Dr. Chandrashekarappa K.",
+            "category": "Agronomist",
+            "phone": "+91 98804 51930",
+            "whatsapp_number": "919880451930",
+            "location": "Tumakuru",
+            "specialization": "Plantation Crops (Coconut, Areca Nut) & Drip Fertigation",
+            "qualification_or_reg": "Ph.D. Horticulture (IIHR / KVK Tumakuru)",
+            "notes": "Expert in Coconut & Areca Nut rejuvenation, Black Pepper intercropping in coconut gardens, and automated drip venturi fertigation.",
+            "crop_domains": ["plantation", "spices", "horticulture"],
+            "specific_crops": ["Areca Nut", "Coconut", "Black Pepper", "Mango"],
+            "languages": ["kn", "en"],
+            "verification_status": "approved",
+            "is_verified": True,
+            "verified_by_admin": "Platform Admin",
+        },
+        {
+            "name": "Dr. Meenakshi Deshpande",
+            "category": "Agronomist",
+            "phone": "+91 99001 34890",
+            "whatsapp_number": "919900134890",
+            "location": "Bengaluru",
+            "specialization": "Horticulture (Tomato, Onion, Banana, Mango) & Protected Cultivation",
+            "qualification_or_reg": "Ph.D. Vegetable Science (ICAR-IIHR Hesaraghatta, Bengaluru)",
+            "notes": "Advises on Arka Rakshak tomato drip + plastic mulch packages, early/late blight IPM, onion curing, and tissue-culture banana nutrition.",
+            "crop_domains": ["horticulture"],
+            "specific_crops": ["Tomato", "Onion", "Banana", "Mango", "Chilli"],
+            "languages": ["kn", "en", "hi"],
+            "verification_status": "approved",
+            "is_verified": True,
+            "verified_by_admin": "Platform Admin",
+        },
+        {
+            "name": "Dr. Venkatesh Murthy",
+            "category": "Agronomist",
+            "phone": "+91 94480 91234",
+            "whatsapp_number": "919448091234",
+            "location": "Mysuru",
+            "specialization": "Horticulture, Plantation Intercrops & Post-Harvest Grading",
+            "qualification_or_reg": "M.Sc. Horticulture (UHS Bagalkot · Mysuru Extension)",
+            "notes": "Supports Mysuru farmers adopting high-ROI Banana, Tomato, Onion, and Mango orchards with drip & fertigation schedules.",
+            "crop_domains": ["horticulture", "plantation"],
+            "specific_crops": ["Banana", "Tomato", "Onion", "Mango", "Sugarcane"],
+            "languages": ["kn", "en"],
+            "verification_status": "approved",
+            "is_verified": True,
+            "verified_by_admin": "Platform Admin",
+        },
+        {
+            "name": "Dr. Shivakumar Gowda",
+            "category": "Agronomist",
+            "phone": "+91 97412 50891",
+            "whatsapp_number": "919741250891",
+            "location": "Shivamogga",
+            "specialization": "Cereals (Paddy, Maize), Pulses & Malnad Crop Rotation",
+            "qualification_or_reg": "M.Sc. Agronomy (UAHS Navile, Shivamogga)",
+            "notes": "Guides Shivamogga farmers on alternate wetting & drying (AWD) paddy, sweet corn rotation, and pulse intercropping.",
+            "crop_domains": ["cereals", "pulses", "horticulture"],
+            "specific_crops": ["Paddy", "Maize", "Pigeon Pea", "Tomato"],
+            "languages": ["kn", "en"],
+            "verification_status": "approved",
+            "is_verified": True,
+            "verified_by_admin": "Platform Admin",
+        },
+        {
+            "name": "Dr. Nagarajappa H.",
+            "category": "Agronomist",
+            "phone": "+91 98457 88321",
+            "whatsapp_number": "919845788321",
+            "location": "Bengaluru",
+            "specialization": "Cereals, Millets (Ragi, Maize) & Black Pepper Spices",
+            "qualification_or_reg": "Ph.D. Agronomy (UAS Bengaluru · Dryland & Spice Cell)",
+            "notes": "Specializes in hybrid maize, high-yield Ragi, and intercropped Black Pepper / Ginger spice plots across Bengaluru Rural & Urban.",
+            "crop_domains": ["cereals", "spices", "plantation"],
+            "specific_crops": ["Maize", "Paddy", "Ragi", "Black Pepper", "Ginger"],
+            "languages": ["kn", "en"],
+            "verification_status": "approved",
+            "is_verified": True,
+            "verified_by_admin": "Platform Admin",
+        },
+    ]
+
+    existing_rows = (
+        db.query(models.ServiceContact)
+        .filter(models.ServiceContact.category == "Agronomist")
+        .all()
+    )
+    by_name = {row.name.strip().lower(): row for row in existing_rows if row.name}
+
+    for spec in agronomist_specs:
+        existing = by_name.get(spec["name"].strip().lower())
+        if existing is not None:
+            if not existing.crop_domains:
+                existing.crop_domains = spec["crop_domains"]
+            if not existing.specific_crops:
+                existing.specific_crops = spec["specific_crops"]
+            if not existing.whatsapp_number:
+                existing.whatsapp_number = spec["whatsapp_number"]
+            if not existing.languages:
+                existing.languages = spec["languages"]
+            if existing.is_verified is None:
+                existing.is_verified = True
+        else:
+            db.add(models.ServiceContact(**spec))
+
+    db.commit()
 
 
 def seed_vet_doctors(db):

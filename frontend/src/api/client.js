@@ -392,6 +392,40 @@ export const insightsApi = {
         ...(seller_user_id ? { seller_user_id } : {}),
       },
     }),
+  getDiversificationInsights: ({ district, days = 30 } = {}) =>
+    api.get('/insights/diversification', {
+      params: {
+        ...(district && district !== 'ALL' ? { district } : {}),
+        days,
+      },
+    }),
+}
+
+export const analyticsApi = {
+  trackDiversificationEvent: (payload) =>
+    api.post('/analytics/diversification-event', payload),
+  trackDiversificationEventKeepalive: (payload) => {
+    try {
+      const base = API_BASE_URL.endsWith('/api') ? API_BASE_URL : `${API_BASE_URL}/api`
+      const token =
+        typeof window !== 'undefined' ? localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) : null
+      const headers = {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      }
+      if (typeof fetch === 'function') {
+        return fetch(`${base}/analytics/diversification-event`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+          keepalive: true,
+        }).catch(() => {})
+      }
+    } catch {
+      // Ignore keepalive beacon errors
+    }
+    return Promise.resolve()
+  },
 }
 
 export const livestockPetsApi = {
@@ -410,7 +444,7 @@ export const livestockPetsApi = {
 
 export const voiceApi = {
   getLanguages: () => api.get('/voice/languages'),
-  textQuery: (text, language, keyterms, location = null, signal = undefined) => api.post('/voice/text-query', {
+  textQuery: (text, language, keyterms, location = null, signal = undefined, extraContext = null) => api.post('/voice/text-query', {
     text,
     language,
     keyterms: keyterms || [
@@ -420,6 +454,8 @@ export const voiceApi = {
     ...(location?.lat != null ? { lat: location.lat } : {}),
     ...(location?.lon != null ? { lon: location.lon } : {}),
     ...(location?.location_name ? { location_name: location.location_name } : {}),
+    ...(location?.district ? { district: location.district } : {}),
+    ...(extraContext && typeof extraContext === 'object' ? extraContext : {}),
   }, { timeout: 60000, ...(signal ? { signal } : {}) }),
   voiceQuery: (formData, signal = undefined) => api.post('/voice/query', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },

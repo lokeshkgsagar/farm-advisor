@@ -16,6 +16,7 @@ from database import engine, SessionLocal
 from services import agmarknet, demand_intelligence
 from routers import (
     admin,
+    analytics,
     auth,
     business_portal,
     commodities,
@@ -134,6 +135,7 @@ app.include_router(alerts.router)
 app.include_router(success_rates.router)
 app.include_router(business_portal.router)
 app.include_router(insights.router)
+app.include_router(analytics.router)
 
 
 # WhatsApp Cloud API Webhook & Local Simulation

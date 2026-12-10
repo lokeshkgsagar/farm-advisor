@@ -12,7 +12,7 @@ import re
 import time
 from collections import OrderedDict
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional
 
 import edge_tts
 import httpx
@@ -25,7 +25,7 @@ import location_service
 import models
 import success_rate_service
 from routers import business_portal
-from services import demand_intelligence
+from services import demand_intelligence, diversification_service
 
 logger = logging.getLogger("voice")
 
@@ -702,6 +702,7 @@ def _call_gemini_with_tools(
     prefetched_success_cards: Optional[list] = None,
     scan_context: Optional[str] = None,
     session_district: Optional[str] = None,
+    diversification_context: Optional[str] = None,
 ) -> tuple[str, list]:
     """
     Send farmer query (text or raw audio bytes) to live Google Gemini
@@ -749,10 +750,12 @@ def _call_gemini_with_tools(
     pure_script_rule = language_config.build_pure_script_prompt_rule(norm_lang)
     pure_script_block = f"\n{pure_script_rule}" if pure_script_rule else ""
     session_context_block = ""
-    if scan_context or session_district:
+    if scan_context or session_district or diversification_context:
         ctx_parts = []
         if session_district:
             ctx_parts.append(f"Farmer District: {session_district}")
+        if diversification_context:
+            ctx_parts.append(f"Crop Diversification Context: {diversification_context}")
         if scan_context:
             ctx_parts.append(
                 "Recent WhatsApp Image Scan Context (use this to answer follow-up questions about "
@@ -1726,6 +1729,14 @@ class TextQueryRequest(BaseModel):
     lon: Optional[float] = None
     location_name: Optional[str] = None
     user_id: Optional[str] = None
+    source: Optional[str] = None
+    crop_name: Optional[str] = None
+    crop_category: Optional[str] = None
+    soil_type: Optional[str] = None
+    water_requirement: Optional[str] = None
+    current_crops: Optional[List[str]] = None
+    district: Optional[str] = None
+    is_followup: Optional[bool] = False
 
 
 @router.get("/languages")
@@ -1866,6 +1877,14 @@ async def process_voice_or_text(
     skip_tts: bool = False,
     scan_context: Optional[str] = None,
     session_district: Optional[str] = None,
+    source: Optional[str] = None,
+    crop_name: Optional[str] = None,
+    crop_category: Optional[str] = None,
+    soil_type: Optional[str] = None,
+    water_requirement: Optional[str] = None,
+    current_crops: Optional[List[str]] = None,
+    district: Optional[str] = None,
+    is_followup: bool = False,
 ) -> dict:
     active_keyterms = keyterms or AGRICULTURAL_KEYTERMS
     transcript = (query_text or "").strip()
@@ -1944,6 +1963,29 @@ async def process_voice_or_text(
     prefetched_cards = detected_sr["cards"] if detected_sr else []
     success_rate_cards = list(prefetched_cards)
 
+    effective_crop: Optional[str] = None
+    effective_category: Optional[str] = crop_category
+    if crop_name or source == "crop_profit_engine":
+        effective_crop, effective_category = diversification_service.detect_crop_from_query(
+            transcript,
+            fallback_crop=crop_name,
+            fallback_category=crop_category,
+        )
+
+    effective_district = district or session_district or resolved["location_name"]
+    diversification_ctx_parts = []
+    if effective_crop:
+        diversification_ctx_parts.append(f"Target crop={effective_crop}")
+    if effective_category:
+        diversification_ctx_parts.append(f"Category={effective_category}")
+    if soil_type:
+        diversification_ctx_parts.append(f"Soil={soil_type}")
+    if water_requirement:
+        diversification_ctx_parts.append(f"Water requirement={water_requirement}")
+    if current_crops:
+        diversification_ctx_parts.append(f"Current crops={', '.join(current_crops)}")
+    diversification_context_str = "; ".join(diversification_ctx_parts) if diversification_ctx_parts else None
+
     # Step 3: Live Gemini Reasoning (with grounded fallback for success-rate queries if quota hits)
     if not config.has_gemini():
         if prefetched_cards:
@@ -1971,6 +2013,7 @@ async def process_voice_or_text(
                     prefetched_cards,
                     scan_context,
                     session_district,
+                    diversification_context_str,
                 ),
                 timeout=95.0,
             )
@@ -2009,6 +2052,33 @@ async def process_voice_or_text(
         )
         tts_status = "live" if raw_tts_status == "edge_tts" else raw_tts_status
 
+    matched_agronomist = None
+    if effective_crop:
+        div_db = _get_db_session()
+        try:
+            matched_agronomist = diversification_service.match_crop_agronomist(
+                db=div_db,
+                crop_name=effective_crop,
+                crop_category=effective_category,
+                district=effective_district,
+            )
+            diversification_service.log_diversification_signal(
+                db=div_db,
+                district=effective_district,
+                soil_type=soil_type,
+                current_crops=current_crops,
+                target_crop=effective_crop,
+                crop_category=effective_category,
+                water_requirement=water_requirement,
+                event_type="followup_question" if is_followup else "voice_advisor_click",
+                agronomist_id=matched_agronomist["id"] if matched_agronomist else None,
+                user_id=user_id,
+            )
+        except Exception as exc:
+            logger.warning("[Voice Diversification] Failed matching/logging diversification signal: %s", exc)
+        finally:
+            div_db.close()
+
     elapsed_total = time.perf_counter() - t_start
     logger.info(
         "[Voice Pipeline] Finished in %.2fs: stt=%s, llm=%s, tts=%s, lang=%s, loc=%s, sr_cards=%d",
@@ -2031,6 +2101,20 @@ async def process_voice_or_text(
         },
         "status": "live",
         "success_rate_cards": success_rate_cards,
+        "matched_agronomist": matched_agronomist,
+        "crop_context": (
+            {
+                "source": source,
+                "crop_name": effective_crop,
+                "crop_category": effective_category,
+                "soil_type": soil_type,
+                "water_requirement": water_requirement,
+                "current_crops": current_crops or [],
+                "district": diversification_service.normalize_district_name(effective_district),
+            }
+            if effective_crop
+            else None
+        ),
         "pipeline": {
             "stt": stt_status,
             "llm": llm_status,
@@ -2050,6 +2134,14 @@ async def voice_query(
     lon: Optional[float] = Form(None),
     location_name: Optional[str] = Form(None),
     user_id: Optional[str] = Form(None),
+    source: Optional[str] = Form(None),
+    crop_name: Optional[str] = Form(None),
+    crop_category: Optional[str] = Form(None),
+    soil_type: Optional[str] = Form(None),
+    water_requirement: Optional[str] = Form(None),
+    current_crops: Optional[str] = Form(None),
+    district: Optional[str] = Form(None),
+    is_followup: bool = Form(False),
 ):
     """
     Full live voice pipeline:
@@ -2071,6 +2163,15 @@ async def voice_query(
         except Exception:
             parsed_keyterms = [k.strip() for k in keyterms.split(",") if k.strip()]
 
+    parsed_current_crops = None
+    if current_crops:
+        try:
+            loaded = json.loads(current_crops)
+            if isinstance(loaded, list):
+                parsed_current_crops = [str(c).strip() for c in loaded if str(c).strip()]
+        except Exception:
+            parsed_current_crops = [c.strip() for c in current_crops.split(",") if c.strip()]
+
     try:
         res = await process_voice_or_text(
             query_text=None,
@@ -2082,6 +2183,14 @@ async def voice_query(
             lon=lon,
             location_name=location_name,
             user_id=user_id,
+            source=source,
+            crop_name=crop_name,
+            crop_category=crop_category,
+            soil_type=soil_type,
+            water_requirement=water_requirement,
+            current_crops=parsed_current_crops,
+            district=district,
+            is_followup=is_followup,
         )
         if res.get("status") == "live":
             background_tasks.add_task(
@@ -2115,6 +2224,14 @@ async def text_query(req: TextQueryRequest, background_tasks: BackgroundTasks):
             lon=req.lon,
             location_name=req.location_name,
             user_id=req.user_id,
+            source=req.source,
+            crop_name=req.crop_name,
+            crop_category=req.crop_category,
+            soil_type=req.soil_type,
+            water_requirement=req.water_requirement,
+            current_crops=req.current_crops,
+            district=req.district,
+            is_followup=bool(req.is_followup),
         )
         if res.get("status") == "live":
             background_tasks.add_task(
@@ -2148,6 +2265,14 @@ async def voice_query_alt(req: TextQueryRequest, background_tasks: BackgroundTas
             lon=req.lon,
             location_name=req.location_name,
             user_id=req.user_id,
+            source=req.source,
+            crop_name=req.crop_name,
+            crop_category=req.crop_category,
+            soil_type=req.soil_type,
+            water_requirement=req.water_requirement,
+            current_crops=req.current_crops,
+            district=req.district,
+            is_followup=bool(req.is_followup),
         )
         if res.get("status") == "live":
             background_tasks.add_task(
