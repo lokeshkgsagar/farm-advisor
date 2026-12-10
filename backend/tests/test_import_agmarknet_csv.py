@@ -336,3 +336,95 @@ def test_karnataka_district_aliases_and_paddy_merge_dedup(tmp_path):
             db.close()
     finally:
         engine.dispose()
+
+
+def test_paddy_price_bounds_and_variety_normalization(tmp_path):
+    """Paddy CSV import rejects <1200 or >4800 prices, purges invalid DB rows, and normalizes all Paddy varieties."""
+    variety_cases = [
+        ("Paddy", "Common Paddy"),
+        ("Common", "Common Paddy"),
+        ("Other", "Common Paddy"),
+        ("Paddy Medium", "Paddy Medium"),
+        ("Paddy RNR new", "RNR Paddy"),
+        ("Sona", "Sona"),
+        ("Sona Mahsuri", "Sona Masuri"),
+        ("Paddy fine", "Paddy Fine"),
+        ("Paddy Dappa", "Paddy Dappa"),
+        ("Sanna Bhatta", "Sanna Bhatta"),
+        ("Hassan Dappa", "Hassan Dappa"),
+        ("Kaveri Sona", "Kaveri Sona"),
+        ("I.R. 64", "IR-64"),
+        ("Jaya", "Jaya"),
+        ("Paddy Coarse", "Paddy Coarse"),
+        ("Putta - Bhatta ( White rice)", "Putta Bhatta"),
+    ]
+    for raw_var, expected_var in variety_cases:
+        assert agmarknet.normalize_variety("Paddy (Fine)", raw_var) == expected_var
+    assert agmarknet.normalize_variety("Paddy (Fine)", "api") is None
+
+    csv_file = tmp_path / "paddy_bounds.csv"
+    csv_file.write_text(
+        CSV_HEADER
+        # Out-of-bounds Paddy rows -> must be rejected
+        + "01/12/2026,Paddy(Common),2,Bengaluru,FAQ,Bengaluru APMC,9000,8500,8750,Karnataka,Paddy\n"
+        + "01/12/2026,Paddy(Common),2,Bidar,FAQ,Bidar APMC,7000,6500,6800,Karnataka,Sona\n"
+        + "01/12/2026,Paddy(Common),2,Raichur,FAQ,Sindhanur APMC,6000,5600,5800,Karnataka,Sona\n"
+        + "01/12/2026,Paddy(Common),2,Davangere,FAQ,Harihara APMC,24000,2400,24000,Karnataka,Paddy RNR new\n"
+        + "01/12/2026,Paddy(Common),2,Koppal,FAQ,Gangavathi APMC,250,150,200,Karnataka,Paddy Medium\n"
+        + "01/12/2026,Paddy(Common),2,Yadgiri,FAQ,Shorapur APMC,2650,1100,2215,Karnataka,Sona\n"
+        + "01/12/2026,Paddy(Common),2,Mandya,FAQ,Maddur APMC,26000,2300,2370,Karnataka,Paddy\n"
+        # Valid Paddy rows -> must be kept and normalized
+        + "02/12/2026,Paddy(Common),2,Raichur,FAQ,Sindhanur APMC,2950,2400,2750,Karnataka,Sona\n"
+        + "02/12/2026,Paddy(Common),2,Raichur,FAQ,Sindhanur APMC,2600,2200,2450,Karnataka,Paddy RNR new\n"
+        + "02/12/2026,Paddy(Common),2,Raichur,FAQ,Sindhanur APMC,2500,2100,2320,Karnataka,Other\n"
+        + "02/12/2026,Paddy(Common),2,Raichur,FAQ,Sindhanur APMC,3100,2500,2850,Karnataka,Putta - Bhatta ( White rice)\n",
+        encoding="utf-8",
+    )
+
+    records, stats = importer.load_and_deduplicate_csvs(tmp_path)
+    assert stats["total_rows_read"] == 11
+    assert stats["invalid_skipped"] == 7
+    assert stats["unique_rows"] == 4
+    assert {r["variety"] for r in records} == {"Sona", "RNR Paddy", "Common Paddy", "Putta Bhatta"}
+    for r in records:
+        assert 1200.0 <= r["min_price_inr"] <= r["modal_price_inr"] <= r["max_price_inr"] <= 4800.0
+
+    # Verify purge_invalid_paddy_price_rows removes existing out-of-bounds DB rows
+    db_file = tmp_path / "paddy_purge.db"
+    db_url = f"sqlite:///{db_file.as_posix()}"
+    engine = create_engine(db_url, connect_args={"check_same_thread": False})
+    models.Base.metadata.create_all(bind=engine)
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    db = SessionLocal()
+    try:
+        for idx, (mkt, dist, bad_modal) in enumerate([
+            ("Bengaluru APMC", "Bengaluru", 8750.0),
+            ("Bidar APMC", "Bidar", 6800.0),
+            ("Sindhanur APMC", "Raichur", 5800.0),
+            ("Harihara APMC", "Davanagere", 24000.0),
+            ("Gangavathi APMC", "Koppal", 200.0),
+        ]):
+            db.add(
+                models.MarketPriceHistory(
+                    commodity="Paddy (Fine)",
+                    variety="Sona",
+                    market_name=mkt,
+                    district=dist,
+                    state="Karnataka",
+                    arrival_date=date(2026, 11, 10 + idx),
+                    year=2026,
+                    month=11,
+                    modal_price_inr=bad_modal,
+                    min_price_inr=bad_modal,
+                    max_price_inr=bad_modal,
+                    source="agmarknet_live",
+                    recorded_at=utc_now(),
+                )
+            )
+        db.commit()
+        purged = agmarknet.purge_invalid_paddy_price_rows(db)
+        assert purged == 5
+        assert db.query(models.MarketPriceHistory).count() == 0
+    finally:
+        db.close()
+        engine.dispose()

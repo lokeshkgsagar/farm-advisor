@@ -585,6 +585,13 @@ def train_all_from_session(
     grouped_varieties: Dict[Tuple[str, str, str], List[Any]] = {}
     for r in rows:
         canon_comm = agmarknet.resolve_canonical_commodity(r.commodity)
+        if not agmarknet.is_valid_commodity_price_bounds(
+            canon_comm,
+            min_price=getattr(r, "min_price_inr", None),
+            modal_price=getattr(r, "modal_price_inr", None),
+            max_price=getattr(r, "max_price_inr", None),
+        ):
+            continue
         grouped.setdefault((r.state, canon_comm), []).append(r)
         norm_var = agmarknet.normalize_variety(canon_comm, getattr(r, "variety", None))
         if norm_var:
@@ -703,11 +710,8 @@ def _merge_forecast_artifacts(
     for comm, vmap in (fresh.get("varieties") or {}).items():
         if not isinstance(vmap, dict):
             continue
-        target_vmap = merged_varieties.setdefault(comm, {})
-        for var_name, entry in vmap.items():
-            prev = target_vmap.get(var_name)
-            if prev is None or int(entry.get("months_count") or 0) >= int(prev.get("months_count") or 0):
-                target_vmap[var_name] = entry
+        # Replace stale variety map for freshly trained commodities so renamed/normalized varieties don't duplicate
+        merged_varieties[comm] = dict(vmap)
 
     merged_v_by_state = {
         st: {comm: dict(vmap) for comm, vmap in cmap.items() if isinstance(vmap, dict)}
@@ -721,11 +725,7 @@ def _merge_forecast_artifacts(
         for comm, vmap in cmap.items():
             if not isinstance(vmap, dict):
                 continue
-            comm_target = st_target.setdefault(comm, {})
-            for var_name, entry in vmap.items():
-                prev = comm_target.get(var_name)
-                if prev is None or int(entry.get("months_count") or 0) >= int(prev.get("months_count") or 0):
-                    comm_target[var_name] = entry
+            st_target[comm] = dict(vmap)
 
     existing_skipped = {
         (s.get("state"), s.get("commodity")): s

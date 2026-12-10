@@ -2065,3 +2065,115 @@ def test_relative_median_outlier_guard_across_low_and_high_value_crops(markets_t
         assert 1000.0 <= pt["max_price_inr"] <= 3500.0
 
 
+def test_paddy_outlier_bounds_and_mandi_varieties_endpoint(markets_test_env, monkeypatch):
+    """Paddy prices outside ₹1,200–₹4,800/q are rejected and real normalized Paddy varieties appear in drill-down."""
+    from datetime import timedelta
+
+    client, SessionMaker = markets_test_env
+    monkeypatch.setattr(config, "DATA_GOV_API_KEY", "test-paddy-key")
+
+    # 1. Live ingest rejects out-of-bounds Paddy records (200, 5800, 6800, 8750, 24000)
+    bad_ingest = client.post(
+        "/api/markets/ingest-agmarknet",
+        json={
+            "state": "Karnataka",
+            "records": [
+                {"state": "Karnataka", "district": "Bengaluru", "market": "Bengaluru APMC", "commodity": "Paddy(Common)", "variety": "Paddy", "arrival_date": "07/12/2026", "min_price": "8500", "max_price": "9000", "modal_price": "8750"},
+                {"state": "Karnataka", "district": "Bidar", "market": "Bidar APMC", "commodity": "Paddy(Common)", "variety": "Sona", "arrival_date": "07/12/2026", "min_price": "6500", "max_price": "7000", "modal_price": "6800"},
+                {"state": "Karnataka", "district": "Raichur", "market": "Sindhanur APMC", "commodity": "Paddy(Common)", "variety": "Sona", "arrival_date": "07/12/2026", "min_price": "5600", "max_price": "6000", "modal_price": "5800"},
+                {"state": "Karnataka", "district": "Davanagere", "market": "Harihara APMC", "commodity": "Paddy(Common)", "variety": "Paddy RNR new", "arrival_date": "07/12/2026", "min_price": "2400", "max_price": "24000", "modal_price": "24000"},
+                {"state": "Karnataka", "district": "Koppal", "market": "Gangavathi APMC", "commodity": "Paddy(Common)", "variety": "Paddy Medium", "arrival_date": "07/12/2026", "min_price": "150", "max_price": "250", "modal_price": "200"},
+            ],
+        },
+        headers={"X-Sync-Key": "test-paddy-key"},
+    )
+    assert bad_ingest.status_code == 200
+    assert bad_ingest.json()["synced_count"] == 0
+
+    # 2. Seed pre-existing out-of-bounds DB rows + valid multi-variety Paddy rows for Gangavathi APMC
+    db = SessionMaker()
+    try:
+        for idx, (mkt, dist, bad_p) in enumerate([
+            ("Bengaluru APMC", "Bengaluru", 8750.0),
+            ("Bidar APMC", "Bidar", 6800.0),
+            ("Sindhanur APMC", "Raichur", 5800.0),
+            ("Harihara APMC", "Davanagere", 24000.0),
+            ("Karkala APMC", "Udupi", 200.0),
+        ]):
+            db.add(
+                models.MarketPriceHistory(
+                    commodity="Paddy (Fine)",
+                    variety="Common Paddy",
+                    market_name=mkt,
+                    district=dist,
+                    state="Karnataka",
+                    arrival_date=date(2026, 12, 5 + (idx % 2)),
+                    year=2026,
+                    month=12,
+                    modal_price_inr=bad_p,
+                    min_price_inr=bad_p,
+                    max_price_inr=bad_p,
+                    source="agmarknet_official_csv",
+                    recorded_at=utc_now(),
+                )
+            )
+
+        sample_varieties = [
+            ("Paddy Medium", 2450.0),
+            ("Paddy RNR new", 2680.0),
+            ("Sona", 2790.0),
+            ("Sanna Bhatta", 2950.0),
+            ("Paddy", 2320.0),
+            ("Sona Mahsuri", 2810.0),
+            ("I.R. 64", 2290.0),
+        ]
+        for day_off in range(5):
+            d = date(2026, 12, 1) + timedelta(days=day_off)
+            for raw_var, base_p in sample_varieties:
+                db.add(
+                    models.MarketPriceHistory(
+                        commodity="Paddy (Fine)",
+                        variety=raw_var,
+                        market_name="Gangavathi APMC",
+                        district="Koppal",
+                        state="Karnataka",
+                        arrival_date=d,
+                        year=d.year,
+                        month=d.month,
+                        modal_price_inr=base_p + day_off * 10.0,
+                        min_price_inr=base_p - 150.0,
+                        max_price_inr=base_p + 200.0,
+                        source="agmarknet_official_csv",
+                        recorded_at=utc_now(),
+                    )
+                )
+        db.commit()
+    finally:
+        db.close()
+
+    # Cross-Mandi Comparison excludes Bengaluru(8750), Bidar(6800), Sindhanur(5800), Harihara(24000), Karkala(200)
+    l1_resp = client.get("/api/markets/paddy/mandis")
+    assert l1_resp.status_code == 200
+    l1 = l1_resp.json()
+    assert [m["market_name"] for m in l1["mandis"]] == ["Gangavathi APMC"]
+    assert 1200.0 <= l1["mandis"][0]["modal_price"] <= 4800.0
+
+    # Level 2 returns all normalized real Paddy varieties with min/modal/max prices
+    l2_resp = client.get("/api/markets/paddy/mandis/gangavathi-apmc/varieties")
+    assert l2_resp.status_code == 200
+    l2 = l2_resp.json()
+    returned_vars = {v["variety"]: v for v in l2["varieties"]}
+    for expected_v in ("Paddy Medium", "RNR Paddy", "Sona", "Sanna Bhatta", "Common Paddy", "Sona Masuri", "IR-64"):
+        assert expected_v in returned_vars
+        assert 1200.0 <= returned_vars[expected_v]["min_price"] <= returned_vars[expected_v]["modal_price"] <= returned_vars[expected_v]["max_price"] <= 4800.0
+
+    # Level 3 drill-down works on normalized variety slug (e.g. rnr-paddy, common-paddy)
+    l3_resp = client.get("/api/markets/paddy/mandis/gangavathi-apmc/varieties/rnr-paddy")
+    assert l3_resp.status_code == 200
+    l3 = l3_resp.json()
+    assert l3["has_data"] is True
+    assert l3["variety"] == "RNR Paddy"
+    assert len(l3["series_1y"]) == 5
+    assert len(l3["history_30d"]) == 5
+
+

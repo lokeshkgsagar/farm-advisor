@@ -14,18 +14,45 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import sys
 from typing import List, Optional
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 SCRIPT_PATH = Path(__file__).resolve()
 BACKEND_DIR = SCRIPT_PATH.parent.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(BACKEND_DIR / ".env")
+except ImportError:
+    pass
+
+import database  # noqa: E402
 from scripts import import_agmarknet_arecanut_csvs as csv_importer  # noqa: E402
+from services import agmarknet  # noqa: E402
 
 DEFAULT_PADDY_CSV_DIR = BACKEND_DIR / "data" / "paddy"
+
+
+def purge_out_of_bounds_paddy_rows(database_url: Optional[str] = None) -> int:
+    """Purge existing Paddy rows outside ₹1,200–₹4,800/q from the configured database."""
+    raw_url = (database_url or os.getenv("DATABASE_URL") or "").strip()
+    resolved_url = database.normalize_database_url(raw_url)
+    engine = create_engine(resolved_url, **database.build_engine_kwargs(resolved_url))
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    db = SessionLocal()
+    try:
+        return agmarknet.purge_invalid_paddy_price_rows(db)
+    finally:
+        db.close()
+        engine.dispose()
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -47,6 +74,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="Parse and print summary without DB writes")
     args = parser.parse_args(argv)
 
+    purged_count = 0
+    if not args.dry_run:
+        purged_count = purge_out_of_bounds_paddy_rows(database_url=args.database_url or None)
+
     summary = csv_importer.import_csv_directory(
         path=Path(args.path),
         database_url=args.database_url or None,
@@ -60,6 +91,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         f"dialect={summary['database_dialect']} | dry_run={summary['dry_run']}"
     )
     print(
+        f"  Purged invalid DB  : {purged_count}\n"
         f"  Total rows read    : {summary['total_rows_read']}\n"
         f"  Total rows imported: {summary['total_rows_imported']}\n"
         f"  Unique rows parsed : {summary['unique_rows']}\n"

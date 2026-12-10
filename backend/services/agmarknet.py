@@ -101,6 +101,15 @@ MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "O
 
 ARECA_NUT_COMMODITY_NAME = "Areca Nut"
 ARECA_NUT_LEGACY_NAMES: Tuple[str, ...] = ("Areca Nut", "Areca Nut (Chali)")
+PADDY_COMMODITY_NAME = "Paddy (Fine)"
+PADDY_DB_NAMES: Tuple[str, ...] = (
+    "Paddy (Fine)",
+    "Paddy",
+    "Paddy(Common)",
+    "Paddy(Dhan)(Common)",
+)
+PADDY_MIN_PRICE_INR = 1200.0
+PADDY_MAX_PRICE_INR = 4800.0
 OUTLIER_MAX_RATIO = 3.5
 OUTLIER_MIN_RATIO = 0.2
 INVALID_VARIETY_TOKENS = {
@@ -124,9 +133,31 @@ def _commodity_db_names(canonical: str) -> Tuple[str, ...]:
     """Return DB commodity names matching canonical (includes legacy Areca Nut (Chali) and Paddy aliases)."""
     if canonical == ARECA_NUT_COMMODITY_NAME:
         return ARECA_NUT_LEGACY_NAMES
-    if canonical == "Paddy (Fine)":
-        return ("Paddy (Fine)", "Paddy")
+    if canonical == PADDY_COMMODITY_NAME:
+        return PADDY_DB_NAMES
     return (canonical,)
+
+
+def is_valid_commodity_price_bounds(
+    canonical: str,
+    min_price: Optional[float] = None,
+    modal_price: Optional[float] = None,
+    max_price: Optional[float] = None,
+) -> bool:
+    """Enforce realistic per-quintal bounds for Paddy (₹1,200–₹4,800/q) and positive prices otherwise."""
+    if modal_price is None or float(modal_price) <= 0:
+        return False
+    is_paddy = canonical in PADDY_DB_NAMES or "paddy" in str(canonical or "").lower()
+    if not is_paddy:
+        return True
+    modal_val = float(modal_price)
+    if modal_val < PADDY_MIN_PRICE_INR or modal_val > PADDY_MAX_PRICE_INR:
+        return False
+    if min_price is not None and float(min_price) < PADDY_MIN_PRICE_INR:
+        return False
+    if max_price is not None and float(max_price) > PADDY_MAX_PRICE_INR:
+        return False
+    return True
 
 
 KARNATAKA_DISTRICT_ALIASES: Dict[str, str] = {
@@ -202,6 +233,10 @@ def _sanitize_commodity_prices(
     if modal_val <= 0:
         return None
 
+    is_paddy = canonical in PADDY_DB_NAMES or "paddy" in str(canonical or "").lower()
+    if is_paddy and (modal_val < PADDY_MIN_PRICE_INR or modal_val > PADDY_MAX_PRICE_INR):
+        return None
+
     if ref_median is not None and ref_median > 0:
         upper = ref_median * OUTLIER_MAX_RATIO
         lower = ref_median * OUTLIER_MIN_RATIO
@@ -225,6 +260,9 @@ def _sanitize_commodity_prices(
         max_val = modal_val
     if min_val < modal_val * OUTLIER_MIN_RATIO or min_val > modal_val * OUTLIER_MAX_RATIO:
         min_val = modal_val
+
+    if is_paddy and (min_val < PADDY_MIN_PRICE_INR or max_val > PADDY_MAX_PRICE_INR):
+        return None
 
     if min_val > max_val:
         min_val, max_val = max_val, min_val
@@ -392,12 +430,89 @@ def normalize_areca_variety(raw_variety: Optional[str]) -> Optional[str]:
     return orig[:100]
 
 
+PADDY_VARIETY_ALIASES: Dict[str, str] = {
+    "paddy": "Common Paddy",
+    "common": "Common Paddy",
+    "other": "Common Paddy",
+    "paddy(common)": "Common Paddy",
+    "paddy (common)": "Common Paddy",
+    "common paddy": "Common Paddy",
+    "paddy medium": "Paddy Medium",
+    "medium": "Paddy Medium",
+    "paddy rnr new": "RNR Paddy",
+    "rnr paddy": "RNR Paddy",
+    "rnr": "RNR Paddy",
+    "paddy rnr old": "RNR Paddy (Old)",
+    "rnr paddy (old)": "RNR Paddy (Old)",
+    "sona": "Sona",
+    "sona mahsuri": "Sona Masuri",
+    "sona masuri": "Sona Masuri",
+    "sona masoori": "Sona Masuri",
+    "sona masuri (old)": "Sona Masuri (Old)",
+    "sona masuri new": "Sona Masuri (New)",
+    "paddy fine": "Paddy Fine",
+    "fine": "Paddy Fine",
+    "paddy dappa": "Paddy Dappa",
+    "sanna bhatta": "Sanna Bhatta",
+    "hassan dappa": "Hassan Dappa",
+    "kaveri sona": "Kaveri Sona",
+    "i.r. 64": "IR-64",
+    "ir 64": "IR-64",
+    "ir-64": "IR-64",
+    "ir64": "IR-64",
+    "i.r. 20": "IR-20",
+    "ir 20": "IR-20",
+    "ir-20": "IR-20",
+    "i.r. 50": "IR-50",
+    "ir 50": "IR-50",
+    "ir-50": "IR-50",
+    "jaya": "Jaya",
+    "paddy coarse": "Paddy Coarse",
+    "coarse": "Paddy Coarse",
+    "putta - bhatta (white rice)": "Putta Bhatta",
+    "putta - bhatta ( white rice)": "Putta Bhatta",
+    "putta bhatta": "Putta Bhatta",
+    "paddy jyoti": "Paddy Jyoti",
+    "paddy malnad gidda": "Paddy Malnad Gidda",
+    "rajahamsa": "Rajahamsa",
+    "padma": "Padma",
+    "hansa": "Hansa",
+    "rajbhog": "Rajbhog",
+    "1001": "1001",
+}
+
+
+def normalize_paddy_variety(raw_variety: Optional[str]) -> Optional[str]:
+    """Normalize Karnataka Paddy variety strings (maps Common/Other/Paddy -> Common Paddy, rejects junk like 'api')."""
+    if raw_variety is None:
+        return None
+    orig = re.sub(r"\s+", " ", str(raw_variety).strip())
+    if not orig:
+        return None
+    low = orig.lower()
+    compact = re.sub(r"\s*\(\s*", " (", low)
+    compact = re.sub(r"\(\s+", "(", compact)
+    compact = re.sub(r"\s+\)", ")", compact)
+
+    if compact in PADDY_VARIETY_ALIASES:
+        return PADDY_VARIETY_ALIASES[compact]
+    if low in PADDY_VARIETY_ALIASES:
+        return PADDY_VARIETY_ALIASES[low]
+    if low in INVALID_VARIETY_TOKENS or len(low) <= 1:
+        return None
+    if not any(ch.isalnum() for ch in low):
+        return None
+    return orig[:100]
+
+
 def normalize_variety(commodity: str, raw_variety: Optional[str]) -> Optional[str]:
-    """Normalize commodity variety; uses Malnad catalog for Areca Nut and filters junk tokens."""
+    """Normalize commodity variety; uses Malnad catalog for Areca Nut, Paddy catalog for Paddy, and filters junk tokens."""
     if raw_variety is None:
         return None
     if commodity in ARECA_NUT_LEGACY_NAMES:
         return normalize_areca_variety(raw_variety)
+    if commodity in PADDY_DB_NAMES or "paddy" in str(commodity or "").lower():
+        return normalize_paddy_variety(raw_variety)
     cleaned = re.sub(r"\s+", " ", str(raw_variety).strip())
     low = cleaned.lower()
     if not cleaned or low in INVALID_VARIETY_TOKENS or len(low) <= 1:
@@ -627,6 +742,76 @@ def purge_synthetic_market_price_history(db: Session) -> int:
     db.query(models.SeasonalHistoricalPrice).delete(synchronize_session=False)
     if deleted:
         logger.info("[Agmarknet] Purged %d synthetic MarketPriceHistory rows", deleted)
+    db.commit()
+    return int(deleted or 0)
+
+
+def purge_invalid_paddy_price_rows(db: Session) -> int:
+    """
+    Delete out-of-bounds Karnataka Paddy rows (< ₹1,200 or > ₹4,800/q) from history and cache tables,
+    and normalize legacy Paddy variety/district names in existing MarketPriceHistory rows.
+    """
+    deleted = (
+        db.query(models.MarketPriceHistory)
+        .filter(
+            models.MarketPriceHistory.commodity.in_(PADDY_DB_NAMES),
+            (
+                (models.MarketPriceHistory.modal_price_inr < PADDY_MIN_PRICE_INR)
+                | (models.MarketPriceHistory.modal_price_inr > PADDY_MAX_PRICE_INR)
+                | (models.MarketPriceHistory.min_price_inr < PADDY_MIN_PRICE_INR)
+                | (models.MarketPriceHistory.max_price_inr > PADDY_MAX_PRICE_INR)
+            ),
+        )
+        .delete(synchronize_session=False)
+    )
+    db.query(models.MandiPriceCache).filter(
+        models.MandiPriceCache.commodity.in_(PADDY_DB_NAMES),
+        (
+            (models.MandiPriceCache.modal_price < PADDY_MIN_PRICE_INR)
+            | (models.MandiPriceCache.modal_price > PADDY_MAX_PRICE_INR)
+            | (models.MandiPriceCache.min_price < PADDY_MIN_PRICE_INR)
+            | (models.MandiPriceCache.max_price > PADDY_MAX_PRICE_INR)
+        ),
+    ).delete(synchronize_session=False)
+    db.query(models.MandiPrice).filter(
+        models.MandiPrice.commodity_name.in_(PADDY_DB_NAMES),
+        (
+            (models.MandiPrice.modal_price < PADDY_MIN_PRICE_INR)
+            | (models.MandiPrice.modal_price > PADDY_MAX_PRICE_INR)
+            | (models.MandiPrice.min_price < PADDY_MIN_PRICE_INR)
+            | (models.MandiPrice.max_price > PADDY_MAX_PRICE_INR)
+        ),
+    ).delete(synchronize_session=False)
+    db.flush()
+
+    # Normalize existing Paddy variety & district spellings without violating unique index
+    remaining_rows = (
+        db.query(models.MarketPriceHistory)
+        .filter(models.MarketPriceHistory.commodity.in_(PADDY_DB_NAMES))
+        .all()
+    )
+    existing_keys = {
+        (r.commodity, r.state, r.market_name, r.arrival_date, r.variety or "")
+        for r in remaining_rows
+    }
+    for r in remaining_rows:
+        norm_dist = normalize_district(r.district, fallback=r.district or "Bengaluru Urban")
+        if norm_dist and r.district != norm_dist:
+            r.district = norm_dist
+        cur_var = r.variety or ""
+        norm_var = normalize_paddy_variety(cur_var) or ""
+        if cur_var != norm_var:
+            target_key = (r.commodity, r.state, r.market_name, r.arrival_date, norm_var)
+            if target_key in existing_keys:
+                db.delete(r)
+                deleted = int(deleted or 0) + 1
+            else:
+                existing_keys.discard((r.commodity, r.state, r.market_name, r.arrival_date, cur_var))
+                r.variety = norm_var
+                existing_keys.add(target_key)
+
+    if deleted:
+        logger.info("[Agmarknet] Purged %d out-of-bounds/duplicate Paddy MarketPriceHistory rows", deleted)
     db.commit()
     return int(deleted or 0)
 
@@ -1235,10 +1420,14 @@ def ingest_agmarknet_records(
         modal_p = _parse_price(rec.get("modal_price"))
         if modal_p is None:
             continue
-        min_p = _parse_price(rec.get("min_price")) or modal_p
-        max_p = _parse_price(rec.get("max_price")) or modal_p
+        raw_min_p = _parse_price(rec.get("min_price"))
+        raw_max_p = _parse_price(rec.get("max_price"))
+        min_p = raw_min_p if raw_min_p is not None else modal_p
+        max_p = raw_max_p if raw_max_p is not None else modal_p
         if min_p > max_p:
             min_p, max_p = max_p, min_p
+        if not is_valid_commodity_price_bounds(canonical, min_price=min_p, modal_price=modal_p, max_price=max_p):
+            continue
 
         rec_state = str(rec.get("state") or state).strip() or state
         market = str(rec.get("market") or rec.get("apmc") or f"{rec_state} APMC").strip()
@@ -1669,6 +1858,9 @@ def import_agmarknet_csv(
         max_p = _parse_price(raw_max) or modal_p
         if min_p > max_p:
             min_p, max_p = max_p, min_p
+        if not is_valid_commodity_price_bounds(canonical, min_price=min_p, modal_price=modal_p, max_price=max_p):
+            skipped_count += 1
+            continue
 
         raw_date = _pick_csv_field(
             norm_row,

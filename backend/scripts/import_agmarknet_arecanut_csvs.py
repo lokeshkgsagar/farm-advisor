@@ -157,6 +157,14 @@ def load_and_deduplicate_csvs(
             ) or modal_p
             if min_p > max_p:
                 min_p, max_p = max_p, min_p
+            if not agmarknet.is_valid_commodity_price_bounds(
+                canonical_comm,
+                min_price=min_p,
+                modal_price=modal_p,
+                max_price=max_p,
+            ):
+                invalid_skipped += 1
+                continue
 
             state = _pick_field(norm_row, "state", "state name") or "Karnataka"
             market_name = _pick_field(norm_row, "market", "market name", "apmc")
