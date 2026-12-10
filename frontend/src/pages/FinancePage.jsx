@@ -1,23 +1,46 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import {
   Wallet, DollarSign, TrendingUp, TrendingDown, Plus, Trash2,
   Calendar, Layers, CheckCircle2, AlertTriangle, ArrowRight,
   ShieldCheck, Droplets, SunMedium, Landmark, Award, BookOpen,
   PieChart as PieIcon, BarChart3, HelpCircle, FileText, ChevronRight,
-  PiggyBank, Star, Sparkles, X
+  PiggyBank, Star, Sparkles, X, Camera, Mic, Square, Loader2, Volume2
 } from 'lucide-react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   Legend, ResponsiveContainer, Cell
 } from 'recharts'
-import { financeApi, successRatesApi } from '../api/client'
+import { financeApi, successRatesApi, ledgerApi, voiceApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
+import { useLocationContext } from '../context/LocationContext'
+import { compressImage } from '../utils/compressImage'
+import {
+  isMobileOrTouchDevice,
+  getAudioFileExtension,
+  createAudioMediaRecorder,
+  requestMicrophoneStream,
+  formatMicError,
+} from '../utils/audioCapture'
 import MoneyManagementTab from '../components/MoneyManagementTab'
 import RateReviewModal from '../components/RateReviewModal'
 import SuccessRateBadge from '../components/SuccessRateBadge'
 
+const LANG_BCP47 = {
+  kn: 'kn-IN',
+  hi: 'hi-IN',
+  ta: 'ta-IN',
+  te: 'te-IN',
+  mr: 'mr-IN',
+  ml: 'ml-IN',
+  bn: 'bn-IN',
+  gu: 'gu-IN',
+  pa: 'pa-IN',
+  en: 'en-IN',
+}
+
 export default function FinancePage({ onAskVoice }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
+  const { location } = useLocationContext()
   const [activeSubTab, setActiveSubTab] = useState('balancesheet') // 'balancesheet', 'comparator', 'advisory', 'wealth'
   
   // Ledger / Balance Sheet State
@@ -50,6 +73,26 @@ export default function FinancePage({ onAskVoice }) {
     product_or_provider_name: '',
   })
   const [addingEntry, setAddingEntry] = useState(false)
+  const [detectedProducts, setDetectedProducts] = useState([])
+  const [unreadableCount, setUnreadableCount] = useState(0)
+  const [usedPhotoScan, setUsedPhotoScan] = useState(false)
+  const [usedVoice, setUsedVoice] = useState(false)
+  const [scanningPhoto, setScanningPhoto] = useState(false)
+  const [scanNotice, setScanNotice] = useState(null)
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false)
+  const [transcribingVoice, setTranscribingVoice] = useState(false)
+  const [voiceTranscript, setVoiceTranscript] = useState('')
+  const [expenseSavedToast, setExpenseSavedToast] = useState(null)
+
+  const photoInputRef = useRef(null)
+  const voiceRecorderRef = useRef(null)
+  const voiceStreamRef = useRef(null)
+  const voiceChunksRef = useRef([])
+  const voiceSpeechRef = useRef(null)
+  const voiceBrowserTranscriptRef = useRef('')
+  const wantVoiceRecordRef = useRef(false)
+  const voiceCancelledRef = useRef(false)
+  const confirmAudioRef = useRef(null)
 
   // Crop Comparator State
   const [selectedSoil, setSelectedSoil] = useState('Red Sandy Loam')
@@ -128,20 +171,339 @@ export default function FinancePage({ onAskVoice }) {
   const isEquipmentOrServiceSubcat =
     newEntry.entry_type === 'expense' && EQUIPMENT_SUBCATEGORIES.includes(newEntry.sub_category)
 
+  const bcpLang = LANG_BCP47[lang] || 'en-IN'
+
+  const resetCaptureState = () => {
+    setDetectedProducts([])
+    setUnreadableCount(0)
+    setUsedPhotoScan(false)
+    setUsedVoice(false)
+    setScanningPhoto(false)
+    setScanNotice(null)
+    setVoiceTranscript('')
+    setIsRecordingVoice(false)
+    setTranscribingVoice(false)
+    wantVoiceRecordRef.current = false
+  }
+
+  const speakExpenseConfirmation = async (amountVal, cropVal, productsList) => {
+    const names = (productsList || []).map((p) => p.product_name).filter(Boolean).slice(0, 4).join(', ')
+    if (!names) return
+    const amtFormatted = Number(amountVal || 0).toLocaleString('en-IN')
+    const confirmText =
+      lang === 'kn'
+        ? `${cropVal} ಬೆಳೆಗೆ ${amtFormatted} ರೂಪಾಯಿ ಉಳಿಸಲಾಗಿದೆ — ${names} ಪತ್ತೆಯಾಗಿದೆ.`
+        : `Saved ₹${amtFormatted} for ${cropVal} — detected ${names}.`
+    setExpenseSavedToast(confirmText)
+    setTimeout(() => setExpenseSavedToast(null), 6000)
+
+    const fallbackBrowserSpeak = () => {
+      try {
+        if (typeof window !== 'undefined' && window.speechSynthesis) {
+          window.speechSynthesis.cancel()
+          const utter = new SpeechSynthesisUtterance(confirmText)
+          utter.lang = bcpLang
+          window.speechSynthesis.speak(utter)
+        }
+      } catch {
+        // ignore browser speech errors
+      }
+    }
+
+    try {
+      const ttsRes = await voiceApi.tts(confirmText, bcpLang)
+      const b64 = ttsRes?.data?.audio_base64
+      const mime = ttsRes?.data?.audio_mime || 'audio/mpeg'
+      if (!b64) {
+        fallbackBrowserSpeak()
+        return
+      }
+      const binary = atob(b64)
+      const bytes = new Uint8Array(binary.length)
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+      const blob = new Blob([bytes], { type: mime })
+      const url = URL.createObjectURL(blob)
+      if (confirmAudioRef.current) {
+        try {
+          confirmAudioRef.current.pause()
+        } catch {
+          // ignore
+        }
+      }
+      const audio = new Audio(url)
+      confirmAudioRef.current = audio
+      audio.onended = () => {
+        try {
+          URL.revokeObjectURL(url)
+        } catch {
+          // ignore
+        }
+      }
+      audio.play().catch(() => {
+        try {
+          URL.revokeObjectURL(url)
+        } catch {
+          // ignore
+        }
+        fallbackBrowserSpeak()
+      })
+    } catch {
+      fallbackBrowserSpeak()
+    }
+  }
+
+  const handleGroupPhotoSelected = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setScanningPhoto(true)
+    setScanNotice(null)
+    try {
+      // Compress at high label readability (max 1600px, JPEG quality 0.85)
+      const compressed = await compressImage(file, { maxDimension: 1600, quality: 0.85 })
+      const fd = new FormData()
+      fd.append('file', compressed, compressed.name || 'products.jpg')
+      fd.append('language', bcpLang)
+      if (newEntry.crop_tag && newEntry.crop_tag !== 'General/Household') {
+        fd.append('crop_name', newEntry.crop_tag)
+      }
+      if (location?.district || location?.location_name) {
+        fd.append('district', location.district || location.location_name)
+      }
+      const res = await ledgerApi.scanProducts(fd)
+      const data = res?.data || {}
+      const prods = Array.isArray(data.detected_products) ? data.detected_products : []
+      const unclear = Number(data.unreadable_count || 0)
+
+      setDetectedProducts(prods)
+      setUnreadableCount(unclear)
+      setUsedPhotoScan(true)
+
+      setNewEntry((prev) => {
+        const next = { ...prev, entry_type: 'expense' }
+        if (data.detected_total_amount && Number(data.detected_total_amount) > 0) {
+          next.amount = String(data.detected_total_amount)
+        }
+        if (!prev.description?.trim() && prods.length > 0) {
+          next.description = prods.map((p) => p.product_name).join(', ')
+        }
+        if (prods.some((p) => ['fertilizer', 'pesticide', 'fungicide', 'herbicide', 'bio_input'].includes(p.category))) {
+          next.sub_category = 'Fertilizers'
+        } else if (prods.some((p) => p.category === 'seed')) {
+          next.sub_category = 'Seeds & Nursery'
+        }
+        return next
+      })
+
+      if (unclear > 0) {
+        setScanNotice({
+          type: 'warning',
+          text: `${prods.length} product${prods.length === 1 ? '' : 's'} detected, ${unclear} label unclear — tap 📷 to retake or keep saved.`,
+        })
+      } else if (prods.length > 0) {
+        setScanNotice({
+          type: 'success',
+          text: data.summary_text || `${prods.length} product(s) detected and added below.`,
+        })
+      } else {
+        setScanNotice({
+          type: 'warning',
+          text: data.summary_text || 'No clear product labels detected — tap 📷 to retake or enter manually.',
+        })
+      }
+    } catch (err) {
+      setScanNotice({
+        type: 'error',
+        text: err?.response?.data?.detail || 'Could not scan product photo. Please try again or enter manually.',
+      })
+    } finally {
+      setScanningPhoto(false)
+    }
+  }
+
+  const applyParsedVoiceExpense = async (transcriptText) => {
+    const clean = (transcriptText || '').trim()
+    if (!clean) return
+    setVoiceTranscript(clean)
+    setUsedVoice(true)
+    try {
+      const res = await ledgerApi.parseVoiceExpense(clean, bcpLang)
+      const parsed = res?.data || {}
+      setNewEntry((prev) => {
+        const next = { ...prev, entry_type: 'expense' }
+        if (parsed.total_amount != null && Number(parsed.total_amount) > 0) {
+          next.amount = String(parsed.total_amount)
+        }
+        if (parsed.crop_name) {
+          next.crop_tag = parsed.crop_name
+        }
+        if (parsed.category && ['cultivation', 'irrigation', 'harvest', 'household'].includes(parsed.category)) {
+          next.category = parsed.category
+        }
+        if (!prev.description?.trim()) {
+          next.description = clean
+        }
+        if (parsed.notes && !prev.notes?.trim()) {
+          next.notes = parsed.notes
+        }
+        return next
+      })
+    } catch {
+      setNewEntry((prev) => ({
+        ...prev,
+        description: prev.description?.trim() ? prev.description : clean,
+      }))
+    }
+  }
+
+  const stopVoiceExpenseRecording = () => {
+    wantVoiceRecordRef.current = false
+    setIsRecordingVoice(false)
+    try {
+      voiceSpeechRef.current?.stop?.()
+    } catch {
+      // ignore
+    }
+    voiceSpeechRef.current = null
+    if (voiceRecorderRef.current && voiceRecorderRef.current.state !== 'inactive') {
+      try {
+        voiceRecorderRef.current.stop()
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  const startVoiceExpenseRecording = async () => {
+    if (isRecordingVoice) {
+      stopVoiceExpenseRecording()
+      return
+    }
+    if (transcribingVoice) return
+    setScanNotice(null)
+    voiceCancelledRef.current = false
+    wantVoiceRecordRef.current = true
+    setIsRecordingVoice(true)
+    voiceChunksRef.current = []
+    voiceBrowserTranscriptRef.current = ''
+
+    const isMobile = isMobileOrTouchDevice()
+    const SpeechRecognition =
+      typeof window !== 'undefined' &&
+      (window.SpeechRecognition || window.webkitSpeechRecognition)
+    if (!isMobile && SpeechRecognition) {
+      try {
+        const rec = new SpeechRecognition()
+        rec.continuous = true
+        rec.interimResults = true
+        rec.lang = bcpLang
+        rec.onresult = (ev) => {
+          let combined = ''
+          for (let i = 0; i < ev.results.length; i++) combined += ev.results[i][0].transcript
+          voiceBrowserTranscriptRef.current = combined.trim()
+        }
+        rec.onerror = () => {}
+        rec.start()
+        voiceSpeechRef.current = rec
+      } catch {
+        voiceSpeechRef.current = null
+      }
+    }
+
+    try {
+      const stream = await requestMicrophoneStream(isMobile)
+      if (!wantVoiceRecordRef.current || voiceCancelledRef.current) {
+        stream.getTracks().forEach((tr) => tr.stop())
+        return
+      }
+      voiceStreamRef.current = stream
+      const { recorder, preferredMimeType } = createAudioMediaRecorder(stream)
+      voiceRecorderRef.current = recorder
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0 && !voiceCancelledRef.current) {
+          voiceChunksRef.current.push(ev.data)
+        }
+      }
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((tr) => tr.stop())
+        if (voiceStreamRef.current === stream) voiceStreamRef.current = null
+        if (voiceRecorderRef.current === recorder) voiceRecorderRef.current = null
+        if (voiceCancelledRef.current) return
+
+        const browserTxt = voiceBrowserTranscriptRef.current.trim()
+        const mime = recorder.mimeType || preferredMimeType || 'audio/webm'
+        const blob = new Blob(voiceChunksRef.current, { type: mime })
+        setTranscribingVoice(true)
+        try {
+          let finalTranscript = browserTxt
+          if (blob.size > 0) {
+            const ext = getAudioFileExtension(blob.type)
+            const fd = new FormData()
+            fd.append('audio', blob, `expense.${ext}`)
+            fd.append('language', bcpLang)
+            if (browserTxt) fd.append('browser_transcript', browserTxt)
+            const sttRes = await voiceApi.stt(fd)
+            finalTranscript = (sttRes?.data?.transcript || browserTxt || '').trim()
+          }
+          if (finalTranscript) {
+            await applyParsedVoiceExpense(finalTranscript)
+          } else {
+            setScanNotice({ type: 'warning', text: 'Could not hear amount or crop clearly. Please speak again.' })
+          }
+        } catch (err) {
+          if (browserTxt) {
+            await applyParsedVoiceExpense(browserTxt)
+          } else {
+            setScanNotice({
+              type: 'error',
+              text: formatMicError(err, 'Voice transcription failed. Please type amount & crop.'),
+            })
+          }
+        } finally {
+          setTranscribingVoice(false)
+        }
+      }
+      recorder.start()
+    } catch (err) {
+      wantVoiceRecordRef.current = false
+      setIsRecordingVoice(false)
+      setScanNotice({
+        type: 'error',
+        text: formatMicError(err, 'Microphone access unavailable.'),
+      })
+    }
+  }
+
   const handleAddEntry = (e) => {
     e.preventDefault()
     if (!newEntry.amount || isNaN(parseFloat(newEntry.amount))) return
     setAddingEntry(true)
+    const entrySource =
+      usedPhotoScan && usedVoice
+        ? 'photo_and_voice'
+        : usedPhotoScan
+        ? 'photo_scan'
+        : usedVoice
+        ? 'voice'
+        : 'manual'
     const payload = {
       ...newEntry,
       amount: parseFloat(newEntry.amount),
       entity_id: newEntry.entity_id ? Number(newEntry.entity_id) : null,
       product_or_provider_name: newEntry.product_or_provider_name?.trim() || null,
+      detected_products: detectedProducts,
+      unreadable_count: unreadableCount,
+      entry_source: entrySource,
+      district: location?.district || location?.location_name || undefined,
     }
+    const savedProductsSnapshot = [...detectedProducts]
     financeApi.addLedgerEntry(payload)
       .then((res) => {
         setShowAddModal(false)
         setAddingEntry(false)
+        if (savedProductsSnapshot.length > 0 && payload.entry_type === 'expense') {
+          speakExpenseConfirmation(payload.amount, payload.crop_tag, savedProductsSnapshot)
+        }
         if (res.data?.is_review_eligible) {
           const matchedEntity = catalogEntities.find(
             (c) => String(c.id) === String(res.data.entity_id || payload.entity_id)
@@ -169,6 +531,7 @@ export default function FinancePage({ onAskVoice }) {
           entity_id: '',
           product_or_provider_name: '',
         })
+        resetCaptureState()
         fetchLedger()
       })
       .catch(() => setAddingEntry(false))
@@ -252,7 +615,10 @@ export default function FinancePage({ onAskVoice }) {
 
         {activeSubTab === 'balancesheet' && (
           <button
-            onClick={() => setShowAddModal(true)}
+            onClick={() => {
+              resetCaptureState()
+              setShowAddModal(true)
+            }}
             className="flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-all"
           >
             <Plus className="w-4 h-4" />
@@ -260,6 +626,22 @@ export default function FinancePage({ onAskVoice }) {
           </button>
         )}
       </div>
+
+      {expenseSavedToast && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-2 text-xs text-emerald-900 font-semibold shadow-2xs">
+          <div className="flex items-center gap-2">
+            <Volume2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>{expenseSavedToast}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setExpenseSavedToast(null)}
+            className="text-emerald-700 hover:text-emerald-900 font-bold px-1"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* SUB-TABS NAVIGATION */}
       <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar border-b border-gray-200">
@@ -599,6 +981,19 @@ export default function FinancePage({ onAskVoice }) {
                               {e.product_or_provider_name && (
                                 <div className="text-[10px] text-emerald-700 font-semibold truncate">
                                   🔗 {e.product_or_provider_name}
+                                </div>
+                              )}
+                              {Array.isArray(e.detected_products) && e.detected_products.length > 0 && (
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  {e.detected_products.map((prod, pIdx) => (
+                                    <span
+                                      key={pIdx}
+                                      title={prod.active_ingredient || prod.category || prod.product_name}
+                                      className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[10px] font-semibold text-emerald-800"
+                                    >
+                                      {prod.product_name}
+                                    </span>
+                                  ))}
                                 </div>
                               )}
                             </td>
@@ -1000,13 +1395,139 @@ export default function FinancePage({ onAskVoice }) {
          ========================================================================= */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-gray-100 pb-2">
               <h3 className="font-bold text-gray-900 text-base">Record Farm Transaction</h3>
-              <button onClick={() => setShowAddModal(false)} className="text-gray-400 hover:text-gray-600">✕</button>
+              <button
+                type="button"
+                onClick={() => {
+                  resetCaptureState()
+                  setShowAddModal(false)
+                }}
+                className="text-gray-400 hover:text-gray-600"
+              >
+                ✕
+              </button>
             </div>
 
             <form onSubmit={handleAddEntry} className="space-y-3 text-xs">
+              {newEntry.entry_type === 'expense' && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-2.5">
+                  <div className="text-[11px] font-bold text-emerald-900">
+                    Quick Photo &amp; Voice Expense Capture
+                  </div>
+                  <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={handleGroupPhotoSelected}
+                    className="hidden"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => photoInputRef.current?.click()}
+                      disabled={scanningPhoto || isRecordingVoice}
+                      className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-900 font-bold text-xs transition-colors disabled:opacity-50"
+                    >
+                      {scanningPhoto ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
+                          <span>Scanning…</span>
+                        </>
+                      ) : (
+                        <>
+                          <Camera className="w-4 h-4 text-emerald-700" />
+                          <span>📷 Snap All Products</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={startVoiceExpenseRecording}
+                      disabled={scanningPhoto || transcribingVoice}
+                      className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border font-bold text-xs transition-colors disabled:opacity-50 ${
+                        isRecordingVoice
+                          ? 'bg-red-600 hover:bg-red-700 border-red-700 text-white animate-pulse'
+                          : 'bg-white hover:bg-indigo-50 border-indigo-300 text-indigo-900'
+                      }`}
+                    >
+                      {transcribingVoice ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin text-indigo-700" />
+                          <span>Parsing…</span>
+                        </>
+                      ) : isRecordingVoice ? (
+                        <>
+                          <Square className="w-3.5 h-3.5 fill-current" />
+                          <span>Stop Voice</span>
+                        </>
+                      ) : (
+                        <>
+                          <Mic className="w-4 h-4 text-indigo-700" />
+                          <span>🎙️ Speak Total &amp; Crop</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {voiceTranscript && (
+                    <div className="text-[11px] bg-white border border-indigo-200 rounded-lg px-2.5 py-1.5 text-indigo-900">
+                      <span className="font-bold">Heard:</span> “{voiceTranscript}”
+                    </div>
+                  )}
+
+                  {scanNotice && (
+                    <div
+                      className={`text-[11px] rounded-lg px-2.5 py-1.5 border font-medium ${
+                        scanNotice.type === 'error'
+                          ? 'bg-rose-50 border-rose-200 text-rose-800'
+                          : scanNotice.type === 'warning'
+                          ? 'bg-amber-50 border-amber-200 text-amber-900'
+                          : 'bg-emerald-100/70 border-emerald-300 text-emerald-900'
+                      }`}
+                    >
+                      {scanNotice.text}
+                    </div>
+                  )}
+
+                  {detectedProducts.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-bold uppercase text-emerald-800">
+                        Detected Products ({detectedProducts.length})
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {detectedProducts.map((prod, idx) => (
+                          <span
+                            key={`${prod.product_name}-${idx}`}
+                            title={prod.active_ingredient || prod.category}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white border border-emerald-300 text-[11px] font-bold text-emerald-900 shadow-2xs"
+                          >
+                            <span>{prod.product_name}</span>
+                            {prod.pack_size && (
+                              <span className="text-[10px] font-normal text-gray-500">
+                                ({prod.pack_size})
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDetectedProducts((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              aria-label={`Remove ${prod.product_name}`}
+                              className="ml-0.5 text-gray-400 hover:text-rose-600 font-bold"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-gray-700 block mb-1">Date</label>
@@ -1163,7 +1684,10 @@ export default function FinancePage({ onAskVoice }) {
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowAddModal(false)}
+                  onClick={() => {
+                    resetCaptureState()
+                    setShowAddModal(false)
+                  }}
                   className="px-4 py-2 border border-gray-300 rounded-xl text-gray-700 font-semibold"
                 >
                   Cancel

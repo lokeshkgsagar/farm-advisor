@@ -399,6 +399,24 @@ export const insightsApi = {
         days,
       },
     }),
+  getVerifiedPurchases: ({ district, days = 30 } = {}) =>
+    api.get('/insights/verified-purchases', {
+      params: {
+        ...(district && district !== 'ALL' ? { district } : {}),
+        days,
+      },
+    }),
+}
+
+export const ledgerApi = {
+  scanProducts: (formData, signal = undefined) =>
+    api.post('/ledger/scan-products', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+      ...(signal ? { signal } : {}),
+    }),
+  parseVoiceExpense: (transcript, language = 'en') =>
+    api.post('/ledger/parse-voice-expense', { transcript, language }, { timeout: 30000 }),
 }
 
 export const analyticsApi = {

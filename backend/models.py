@@ -1,7 +1,7 @@
 """SQLAlchemy ORM models for Farm Advisor (Sprint 1 & Sprint 2)."""
 from datetime import datetime, timezone
 from typing import Optional
-from sqlalchemy import Column, Integer, String, Float, Date, DateTime, Text, Boolean, ForeignKey, JSON, Index, UniqueConstraint, func, true as sa_true
+from sqlalchemy import Column, Integer, String, Float, Date, DateTime, Text, Boolean, ForeignKey, JSON, Index, UniqueConstraint, func, text, true as sa_true
 from database import Base, utc_now
 
 
@@ -363,6 +363,10 @@ class FarmLedgerEntry(Base):
     notes = Column(Text)
     entity_id = Column(Integer, nullable=True, index=True)
     product_or_provider_name = Column(String(200), nullable=True)
+    detected_products = Column(JSON, nullable=True, default=list, server_default=text("'[]'"))
+    unreadable_count = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    entry_source = Column(String(50), nullable=False, default="manual", server_default="manual")
+    district = Column(String(150), nullable=True, index=True)
     created_at = Column(DateTime, default=utc_now)
 
 

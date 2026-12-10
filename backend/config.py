@@ -78,6 +78,7 @@ OTP_RATE_LIMIT_MAX: int = int(os.getenv("OTP_RATE_LIMIT_MAX", "5") or "5")
 OTP_RATE_LIMIT_WINDOW_SECONDS: int = int(os.getenv("OTP_RATE_LIMIT_WINDOW_SECONDS", "900") or "900")
 PIN_MAX_FAILED_ATTEMPTS: int = int(os.getenv("PIN_MAX_FAILED_ATTEMPTS", "5") or "5")
 PIN_LOCKOUT_SECONDS: int = int(os.getenv("PIN_LOCKOUT_SECONDS", "900") or "900")
+VERIFIED_PURCHASES_PRIVACY_THRESHOLD: int = int(os.getenv("VERIFIED_PURCHASES_PRIVACY_THRESHOLD", "5") or "5")
 
 
 def _effective_env_name() -> str:

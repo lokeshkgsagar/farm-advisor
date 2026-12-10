@@ -30,6 +30,7 @@ from routers import (
     finance,
     help_directory,
     insights,
+    ledger,
     livestock_pets,
     schemes,
     profile,
@@ -136,6 +137,7 @@ app.include_router(success_rates.router)
 app.include_router(business_portal.router)
 app.include_router(insights.router)
 app.include_router(analytics.router)
+app.include_router(ledger.router)
 
 
 # WhatsApp Cloud API Webhook & Local Simulation

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from routers.auth import get_optional_current_user
-from services import demand_intelligence, diversification_service
+from services import demand_intelligence, diversification_service, ledger_scanner_service
 
 router = APIRouter(prefix="/api/insights", tags=["insights"])
 
@@ -63,6 +63,24 @@ def get_diversification_insights(
     and target_crop, mapped to input_shop_recommendations and machinery_irrigation_recommendations.
     """
     return diversification_service.get_diversification_insights(
+        db=db,
+        district=district,
+        days=days,
+    )
+
+
+@router.get("/verified-purchases")
+def get_verified_purchases_insights(
+    district: Optional[str] = Query(None, description="Optional district filter (e.g., Shivamogga, Hassan, Bengaluru)"),
+    days: int = Query(30, ge=1, le=180, description="Lookback window in days (default 30)"),
+    db: Session = Depends(get_db),
+):
+    """
+    Aggregate verified agro-input purchases from FarmLedgerEntry.detected_products
+    grouped by district, category, product_name, and active_ingredient.
+    Strictly anonymized with configurable privacy threshold flag.
+    """
+    return ledger_scanner_service.get_verified_purchases_insights(
         db=db,
         district=district,
         days=days,

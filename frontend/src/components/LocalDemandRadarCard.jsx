@@ -6,6 +6,7 @@ import {
   Droplets,
   FlaskConical,
   MapPin,
+  PackageCheck,
   PackagePlus,
   PhoneCall,
   RefreshCw,
@@ -38,10 +39,13 @@ export default function LocalDemandRadarCard({
   const [days, setDays] = useState(defaultTab === 'diversification' ? 30 : 15)
   const [radar, setRadar] = useState(null)
   const [divData, setDivData] = useState(null)
+  const [vpData, setVpData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [divLoading, setDivLoading] = useState(false)
+  const [vpLoading, setVpLoading] = useState(false)
   const [error, setError] = useState('')
   const [divError, setDivError] = useState('')
+  const [vpError, setVpError] = useState('')
 
   useEffect(() => {
     if (defaultTab) {
@@ -91,16 +95,36 @@ export default function LocalDemandRadarCard({
       })
   }, [district, days])
 
+  const fetchVerifiedPurchases = useCallback(() => {
+    setVpLoading(true)
+    setVpError('')
+    insightsApi
+      .getVerifiedPurchases({
+        district: district === 'ALL' ? undefined : district,
+        days: Math.max(days, 30),
+      })
+      .then((res) => {
+        setVpData(res.data)
+        setVpLoading(false)
+      })
+      .catch((err) => {
+        setVpError(err?.response?.data?.detail || 'Could not load verified ledger purchases.')
+        setVpLoading(false)
+      })
+  }, [district, days])
+
   useEffect(() => {
     fetchRadar()
     fetchDiversification()
-  }, [fetchRadar, fetchDiversification, inventoryVersion])
+    fetchVerifiedPurchases()
+  }, [fetchRadar, fetchDiversification, fetchVerifiedPurchases, inventoryVersion])
 
   const districtOptions = Array.from(
     new Set([
       ...(district && district !== 'ALL' ? [district] : []),
       ...(radar?.available_districts || []),
       ...(divData?.available_districts || []),
+      ...(vpData?.available_districts || []),
       ...DEFAULT_DISTRICTS,
     ])
   )
@@ -172,11 +196,12 @@ export default function LocalDemandRadarCard({
             onClick={() => {
               fetchRadar()
               fetchDiversification()
+              fetchVerifiedPurchases()
             }}
             className="p-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white transition-colors"
             title="Refresh demand radar"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${(loading || divLoading) ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${(loading || divLoading || vpLoading) ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
@@ -216,10 +241,157 @@ export default function LocalDemandRadarCard({
             </span>
           )}
         </button>
+        <button
+          type="button"
+          onClick={() => setActiveView('verified_purchases')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+            activeView === 'verified_purchases'
+              ? 'bg-amber-700 text-white shadow-2xs'
+              : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-100'
+          }`}
+        >
+          <PackageCheck className="w-3.5 h-3.5" />
+          <span>Verified Purchases (Ledger)</span>
+          {(vpData?.summary?.total_product_mentions || 0) > 0 && (
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${
+              activeView === 'verified_purchases'
+                ? 'bg-amber-500 text-white'
+                : 'bg-amber-100 text-amber-800'
+            }`}>
+              {vpData.summary.total_product_mentions}
+            </span>
+          )}
+        </button>
       </div>
 
       {/* Body */}
-      {activeView === 'diversification' ? (
+      {activeView === 'verified_purchases' ? (
+        <div className="p-4 space-y-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+              <div className="text-[10px] font-bold uppercase text-amber-800">Verified Input Mentions</div>
+              <div className="text-lg font-extrabold text-amber-950 mt-0.5">
+                {vpData?.summary?.total_product_mentions || 0}
+              </div>
+              <div className="text-[10px] text-amber-800">Scanned bills &amp; product bags</div>
+            </div>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+              <div className="text-[10px] font-bold uppercase text-emerald-800">Unique Products Tracked</div>
+              <div className="text-lg font-extrabold text-emerald-950 mt-0.5">
+                {vpData?.summary?.unique_products_count || 0}
+              </div>
+              <div className="text-[10px] text-emerald-700">Grouped by active ingredient</div>
+            </div>
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3">
+              <div className="text-[10px] font-bold uppercase text-indigo-800">Verified Expense Bills</div>
+              <div className="text-lg font-extrabold text-indigo-950 mt-0.5">
+                {vpData?.summary?.total_verified_entries || 0}
+              </div>
+              <div className="text-[10px] text-indigo-700">Saved farmer ledger rows</div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <div className="text-[10px] font-bold uppercase text-slate-600">Privacy Threshold</div>
+              <div className="text-lg font-extrabold text-slate-900 mt-0.5">
+                ≥ {vpData?.privacy_threshold ?? 5} farmers
+              </div>
+              <div className="text-[10px] text-slate-500">
+                {vpData?.district || district} · {vpData?.window_days || 30}d window
+              </div>
+            </div>
+          </div>
+
+          {vpError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+              {vpError}
+            </div>
+          )}
+
+          {vpLoading && !vpData ? (
+            <div className="py-10 text-center text-xs text-gray-400">
+              Aggregating anonymized verified ledger purchases…
+            </div>
+          ) : (vpData?.items || []).length === 0 ? (
+            <div className="py-8 text-center text-xs text-gray-400 bg-slate-50 rounded-xl border border-dashed border-gray-200">
+              No verified product purchases logged for {district === 'ALL' ? 'all districts' : district} yet.
+              Entries appear automatically when farmers scan fertilizer/pesticide photos or bills into their Balance Sheet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {(vpData?.items || []).map((item, idx) => (
+                <div
+                  key={`${item.district}-${item.product_name}-${idx}`}
+                  className="rounded-xl border border-gray-200 bg-white p-3 space-y-2 shadow-2xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span
+                        className={`inline-block text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full border mb-1 ${
+                          CATEGORY_BADGE_STYLES[item.category] || 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        {item.category}
+                      </span>
+                      <div className="text-xs font-extrabold text-gray-900 truncate">
+                        {item.product_name}
+                      </div>
+                      {item.active_ingredient && (
+                        <div className="text-[10px] font-semibold text-emerald-800 truncate">
+                          Active: {item.active_ingredient}
+                        </div>
+                      )}
+                    </div>
+                    <span className="shrink-0 text-[11px] font-extrabold text-amber-900 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg">
+                      {item.mention_count}x
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-gray-600">
+                    <span className="inline-flex items-center gap-1 font-semibold">
+                      <MapPin className="w-3 h-3 text-emerald-600" />
+                      {item.district}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full font-bold border ${
+                        item.meets_privacy_threshold
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-slate-100 text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      {item.meets_privacy_threshold
+                        ? `${item.unique_farmer_count} farmers`
+                        : 'Pilot (< threshold)'}
+                    </span>
+                  </div>
+
+                  {item.top_crops?.length > 0 && (
+                    <div className="text-[10px] text-gray-500 truncate">
+                      Crops: <strong className="text-gray-700">{item.top_crops.join(', ')}</strong>
+                    </div>
+                  )}
+
+                  {onQuickAddToStock && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onQuickAddToStock({
+                          recommended_molecule_or_product: item.active_ingredient
+                            ? `${item.product_name} (${item.active_ingredient})`
+                            : item.product_name,
+                          input_category: item.category === 'pesticide' ? 'insecticide' : item.category,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold transition-colors"
+                    >
+                      <PackagePlus className="w-3 h-3" />
+                      <span>Add to Shop Stock</span>
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : activeView === 'diversification' ? (
         <div className="p-4 space-y-4">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">

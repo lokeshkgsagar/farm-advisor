@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from database import get_db
 import models
 from routers.auth import require_role
-from services import diversification_service
+from services import diversification_service, ledger_scanner_service
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
@@ -29,6 +29,10 @@ class LedgerEntryCreate(BaseModel):
     notes: Optional[str] = None
     entity_id: Optional[int] = None
     product_or_provider_name: Optional[str] = None
+    detected_products: Optional[List[Dict[str, Any]]] = None
+    unreadable_count: Optional[int] = 0
+    entry_source: Optional[str] = "manual"
+    district: Optional[str] = None
 
 
 REVIEW_ELIGIBLE_SUBCATEGORIES = {
@@ -191,6 +195,10 @@ def get_ledger(
             "notes": e.notes,
             "entity_id": e.entity_id,
             "product_or_provider_name": e.product_or_provider_name,
+            "detected_products": e.detected_products or [],
+            "unreadable_count": int(e.unreadable_count or 0),
+            "entry_source": e.entry_source or "manual",
+            "district": e.district,
             "has_review": e.id in reviewed_expense_ids,
             "is_review_eligible": _is_review_eligible_entry(e),
         }
@@ -252,6 +260,29 @@ def add_ledger_entry(
         if matched:
             resolved_entity_id = matched.id
 
+    normalized_products = [
+        ledger_scanner_service.normalize_detected_product(p)
+        for p in (entry.detected_products or [])
+        if p
+    ]
+    resolved_district = (entry.district or current_user.get("village_or_city") or "").strip() or None
+    if not resolved_district:
+        user_loc = (
+            db.query(models.UserLocation)
+            .filter(
+                (models.UserLocation.user_id == str(current_user["id"]))
+                | (models.UserLocation.phone_number == current_user.get("phone_number"))
+            )
+            .first()
+        )
+        if user_loc and (user_loc.district or user_loc.location_name):
+            resolved_district = user_loc.district or user_loc.location_name
+    if resolved_district:
+        resolved_district = diversification_service.normalize_district_name(resolved_district)
+
+    eff_unreadable = max(0, int(entry.unreadable_count or 0))
+    eff_source = ledger_scanner_service.normalize_entry_source(entry.entry_source)
+
     new_entry = models.FarmLedgerEntry(
         user_id=current_user["id"],
         entry_date=entry.entry_date,
@@ -264,6 +295,10 @@ def add_ledger_entry(
         notes=entry.notes,
         entity_id=resolved_entity_id,
         product_or_provider_name=clean_prod_name,
+        detected_products=normalized_products,
+        unreadable_count=eff_unreadable,
+        entry_source=eff_source,
+        district=resolved_district,
     )
     db.add(new_entry)
     db.commit()
@@ -273,6 +308,10 @@ def add_ledger_entry(
         "entry_id": new_entry.id,
         "entity_id": new_entry.entity_id,
         "product_or_provider_name": new_entry.product_or_provider_name,
+        "detected_products": new_entry.detected_products or [],
+        "unreadable_count": new_entry.unreadable_count,
+        "entry_source": new_entry.entry_source,
+        "district": new_entry.district,
         "is_review_eligible": _is_review_eligible_entry(new_entry),
     }
 
