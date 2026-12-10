@@ -6,6 +6,7 @@ Automated tests for RTC Landholding & Scheme Eligibility Engine:
 - Backward compatibility for GET /api/schemes/ and GET /api/notifications
 """
 import asyncio
+from datetime import date
 import sys
 import httpx
 import pytest
@@ -15,6 +16,7 @@ if sys.platform == "win32":
 
 from main import app
 from database import SessionLocal, hash_pin_salted
+import eligibility_engine
 import models
 from eligibility_engine import compute_land_hectares, classify_farmer_category
 from routers.auth import create_access_token
@@ -163,7 +165,15 @@ def test_upsert_land_profile_validation():
     assert bad_social.status_code == 422
 
 
-def test_eligible_schemes_small_sole_owner_and_benefit_math():
+def test_eligible_schemes_small_sole_owner_and_benefit_math(monkeypatch):
+    # Freeze reference date inside the seeded scheme windows so status badges stay deterministic
+    class _FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 1)
+
+    monkeypatch.setattr(eligibility_engine, "date", _FixedDate)
+
     # 3 acres 10.5 guntas = 3.2625 acres = 1.3203 ha
     client.post(
         "/api/profile/land",
