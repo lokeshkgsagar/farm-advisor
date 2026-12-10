@@ -19,3 +19,5 @@ nodejs/
 *.exe
 *.msi
 *.pdf
+backend/data/paddy/
+backend/data/**/*.csv

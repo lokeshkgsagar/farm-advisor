@@ -121,10 +121,45 @@ def clean_crop_display_name(name: Optional[str]) -> str:
 
 
 def _commodity_db_names(canonical: str) -> Tuple[str, ...]:
-    """Return DB commodity names matching canonical (includes legacy Areca Nut (Chali) rows)."""
+    """Return DB commodity names matching canonical (includes legacy Areca Nut (Chali) and Paddy aliases)."""
     if canonical == ARECA_NUT_COMMODITY_NAME:
         return ARECA_NUT_LEGACY_NAMES
+    if canonical == "Paddy (Fine)":
+        return ("Paddy (Fine)", "Paddy")
     return (canonical,)
+
+
+KARNATAKA_DISTRICT_ALIASES: Dict[str, str] = {
+    "bangalore": "Bengaluru",
+    "belgaum": "Belagavi",
+    "bellary": "Ballari",
+    "bijapur": "Vijayapura",
+    "chamrajnagar": "Chamarajanagar",
+    "chikmagalur": "Chikkamagaluru",
+    "kalburgi": "Kalaburagi",
+    "karwar(uttar kannad)": "Uttara Kannada",
+    "madikeri(kodagu)": "Kodagu",
+    "mangalore(dakshin kannad)": "Dakshina Kannada",
+    "mysore": "Mysuru",
+    "shimoga": "Shivamogga",
+    "tumkur": "Tumakuru",
+    "yadgiri": "Yadgir",
+    "north kanara": "Uttara Kannada",
+    "davangere": "Davanagere",
+}
+
+
+def normalize_district(raw_district: Optional[str], fallback: str = "Bengaluru Urban") -> str:
+    """Normalize legacy Karnataka district spellings to canonical district names."""
+    cleaned = re.sub(r"\s+", " ", str(raw_district or "").strip())
+    if not cleaned:
+        return fallback
+    low = cleaned.lower()
+    if low in KARNATAKA_DISTRICT_ALIASES:
+        return KARNATAKA_DISTRICT_ALIASES[low]
+    compact = re.sub(r"\s*\(\s*", "(", low)
+    compact = re.sub(r"\s*\)\s*", ")", compact)
+    return KARNATAKA_DISTRICT_ALIASES.get(compact, cleaned)
 
 
 def _compute_trailing_1y_median(
@@ -400,6 +435,7 @@ AGMARKNET_EXACT_ALIASES: Dict[str, str] = {
     "paddy(dhan)": "Paddy (Fine)",
     "paddy(dhan)(common)": "Paddy (Fine)",
     "paddy(dhan)(basmati)": "Paddy (Fine)",
+    "paddy(common)": "Paddy (Fine)",
     "paddy": "Paddy (Fine)",
     "maize": "Corn / Maize",
     "maize (corn)": "Corn / Maize",
@@ -621,7 +657,7 @@ def upsert_market_price_record(
     cat_entry = find_catalog_entry(canonical)
     default_mkt, default_dist, _ = _primary_mandi_for(canonical, cat_entry)
     mkt = (market_name or default_mkt).strip()
-    dist = (district or default_dist).strip()
+    dist = normalize_district(district, fallback=default_dist)
     now = utc_now()
 
     parsed_date = parse_arrival_date(arrival_date)
@@ -814,6 +850,7 @@ def _deduplicate_and_upsert_observations(
     for obs in observations:
         key = (obs["commodity"], obs["state"], obs["market"], obs["arrival_date"])
         obs_var = obs.get("variety")
+        obs_district = normalize_district(obs.get("district"))
         prev = deduped.get(key)
         if prev is None:
             deduped[key] = {
@@ -821,7 +858,7 @@ def _deduplicate_and_upsert_observations(
                 "variety": obs_var,
                 "state": obs["state"],
                 "market": obs["market"],
-                "district": obs["district"],
+                "district": obs_district,
                 "arrival_date": obs["arrival_date"],
                 "min": obs["min"],
                 "max": obs["max"],
@@ -835,8 +872,8 @@ def _deduplicate_and_upsert_observations(
             prev["modal_sum"] += obs["modal"]
             prev["modal_count"] += 1
             prev["modal"] = round(prev["modal_sum"] / prev["modal_count"], 1)
-            if obs["district"] and obs["district"] != "Bengaluru Urban":
-                prev["district"] = obs["district"]
+            if obs_district and obs_district != "Bengaluru Urban":
+                prev["district"] = obs_district
             if obs_var and (not prev.get("variety") or obs_var in ARECA_MALNAD_VARIETIES):
                 prev["variety"] = obs_var
 
@@ -1205,7 +1242,7 @@ def ingest_agmarknet_records(
 
         rec_state = str(rec.get("state") or state).strip() or state
         market = str(rec.get("market") or rec.get("apmc") or f"{rec_state} APMC").strip()
-        district = str(rec.get("district") or "").strip() or "Bengaluru Urban"
+        district = normalize_district(rec.get("district"), fallback="Bengaluru Urban")
         raw_date = rec.get("arrival_date") or rec.get("created_at") or rec.get("date")
         arr_date = parse_arrival_date(raw_date, fallback=now.date()) or now.date()
         raw_variety = rec.get("variety") or rec.get("variety_name")
@@ -1356,7 +1393,7 @@ def _fetch_enam_trade_data(
             continue
         normalized.append({
             "state": str(item.get("state") or state).strip() or state,
-            "district": str(item.get("district") or apmc_name or "Bengaluru Urban").strip(),
+            "district": normalize_district(item.get("district") or apmc_name, fallback="Bengaluru Urban"),
             "market": apmc_name or f"{state} APMC",
             "commodity": comm_name,
             "arrival_date": item.get("created_at") or item.get("date") or item.get("arrival_date") or today_str,
@@ -1646,7 +1683,10 @@ def import_agmarknet_csv(
         row_state = _pick_csv_field(norm_row, ("state", "state name"), ("state",)) or default_state
         row_state = row_state.strip() or default_state
         market = _pick_csv_field(norm_row, ("market", "market name", "apmc"), ("market",)) or f"{row_state} APMC"
-        district = _pick_csv_field(norm_row, ("district", "district name"), ("district",)) or "Bengaluru Urban"
+        district = normalize_district(
+            _pick_csv_field(norm_row, ("district", "district name"), ("district",)),
+            fallback="Bengaluru Urban",
+        )
         raw_csv_var = _pick_csv_field(norm_row, ("variety", "variety name"), ("variety",))
         norm_csv_var = normalize_variety(canonical, raw_csv_var)
 
@@ -2035,7 +2075,7 @@ def get_market_price_history_series(
             "avg_price": modal_avg,
             "market_count": len({b.market_name for b in chosen}),
             "market_name": top_mkt.market_name,
-            "district": top_mkt.district,
+            "district": normalize_district(top_mkt.district, fallback=""),
             "variety": normalize_variety(canonical, getattr(top_mkt, "variety", None)),
             "source": rep_source,
             "recorded_at": top_mkt.recorded_at.isoformat() if top_mkt.recorded_at else None,
@@ -2097,7 +2137,7 @@ def get_market_price_history_series(
             })
             aggregated_mandis.append({
                 "market_name": mkt_name,
-                "district": rep.district,
+                "district": normalize_district(rep.district, fallback=""),
                 "state": rep.state,
                 "arrival_date": rep.arrival_date.isoformat(),
                 "min_price": min_m,
@@ -2114,7 +2154,7 @@ def get_market_price_history_series(
             fb_prices = price_map[id(fb)]
             latest_mandi_rates.append({
                 "market_name": fb.market_name,
-                "district": fb.district,
+                "district": normalize_district(fb.district, fallback=""),
                 "state": fb.state,
                 "arrival_date": fb.arrival_date.isoformat(),
                 "min_price": fb_prices[0],
@@ -2317,7 +2357,7 @@ def get_mandi_price_history(
         })
 
     resolved_market = rows[-1].market_name if rows else target_mkt
-    resolved_district = rows[-1].district if rows else ""
+    resolved_district = normalize_district(rows[-1].district, fallback="") if rows else ""
     mandi_momentum = _compute_momentum_15d(series[-30:], unit=unit_val)
 
     return {
@@ -3180,7 +3220,7 @@ def get_mandi_varieties(
         }
 
     resolved_market = cleaned[-1][0].market_name
-    resolved_district = cleaned[-1][0].district or ""
+    resolved_district = normalize_district(cleaned[-1][0].district, fallback="")
     overall_latest_date = max(r.arrival_date for r, _ in cleaned)
 
     by_var: Dict[str, List[Tuple[models.MarketPriceHistory, Tuple[float, float, float]]]] = {}
@@ -3388,7 +3428,7 @@ def get_mandi_variety_analytics(
         }
 
     resolved_market = deduped[-1][0].market_name
-    resolved_district = deduped[-1][0].district or ""
+    resolved_district = normalize_district(deduped[-1][0].district, fallback="")
     latest_date_obj = deduped[-1][0].arrival_date
     latest_prices = deduped[-1][1]
 

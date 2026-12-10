@@ -1,13 +1,13 @@
 {
   "schema_version": "1.1",
-  "trained_at": "2026-12-08T06:35:30.288039+00:00",
+  "trained_at": "2026-12-10T13:22:55.562755+00:00",
   "source_window": "2021-2026",
   "min_history_months": 12,
-  "total_rows_loaded": 24607,
+  "total_rows_loaded": 9327,
   "commodities_trained": 16,
   "commodities_skipped": 14,
-  "varieties_trained": 17,
-  "varieties_skipped": 9,
+  "varieties_trained": 27,
+  "varieties_skipped": 32,
   "skipped": [
     {
       "state": "Karnataka",
@@ -152,6 +152,190 @@
       "months_count": 9,
       "latest_modal_inr": 30699.0,
       "mapped_parent_variety": "Handbette"
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Brinjal",
+      "variety": "Brinjal",
+      "months_count": 1,
+      "latest_modal_inr": 1800.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Cabbage",
+      "variety": "Cabbage",
+      "months_count": 1,
+      "latest_modal_inr": 3500.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Cauliflower",
+      "variety": "Cauliflower",
+      "months_count": 1,
+      "latest_modal_inr": 1700.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Green/Dry Chilli",
+      "variety": "Green Chilly",
+      "months_count": 1,
+      "latest_modal_inr": 3500.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Okra (Bhindi)",
+      "variety": "Ladies Finger",
+      "months_count": 1,
+      "latest_modal_inr": 3000.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Onion",
+      "variety": "Onion",
+      "months_count": 1,
+      "latest_modal_inr": 4600.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Paddy (Fine)",
+      "variety": "Hansa",
+      "months_count": 7,
+      "latest_modal_inr": 4154.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Paddy (Fine)",
+      "variety": "Hassan Dappa",
+      "months_count": 9,
+      "latest_modal_inr": 2000.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Paddy (Fine)",
+      "variety": "I.R. 20",
+      "months_count": 2,
+      "latest_modal_inr": 2300.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Paddy (Fine)",
+      "variety": "I.R. 50",
+      "months_count": 1,
+      "latest_modal_inr": 3500.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Paddy (Fine)",
+      "variety": "I.R. 64",
+      "months_count": 11,
+      "latest_modal_inr": 2325.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Paddy (Fine)",
+      "variety": "Kaveri Sona",
+      "months_count": 7,
+      "latest_modal_inr": 3250.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Paddy (Fine)",
+      "variety": "Paddy Jyoti",
+      "months_count": 11,
+      "latest_modal_inr": 2600.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Paddy (Fine)",
+      "variety": "Paddy Malnad gidda",
+      "months_count": 10,
+      "latest_modal_inr": 3425.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Paddy (Fine)",
+      "variety": "Paddy RNR Old",
+      "months_count": 7,
+      "latest_modal_inr": 4150.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Paddy (Fine)",
+      "variety": "Paddy RNR new",
+      "months_count": 7,
+      "latest_modal_inr": 3933.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Paddy (Fine)",
+      "variety": "Putta - Bhatta ( White rice)",
+      "months_count": 1,
+      "latest_modal_inr": 2400.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Paddy (Fine)",
+      "variety": "Rajahamsa",
+      "months_count": 10,
+      "latest_modal_inr": 2269.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Paddy (Fine)",
+      "variety": "Rajbhog",
+      "months_count": 1,
+      "latest_modal_inr": 4000.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Paddy (Fine)",
+      "variety": "Sanna Bhatta",
+      "months_count": 11,
+      "latest_modal_inr": 3500.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Paddy (Fine)",
+      "variety": "Sona Masuri (OLD)",
+      "months_count": 8,
+      "latest_modal_inr": 3201.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Paddy (Fine)",
+      "variety": "Sona Masuri New",
+      "months_count": 7,
+      "latest_modal_inr": 2933.0,
+      "mapped_parent_variety": null
+    },
+    {
+      "state": "Karnataka",
+      "commodity": "Tomato",
+      "variety": "Tomato",
+      "months_count": 1,
+      "latest_modal_inr": 4000.0,
+      "mapped_parent_variety": null
     }
   ],
   "variety_parent_map": {
@@ -17863,6 +18047,3618 @@
           "90d": 0.41
         }
       }
+    },
+    "Paddy (Fine)": {
+      "1001": {
+        "commodity": "Paddy (Fine)",
+        "variety": "1001",
+        "state": "Karnataka",
+        "months_count": 12,
+        "dense_months_count": 14,
+        "first_month": "2025-11",
+        "latest_month": "2026-12",
+        "latest_modal_inr": 2586.5,
+        "recent_monthly_history": [
+          {
+            "year": 2026,
+            "month": 1,
+            "modal_price": 2196.25,
+            "min_price": 1966.67,
+            "max_price": 2566.67
+          },
+          {
+            "year": 2026,
+            "month": 2,
+            "modal_price": 2192.5,
+            "min_price": 1933.33,
+            "max_price": 2733.33
+          },
+          {
+            "year": 2026,
+            "month": 3,
+            "modal_price": 2188.75,
+            "min_price": 1900.0,
+            "max_price": 2900.0
+          },
+          {
+            "year": 2026,
+            "month": 4,
+            "modal_price": 2149.46,
+            "min_price": 1567.0,
+            "max_price": 3108.0
+          },
+          {
+            "year": 2026,
+            "month": 5,
+            "modal_price": 2619.0,
+            "min_price": 1900.0,
+            "max_price": 2850.0
+          },
+          {
+            "year": 2026,
+            "month": 6,
+            "modal_price": 2243.33,
+            "min_price": 1400.0,
+            "max_price": 3120.0
+          },
+          {
+            "year": 2026,
+            "month": 7,
+            "modal_price": 2241.29,
+            "min_price": 1900.0,
+            "max_price": 3300.0
+          },
+          {
+            "year": 2026,
+            "month": 8,
+            "modal_price": 2101.0,
+            "min_price": 1700.0,
+            "max_price": 2797.0
+          },
+          {
+            "year": 2026,
+            "month": 9,
+            "modal_price": 2126.67,
+            "min_price": 2000.0,
+            "max_price": 2380.0
+          },
+          {
+            "year": 2026,
+            "month": 10,
+            "modal_price": 2195.6,
+            "min_price": 1800.0,
+            "max_price": 2778.0
+          },
+          {
+            "year": 2026,
+            "month": 11,
+            "modal_price": 2472.0,
+            "min_price": 2000.0,
+            "max_price": 2520.0
+          },
+          {
+            "year": 2026,
+            "month": 12,
+            "modal_price": 2586.5,
+            "min_price": 2200.0,
+            "max_price": 2973.0
+          }
+        ],
+        "seasonal_indices": {
+          "1": 0.9978,
+          "2": 0.9978,
+          "3": 0.9907,
+          "4": 0.9729,
+          "5": 1.1854,
+          "6": 0.9976,
+          "7": 0.9826,
+          "8": 0.9211,
+          "9": 0.9323,
+          "10": 0.9625,
+          "11": 0.9945,
+          "12": 1.0648
+        },
+        "seasonal_profile": [
+          {
+            "month": 1,
+            "month_name": "Jan",
+            "seasonal_index": 0.9978,
+            "observations": 0
+          },
+          {
+            "month": 2,
+            "month_name": "Feb",
+            "seasonal_index": 0.9978,
+            "observations": 0
+          },
+          {
+            "month": 3,
+            "month_name": "Mar",
+            "seasonal_index": 0.9907,
+            "observations": 1
+          },
+          {
+            "month": 4,
+            "month_name": "Apr",
+            "seasonal_index": 0.9729,
+            "observations": 1
+          },
+          {
+            "month": 5,
+            "month_name": "May",
+            "seasonal_index": 1.1854,
+            "observations": 1
+          },
+          {
+            "month": 6,
+            "month_name": "Jun",
+            "seasonal_index": 0.9976,
+            "observations": 1
+          },
+          {
+            "month": 7,
+            "month_name": "Jul",
+            "seasonal_index": 0.9826,
+            "observations": 1
+          },
+          {
+            "month": 8,
+            "month_name": "Aug",
+            "seasonal_index": 0.9211,
+            "observations": 1
+          },
+          {
+            "month": 9,
+            "month_name": "Sep",
+            "seasonal_index": 0.9323,
+            "observations": 1
+          },
+          {
+            "month": 10,
+            "month_name": "Oct",
+            "seasonal_index": 0.9625,
+            "observations": 1
+          },
+          {
+            "month": 11,
+            "month_name": "Nov",
+            "seasonal_index": 0.9945,
+            "observations": 2
+          },
+          {
+            "month": 12,
+            "month_name": "Dec",
+            "seasonal_index": 1.0648,
+            "observations": 2
+          }
+        ],
+        "peak_months": [
+          "May",
+          "Dec",
+          "Jan"
+        ],
+        "peak_month_numbers": [
+          5,
+          12,
+          1
+        ],
+        "trough_months": [
+          "Aug",
+          "Sep",
+          "Oct"
+        ],
+        "trough_month_numbers": [
+          8,
+          9,
+          10
+        ],
+        "historical_stats": {
+          "min_modal_inr": 2000.0,
+          "median_modal_inr": 2197.8,
+          "max_modal_inr": 2619.0,
+          "mean_modal_inr": 2260.3,
+          "quantiles": {
+            "0": 2000.0,
+            "5": 2055.55,
+            "10": 2103.57,
+            "15": 2117.69,
+            "20": 2131.23,
+            "25": 2143.76,
+            "30": 2161.25,
+            "35": 2182.86,
+            "40": 2191.49,
+            "45": 2195.26,
+            "50": 2197.8,
+            "55": 2202.06,
+            "60": 2224.77,
+            "65": 2241.6,
+            "70": 2242.72,
+            "75": 2300.5,
+            "80": 2426.27,
+            "85": 2512.07,
+            "90": 2575.05,
+            "95": 2601.12,
+            "100": 2619.0
+          },
+          "sample_count": 12
+        },
+        "metrics": {
+          "horizon_30d": {
+            "best_alpha": 100.0,
+            "mape_pct": 7.32,
+            "rmse_inr": 197.3,
+            "n_splits": 2,
+            "n_samples": 10,
+            "gbr_mape_pct": 8.34,
+            "gbr_rmse_inr": 231.97
+          },
+          "horizon_90d": {
+            "best_alpha": 25.0,
+            "mape_pct": 10.49,
+            "rmse_inr": 327.93,
+            "n_splits": 2,
+            "n_samples": 9,
+            "gbr_mape_pct": 11.37,
+            "gbr_rmse_inr": 320.29
+          },
+          "mape_pct": 7.32,
+          "rmse_inr": 197.3
+        },
+        "models": {
+          "horizon_30d": {
+            "model_type": "Ridge",
+            "alpha": 100.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2252.96,
+              2225.385,
+              2225.825,
+              2178.929,
+              2020.0,
+              93.549687,
+              0.464939,
+              -0.136603,
+              -0.136603
+            ],
+            "scaler_scale": [
+              155.88922,
+              138.075409,
+              137.986776,
+              171.973773,
+              60.0,
+              79.264164,
+              0.18735,
+              0.693787,
+              0.693787
+            ],
+            "weights": [
+              -0.004185,
+              -0.00087,
+              -0.002876,
+              0.000991,
+              0.000928,
+              -0.004474,
+              0.00204,
+              0.0008,
+              0.002347
+            ],
+            "intercept": 0.020868
+          },
+          "horizon_90d": {
+            "model_type": "Ridge",
+            "alpha": 25.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2228.694444,
+              2236.842222,
+              2225.62,
+              2102.995556,
+              2000.0,
+              93.304687,
+              0.474087,
+              -0.262892,
+              -0.151781
+            ],
+            "scaler_scale": [
+              145.167516,
+              141.216688,
+              154.914693,
+              93.132168,
+              1.0,
+              79.480743,
+              0.189097,
+              0.612644,
+              0.729738
+            ],
+            "weights": [
+              -0.021971,
+              -0.004406,
+              0.002943,
+              -0.002503,
+              0.0,
+              -0.018763,
+              -0.005865,
+              0.008623,
+              0.012603
+            ],
+            "intercept": 0.04039
+          }
+        },
+        "default_projections_pct": {
+          "15d": 0.62,
+          "30d": 1.24,
+          "90d": -1.63
+        }
+      },
+      "Jaya": {
+        "commodity": "Paddy (Fine)",
+        "variety": "Jaya",
+        "state": "Karnataka",
+        "months_count": 14,
+        "dense_months_count": 14,
+        "first_month": "2025-11",
+        "latest_month": "2026-12",
+        "latest_modal_inr": 2846.6,
+        "recent_monthly_history": [
+          {
+            "year": 2026,
+            "month": 1,
+            "modal_price": 2271.45,
+            "min_price": 2000.0,
+            "max_price": 2750.0
+          },
+          {
+            "year": 2026,
+            "month": 2,
+            "modal_price": 2316.0,
+            "min_price": 1750.0,
+            "max_price": 4600.0
+          },
+          {
+            "year": 2026,
+            "month": 3,
+            "modal_price": 2231.5,
+            "min_price": 1800.0,
+            "max_price": 3200.0
+          },
+          {
+            "year": 2026,
+            "month": 4,
+            "modal_price": 2254.61,
+            "min_price": 1850.0,
+            "max_price": 4700.0
+          },
+          {
+            "year": 2026,
+            "month": 5,
+            "modal_price": 2283.0,
+            "min_price": 1750.0,
+            "max_price": 2800.0
+          },
+          {
+            "year": 2026,
+            "month": 6,
+            "modal_price": 2237.5,
+            "min_price": 1800.0,
+            "max_price": 3200.0
+          },
+          {
+            "year": 2026,
+            "month": 7,
+            "modal_price": 2169.96,
+            "min_price": 1800.0,
+            "max_price": 3350.0
+          },
+          {
+            "year": 2026,
+            "month": 8,
+            "modal_price": 2137.63,
+            "min_price": 1800.0,
+            "max_price": 3400.0
+          },
+          {
+            "year": 2026,
+            "month": 9,
+            "modal_price": 2092.41,
+            "min_price": 1500.0,
+            "max_price": 3100.0
+          },
+          {
+            "year": 2026,
+            "month": 10,
+            "modal_price": 2119.23,
+            "min_price": 1800.0,
+            "max_price": 3200.0
+          },
+          {
+            "year": 2026,
+            "month": 11,
+            "modal_price": 2281.03,
+            "min_price": 1600.0,
+            "max_price": 3780.0
+          },
+          {
+            "year": 2026,
+            "month": 12,
+            "modal_price": 2846.6,
+            "min_price": 2000.0,
+            "max_price": 3900.0
+          }
+        ],
+        "seasonal_indices": {
+          "1": 1.0187,
+          "2": 1.0387,
+          "3": 1.0008,
+          "4": 1.0112,
+          "5": 1.0239,
+          "6": 1.0042,
+          "7": 0.9541,
+          "8": 0.9398,
+          "9": 0.92,
+          "10": 0.9318,
+          "11": 1.0172,
+          "12": 1.1396
+        },
+        "seasonal_profile": [
+          {
+            "month": 1,
+            "month_name": "Jan",
+            "seasonal_index": 1.0187,
+            "observations": 1
+          },
+          {
+            "month": 2,
+            "month_name": "Feb",
+            "seasonal_index": 1.0387,
+            "observations": 1
+          },
+          {
+            "month": 3,
+            "month_name": "Mar",
+            "seasonal_index": 1.0008,
+            "observations": 1
+          },
+          {
+            "month": 4,
+            "month_name": "Apr",
+            "seasonal_index": 1.0112,
+            "observations": 1
+          },
+          {
+            "month": 5,
+            "month_name": "May",
+            "seasonal_index": 1.0239,
+            "observations": 1
+          },
+          {
+            "month": 6,
+            "month_name": "Jun",
+            "seasonal_index": 1.0042,
+            "observations": 1
+          },
+          {
+            "month": 7,
+            "month_name": "Jul",
+            "seasonal_index": 0.9541,
+            "observations": 1
+          },
+          {
+            "month": 8,
+            "month_name": "Aug",
+            "seasonal_index": 0.9398,
+            "observations": 1
+          },
+          {
+            "month": 9,
+            "month_name": "Sep",
+            "seasonal_index": 0.92,
+            "observations": 1
+          },
+          {
+            "month": 10,
+            "month_name": "Oct",
+            "seasonal_index": 0.9318,
+            "observations": 1
+          },
+          {
+            "month": 11,
+            "month_name": "Nov",
+            "seasonal_index": 1.0172,
+            "observations": 2
+          },
+          {
+            "month": 12,
+            "month_name": "Dec",
+            "seasonal_index": 1.1396,
+            "observations": 2
+          }
+        ],
+        "peak_months": [
+          "Dec",
+          "Feb",
+          "May"
+        ],
+        "peak_month_numbers": [
+          12,
+          2,
+          5
+        ],
+        "trough_months": [
+          "Sep",
+          "Oct",
+          "Aug"
+        ],
+        "trough_month_numbers": [
+          9,
+          10,
+          8
+        ],
+        "historical_stats": {
+          "min_modal_inr": 2092.41,
+          "median_modal_inr": 2263.03,
+          "max_modal_inr": 2846.6,
+          "mean_modal_inr": 2273.74,
+          "quantiles": {
+            "0": 2092.41,
+            "5": 2109.84,
+            "10": 2124.75,
+            "15": 2136.71,
+            "20": 2157.03,
+            "25": 2185.35,
+            "30": 2225.35,
+            "35": 2234.8,
+            "40": 2240.92,
+            "45": 2252.04,
+            "50": 2263.03,
+            "55": 2272.89,
+            "60": 2279.11,
+            "65": 2281.92,
+            "70": 2283.84,
+            "75": 2289.32,
+            "80": 2294.85,
+            "85": 2300.8,
+            "90": 2311.2,
+            "95": 2501.71,
+            "100": 2846.6
+          },
+          "sample_count": 14
+        },
+        "metrics": {
+          "horizon_30d": {
+            "best_alpha": 100.0,
+            "mape_pct": 6.33,
+            "rmse_inr": 260.67,
+            "n_splits": 2,
+            "n_samples": 11,
+            "gbr_mape_pct": 7.0,
+            "gbr_rmse_inr": 267.26
+          },
+          "horizon_90d": {
+            "best_alpha": 100.0,
+            "mape_pct": 9.54,
+            "rmse_inr": 370.18,
+            "n_splits": 2,
+            "n_samples": 9,
+            "gbr_mape_pct": 9.83,
+            "gbr_rmse_inr": 358.85
+          },
+          "mape_pct": 6.33,
+          "rmse_inr": 260.67
+        },
+        "models": {
+          "horizon_30d": {
+            "model_type": "Ridge",
+            "alpha": 100.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2217.665455,
+              2218.61,
+              2235.043636,
+              2280.498182,
+              2299.22,
+              32.901426,
+              0.761965,
+              -0.045455,
+              -0.07873
+            ],
+            "scaler_scale": [
+              71.893725,
+              72.782764,
+              68.786809,
+              26.814075,
+              2.466577,
+              19.097394,
+              0.275734,
+              0.721569,
+              0.686349
+            ],
+            "weights": [
+              0.000969,
+              -0.003367,
+              -0.004562,
+              -0.002254,
+              -0.005868,
+              0.004501,
+              0.000661,
+              0.000636,
+              0.004075
+            ],
+            "intercept": 0.023365
+          },
+          "horizon_90d": {
+            "model_type": "Ridge",
+            "alpha": 100.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2221.562222,
+              2243.674444,
+              2261.715556,
+              2284.997778,
+              2300.0,
+              28.892329,
+              0.751699,
+              -0.262892,
+              -0.151781
+            ],
+            "scaler_scale": [
+              69.133138,
+              54.583041,
+              41.914708,
+              25.542168,
+              1.0,
+              11.155101,
+              0.295816,
+              0.612644,
+              0.729738
+            ],
+            "weights": [
+              -0.006427,
+              -0.006425,
+              -0.006598,
+              -0.0043,
+              0.0,
+              0.001421,
+              0.000452,
+              0.003107,
+              0.005033
+            ],
+            "intercept": 0.024345
+          }
+        },
+        "default_projections_pct": {
+          "15d": 9.18,
+          "30d": 18.36,
+          "90d": 4.7
+        }
+      },
+      "Paddy": {
+        "commodity": "Paddy (Fine)",
+        "variety": "Paddy",
+        "state": "Karnataka",
+        "months_count": 14,
+        "dense_months_count": 14,
+        "first_month": "2025-11",
+        "latest_month": "2026-12",
+        "latest_modal_inr": 3121.94,
+        "recent_monthly_history": [
+          {
+            "year": 2026,
+            "month": 1,
+            "modal_price": 2254.95,
+            "min_price": 600.0,
+            "max_price": 3000.0
+          },
+          {
+            "year": 2026,
+            "month": 2,
+            "modal_price": 2252.95,
+            "min_price": 1000.0,
+            "max_price": 3000.0
+          },
+          {
+            "year": 2026,
+            "month": 3,
+            "modal_price": 2363.46,
+            "min_price": 1000.0,
+            "max_price": 22000.0
+          },
+          {
+            "year": 2026,
+            "month": 4,
+            "modal_price": 2343.47,
+            "min_price": 1400.0,
+            "max_price": 30000.0
+          },
+          {
+            "year": 2026,
+            "month": 5,
+            "modal_price": 2461.33,
+            "min_price": 200.0,
+            "max_price": 30000.0
+          },
+          {
+            "year": 2026,
+            "month": 6,
+            "modal_price": 2465.6,
+            "min_price": 1500.0,
+            "max_price": 26000.0
+          },
+          {
+            "year": 2026,
+            "month": 7,
+            "modal_price": 2565.58,
+            "min_price": 1651.0,
+            "max_price": 5300.0
+          },
+          {
+            "year": 2026,
+            "month": 8,
+            "modal_price": 2833.27,
+            "min_price": 1600.0,
+            "max_price": 5555.0
+          },
+          {
+            "year": 2026,
+            "month": 9,
+            "modal_price": 2814.12,
+            "min_price": 1500.0,
+            "max_price": 6300.0
+          },
+          {
+            "year": 2026,
+            "month": 10,
+            "modal_price": 3017.32,
+            "min_price": 1700.0,
+            "max_price": 20000.0
+          },
+          {
+            "year": 2026,
+            "month": 11,
+            "modal_price": 3034.66,
+            "min_price": 1500.0,
+            "max_price": 31000.0
+          },
+          {
+            "year": 2026,
+            "month": 12,
+            "modal_price": 3121.94,
+            "min_price": 1400.0,
+            "max_price": 5000.0
+          }
+        ],
+        "seasonal_indices": {
+          "1": 0.9013,
+          "2": 0.9005,
+          "3": 0.9446,
+          "4": 0.9367,
+          "5": 0.9838,
+          "6": 0.9616,
+          "7": 0.9761,
+          "8": 1.078,
+          "9": 1.0707,
+          "10": 1.148,
+          "11": 1.035,
+          "12": 1.0637
+        },
+        "seasonal_profile": [
+          {
+            "month": 1,
+            "month_name": "Jan",
+            "seasonal_index": 0.9013,
+            "observations": 1
+          },
+          {
+            "month": 2,
+            "month_name": "Feb",
+            "seasonal_index": 0.9005,
+            "observations": 1
+          },
+          {
+            "month": 3,
+            "month_name": "Mar",
+            "seasonal_index": 0.9446,
+            "observations": 1
+          },
+          {
+            "month": 4,
+            "month_name": "Apr",
+            "seasonal_index": 0.9367,
+            "observations": 1
+          },
+          {
+            "month": 5,
+            "month_name": "May",
+            "seasonal_index": 0.9838,
+            "observations": 1
+          },
+          {
+            "month": 6,
+            "month_name": "Jun",
+            "seasonal_index": 0.9616,
+            "observations": 1
+          },
+          {
+            "month": 7,
+            "month_name": "Jul",
+            "seasonal_index": 0.9761,
+            "observations": 1
+          },
+          {
+            "month": 8,
+            "month_name": "Aug",
+            "seasonal_index": 1.078,
+            "observations": 1
+          },
+          {
+            "month": 9,
+            "month_name": "Sep",
+            "seasonal_index": 1.0707,
+            "observations": 1
+          },
+          {
+            "month": 10,
+            "month_name": "Oct",
+            "seasonal_index": 1.148,
+            "observations": 1
+          },
+          {
+            "month": 11,
+            "month_name": "Nov",
+            "seasonal_index": 1.035,
+            "observations": 2
+          },
+          {
+            "month": 12,
+            "month_name": "Dec",
+            "seasonal_index": 1.0637,
+            "observations": 2
+          }
+        ],
+        "peak_months": [
+          "Oct",
+          "Aug",
+          "Sep"
+        ],
+        "peak_month_numbers": [
+          10,
+          8,
+          9
+        ],
+        "trough_months": [
+          "Feb",
+          "Jan",
+          "Apr"
+        ],
+        "trough_month_numbers": [
+          2,
+          1,
+          4
+        ],
+        "historical_stats": {
+          "min_modal_inr": 2252.95,
+          "median_modal_inr": 2463.47,
+          "max_modal_inr": 3121.94,
+          "mean_modal_inr": 2583.56,
+          "quantiles": {
+            "0": 2252.95,
+            "5": 2254.25,
+            "10": 2265.59,
+            "15": 2288.63,
+            "20": 2322.24,
+            "25": 2345.28,
+            "30": 2350.0,
+            "35": 2357.73,
+            "40": 2383.03,
+            "45": 2446.65,
+            "50": 2463.47,
+            "55": 2480.6,
+            "60": 2545.58,
+            "65": 2677.42,
+            "70": 2816.03,
+            "75": 2828.48,
+            "80": 2906.89,
+            "85": 3018.19,
+            "90": 3029.46,
+            "95": 3065.21,
+            "100": 3121.94
+          },
+          "sample_count": 14
+        },
+        "metrics": {
+          "horizon_30d": {
+            "best_alpha": 10.0,
+            "mape_pct": 2.8,
+            "rmse_inr": 108.21,
+            "n_splits": 2,
+            "n_samples": 11,
+            "gbr_mape_pct": 3.48,
+            "gbr_rmse_inr": 125.73
+          },
+          "horizon_90d": {
+            "best_alpha": 100.0,
+            "mape_pct": 5.77,
+            "rmse_inr": 176.58,
+            "n_splits": 2,
+            "n_samples": 9,
+            "gbr_mape_pct": 5.03,
+            "gbr_rmse_inr": 163.35
+          },
+          "mape_pct": 2.8,
+          "rmse_inr": 108.21
+        },
+        "models": {
+          "horizon_30d": {
+            "model_type": "Ridge",
+            "alpha": 10.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2582.428182,
+              2520.252727,
+              2454.169091,
+              2332.19,
+              2295.884545,
+              73.638526,
+              5.945032,
+              -0.045455,
+              -0.07873
+            ],
+            "scaler_scale": [
+              279.559815,
+              246.122173,
+              196.342986,
+              70.810093,
+              17.343656,
+              36.339259,
+              4.517844,
+              0.721569,
+              0.686349
+            ],
+            "weights": [
+              -0.000252,
+              0.004614,
+              0.002479,
+              -0.00826,
+              0.001973,
+              -0.00484,
+              -0.004552,
+              -0.006291,
+              -0.00249
+            ],
+            "intercept": 0.030598
+          },
+          "horizon_90d": {
+            "model_type": "Ridge",
+            "alpha": 100.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2483.858889,
+              2432.371111,
+              2372.052222,
+              2303.017778,
+              2290.4,
+              68.698539,
+              5.51215,
+              -0.262892,
+              -0.151781
+            ],
+            "scaler_scale": [
+              205.102395,
+              171.073379,
+              100.047473,
+              38.035404,
+              1.0,
+              38.415443,
+              4.813881,
+              0.612644,
+              0.729738
+            ],
+            "weights": [
+              0.000705,
+              0.000674,
+              0.001407,
+              -0.000824,
+              0.0,
+              -0.000659,
+              0.000708,
+              -0.002673,
+              0.001047
+            ],
+            "intercept": 0.102083
+          }
+        },
+        "default_projections_pct": {
+          "15d": 0.77,
+          "30d": 1.53,
+          "90d": 10.45
+        }
+      },
+      "Paddy Coarse": {
+        "commodity": "Paddy (Fine)",
+        "variety": "Paddy Coarse",
+        "state": "Karnataka",
+        "months_count": 14,
+        "dense_months_count": 14,
+        "first_month": "2025-11",
+        "latest_month": "2026-12",
+        "latest_modal_inr": 2100.0,
+        "recent_monthly_history": [
+          {
+            "year": 2026,
+            "month": 1,
+            "modal_price": 2222.73,
+            "min_price": 2000.0,
+            "max_price": 2850.0
+          },
+          {
+            "year": 2026,
+            "month": 2,
+            "modal_price": 2092.5,
+            "min_price": 1900.0,
+            "max_price": 2800.0
+          },
+          {
+            "year": 2026,
+            "month": 3,
+            "modal_price": 2111.62,
+            "min_price": 1500.0,
+            "max_price": 2493.0
+          },
+          {
+            "year": 2026,
+            "month": 4,
+            "modal_price": 2130.77,
+            "min_price": 1900.0,
+            "max_price": 2500.0
+          },
+          {
+            "year": 2026,
+            "month": 5,
+            "modal_price": 2145.48,
+            "min_price": 1710.0,
+            "max_price": 2600.0
+          },
+          {
+            "year": 2026,
+            "month": 6,
+            "modal_price": 2051.82,
+            "min_price": 1825.0,
+            "max_price": 2400.0
+          },
+          {
+            "year": 2026,
+            "month": 7,
+            "modal_price": 2157.0,
+            "min_price": 1850.0,
+            "max_price": 3000.0
+          },
+          {
+            "year": 2026,
+            "month": 8,
+            "modal_price": 2140.0,
+            "min_price": 2000.0,
+            "max_price": 2900.0
+          },
+          {
+            "year": 2026,
+            "month": 9,
+            "modal_price": 2168.5,
+            "min_price": 2000.0,
+            "max_price": 3020.0
+          },
+          {
+            "year": 2026,
+            "month": 10,
+            "modal_price": 2072.73,
+            "min_price": 2000.0,
+            "max_price": 2400.0
+          },
+          {
+            "year": 2026,
+            "month": 11,
+            "modal_price": 2566.67,
+            "min_price": 2400.0,
+            "max_price": 2900.0
+          },
+          {
+            "year": 2026,
+            "month": 12,
+            "modal_price": 2100.0,
+            "min_price": 2000.0,
+            "max_price": 2400.0
+          }
+        ],
+        "seasonal_indices": {
+          "1": 1.0402,
+          "2": 0.9792,
+          "3": 0.9882,
+          "4": 0.9972,
+          "5": 1.004,
+          "6": 0.9491,
+          "7": 0.997,
+          "8": 0.9891,
+          "9": 1.0023,
+          "10": 0.958,
+          "11": 1.1235,
+          "12": 0.9722
+        },
+        "seasonal_profile": [
+          {
+            "month": 1,
+            "month_name": "Jan",
+            "seasonal_index": 1.0402,
+            "observations": 1
+          },
+          {
+            "month": 2,
+            "month_name": "Feb",
+            "seasonal_index": 0.9792,
+            "observations": 1
+          },
+          {
+            "month": 3,
+            "month_name": "Mar",
+            "seasonal_index": 0.9882,
+            "observations": 1
+          },
+          {
+            "month": 4,
+            "month_name": "Apr",
+            "seasonal_index": 0.9972,
+            "observations": 1
+          },
+          {
+            "month": 5,
+            "month_name": "May",
+            "seasonal_index": 1.004,
+            "observations": 1
+          },
+          {
+            "month": 6,
+            "month_name": "Jun",
+            "seasonal_index": 0.9491,
+            "observations": 1
+          },
+          {
+            "month": 7,
+            "month_name": "Jul",
+            "seasonal_index": 0.997,
+            "observations": 1
+          },
+          {
+            "month": 8,
+            "month_name": "Aug",
+            "seasonal_index": 0.9891,
+            "observations": 1
+          },
+          {
+            "month": 9,
+            "month_name": "Sep",
+            "seasonal_index": 1.0023,
+            "observations": 1
+          },
+          {
+            "month": 10,
+            "month_name": "Oct",
+            "seasonal_index": 0.958,
+            "observations": 1
+          },
+          {
+            "month": 11,
+            "month_name": "Nov",
+            "seasonal_index": 1.1235,
+            "observations": 2
+          },
+          {
+            "month": 12,
+            "month_name": "Dec",
+            "seasonal_index": 0.9722,
+            "observations": 2
+          }
+        ],
+        "peak_months": [
+          "Nov",
+          "Jan",
+          "May"
+        ],
+        "peak_month_numbers": [
+          11,
+          1,
+          5
+        ],
+        "trough_months": [
+          "Jun",
+          "Oct",
+          "Dec"
+        ],
+        "trough_month_numbers": [
+          6,
+          10,
+          12
+        ],
+        "historical_stats": {
+          "min_modal_inr": 2051.82,
+          "median_modal_inr": 2135.39,
+          "max_modal_inr": 2566.67,
+          "mean_modal_inr": 2164.77,
+          "quantiles": {
+            "0": 2051.82,
+            "5": 2065.41,
+            "10": 2075.11,
+            "15": 2080.27,
+            "20": 2087.77,
+            "25": 2094.38,
+            "30": 2099.25,
+            "35": 2106.39,
+            "40": 2115.45,
+            "45": 2127.9,
+            "50": 2135.39,
+            "55": 2140.82,
+            "60": 2144.38,
+            "65": 2150.66,
+            "70": 2158.15,
+            "75": 2165.62,
+            "80": 2190.19,
+            "85": 2224.91,
+            "90": 2253.19,
+            "95": 2371.4,
+            "100": 2566.67
+          },
+          "sample_count": 14
+        },
+        "metrics": {
+          "horizon_30d": {
+            "best_alpha": 1.0,
+            "mape_pct": 6.5,
+            "rmse_inr": 209.9,
+            "n_splits": 2,
+            "n_samples": 11,
+            "gbr_mape_pct": 7.69,
+            "gbr_rmse_inr": 234.36
+          },
+          "horizon_90d": {
+            "best_alpha": 1.0,
+            "mape_pct": 4.89,
+            "rmse_inr": 155.86,
+            "n_splits": 2,
+            "n_samples": 9,
+            "gbr_mape_pct": 5.74,
+            "gbr_rmse_inr": 174.66
+          },
+          "mape_pct": 6.5,
+          "rmse_inr": 209.9
+        },
+        "models": {
+          "horizon_30d": {
+            "model_type": "Ridge",
+            "alpha": 1.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2169.074545,
+              2124.892727,
+              2142.485455,
+              2172.780909,
+              2249.379091,
+              57.324673,
+              0.370118,
+              -0.045455,
+              -0.07873
+            ],
+            "scaler_scale": [
+              133.543331,
+              47.129308,
+              58.998669,
+              81.604754,
+              53.350499,
+              53.542705,
+              0.109949,
+              0.721569,
+              0.686349
+            ],
+            "weights": [
+              -0.079001,
+              -0.003873,
+              -0.00162,
+              -0.010148,
+              0.02457,
+              0.003969,
+              -0.041122,
+              -0.005531,
+              0.027643
+            ],
+            "intercept": -0.000738
+          },
+          "horizon_90d": {
+            "model_type": "Ridge",
+            "alpha": 1.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2135.602222,
+              2125.843333,
+              2139.871111,
+              2189.254444,
+              2266.25,
+              41.838152,
+              0.409279,
+              -0.262892,
+              -0.151781
+            ],
+            "scaler_scale": [
+              45.611949,
+              46.906776,
+              64.58829,
+              78.481007,
+              1.0,
+              22.541793,
+              0.079627,
+              0.612644,
+              0.729738
+            ],
+            "weights": [
+              0.00052,
+              0.011612,
+              -0.036289,
+              -0.007312,
+              0.0,
+              0.030712,
+              -0.022508,
+              -0.007414,
+              0.022886
+            ],
+            "intercept": 0.016775
+          }
+        },
+        "default_projections_pct": {
+          "15d": 5.45,
+          "30d": 10.9,
+          "90d": 45.0
+        }
+      },
+      "Paddy Dappa": {
+        "commodity": "Paddy (Fine)",
+        "variety": "Paddy Dappa",
+        "state": "Karnataka",
+        "months_count": 14,
+        "dense_months_count": 14,
+        "first_month": "2025-11",
+        "latest_month": "2026-12",
+        "latest_modal_inr": 2438.8,
+        "recent_monthly_history": [
+          {
+            "year": 2026,
+            "month": 1,
+            "modal_price": 2343.5,
+            "min_price": 2000.0,
+            "max_price": 2600.0
+          },
+          {
+            "year": 2026,
+            "month": 2,
+            "modal_price": 2382.61,
+            "min_price": 1800.0,
+            "max_price": 2800.0
+          },
+          {
+            "year": 2026,
+            "month": 3,
+            "modal_price": 2215.93,
+            "min_price": 1700.0,
+            "max_price": 2700.0
+          },
+          {
+            "year": 2026,
+            "month": 4,
+            "modal_price": 2642.26,
+            "min_price": 1661.0,
+            "max_price": 23000.0
+          },
+          {
+            "year": 2026,
+            "month": 5,
+            "modal_price": 2101.22,
+            "min_price": 1350.0,
+            "max_price": 3000.0
+          },
+          {
+            "year": 2026,
+            "month": 6,
+            "modal_price": 2246.39,
+            "min_price": 230.0,
+            "max_price": 3400.0
+          },
+          {
+            "year": 2026,
+            "month": 7,
+            "modal_price": 2234.98,
+            "min_price": 1800.0,
+            "max_price": 3400.0
+          },
+          {
+            "year": 2026,
+            "month": 8,
+            "modal_price": 2350.17,
+            "min_price": 1800.0,
+            "max_price": 4200.0
+          },
+          {
+            "year": 2026,
+            "month": 9,
+            "modal_price": 2384.61,
+            "min_price": 1800.0,
+            "max_price": 3900.0
+          },
+          {
+            "year": 2026,
+            "month": 10,
+            "modal_price": 2277.91,
+            "min_price": 1800.0,
+            "max_price": 3400.0
+          },
+          {
+            "year": 2026,
+            "month": 11,
+            "modal_price": 2410.69,
+            "min_price": 1800.0,
+            "max_price": 4400.0
+          },
+          {
+            "year": 2026,
+            "month": 12,
+            "modal_price": 2438.8,
+            "min_price": 1800.0,
+            "max_price": 3900.0
+          }
+        ],
+        "seasonal_indices": {
+          "1": 1.0093,
+          "2": 1.0262,
+          "3": 0.9544,
+          "4": 1.138,
+          "5": 0.905,
+          "6": 0.9643,
+          "7": 0.9566,
+          "8": 1.0059,
+          "9": 1.0207,
+          "10": 0.975,
+          "11": 1.015,
+          "12": 1.0298
+        },
+        "seasonal_profile": [
+          {
+            "month": 1,
+            "month_name": "Jan",
+            "seasonal_index": 1.0093,
+            "observations": 1
+          },
+          {
+            "month": 2,
+            "month_name": "Feb",
+            "seasonal_index": 1.0262,
+            "observations": 1
+          },
+          {
+            "month": 3,
+            "month_name": "Mar",
+            "seasonal_index": 0.9544,
+            "observations": 1
+          },
+          {
+            "month": 4,
+            "month_name": "Apr",
+            "seasonal_index": 1.138,
+            "observations": 1
+          },
+          {
+            "month": 5,
+            "month_name": "May",
+            "seasonal_index": 0.905,
+            "observations": 1
+          },
+          {
+            "month": 6,
+            "month_name": "Jun",
+            "seasonal_index": 0.9643,
+            "observations": 1
+          },
+          {
+            "month": 7,
+            "month_name": "Jul",
+            "seasonal_index": 0.9566,
+            "observations": 1
+          },
+          {
+            "month": 8,
+            "month_name": "Aug",
+            "seasonal_index": 1.0059,
+            "observations": 1
+          },
+          {
+            "month": 9,
+            "month_name": "Sep",
+            "seasonal_index": 1.0207,
+            "observations": 1
+          },
+          {
+            "month": 10,
+            "month_name": "Oct",
+            "seasonal_index": 0.975,
+            "observations": 1
+          },
+          {
+            "month": 11,
+            "month_name": "Nov",
+            "seasonal_index": 1.015,
+            "observations": 2
+          },
+          {
+            "month": 12,
+            "month_name": "Dec",
+            "seasonal_index": 1.0298,
+            "observations": 2
+          }
+        ],
+        "peak_months": [
+          "Apr",
+          "Dec",
+          "Feb"
+        ],
+        "peak_month_numbers": [
+          4,
+          12,
+          2
+        ],
+        "trough_months": [
+          "May",
+          "Mar",
+          "Jul"
+        ],
+        "trough_month_numbers": [
+          5,
+          3,
+          7
+        ],
+        "historical_stats": {
+          "min_modal_inr": 2101.22,
+          "median_modal_inr": 2346.84,
+          "max_modal_inr": 2642.26,
+          "mean_modal_inr": 2336.06,
+          "quantiles": {
+            "0": 2101.22,
+            "5": 2175.78,
+            "10": 2221.64,
+            "15": 2234.03,
+            "20": 2241.83,
+            "25": 2254.27,
+            "30": 2274.76,
+            "35": 2299.68,
+            "40": 2322.7,
+            "45": 2339.6,
+            "50": 2346.84,
+            "55": 2351.39,
+            "60": 2356.7,
+            "65": 2369.26,
+            "70": 2382.81,
+            "75": 2384.11,
+            "80": 2395.04,
+            "85": 2412.1,
+            "90": 2430.37,
+            "95": 2510.01,
+            "100": 2642.26
+          },
+          "sample_count": 14
+        },
+        "metrics": {
+          "horizon_30d": {
+            "best_alpha": 100.0,
+            "mape_pct": 3.07,
+            "rmse_inr": 84.14,
+            "n_splits": 2,
+            "n_samples": 11,
+            "gbr_mape_pct": 3.18,
+            "gbr_rmse_inr": 96.86
+          },
+          "horizon_90d": {
+            "best_alpha": 100.0,
+            "mape_pct": 5.93,
+            "rmse_inr": 168.08,
+            "n_splits": 2,
+            "n_samples": 9,
+            "gbr_mape_pct": 6.51,
+            "gbr_rmse_inr": 169.37
+          },
+          "mape_pct": 3.07,
+          "rmse_inr": 84.14
+        },
+        "models": {
+          "horizon_30d": {
+            "model_type": "Ridge",
+            "alpha": 100.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2326.388182,
+              2321.628182,
+              2325.227273,
+              2323.658182,
+              2321.211818,
+              93.147563,
+              1.436194,
+              -0.045455,
+              -0.07873
+            ],
+            "scaler_scale": [
+              132.90389,
+              130.719037,
+              130.008883,
+              125.692424,
+              11.7378,
+              76.159347,
+              2.122907,
+              0.721569,
+              0.686349
+            ],
+            "weights": [
+              -0.007099,
+              0.003032,
+              -0.001426,
+              -0.001734,
+              0.000202,
+              -0.001199,
+              -0.006108,
+              -0.000286,
+              0.000362
+            ],
+            "intercept": 0.008161
+          },
+          "horizon_90d": {
+            "model_type": "Ridge",
+            "alpha": 100.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2322.407778,
+              2319.487778,
+              2315.857778,
+              2356.958889,
+              2317.5,
+              102.524331,
+              1.557467,
+              -0.262892,
+              -0.151781
+            ],
+            "scaler_scale": [
+              143.255157,
+              142.221624,
+              141.808506,
+              109.724346,
+              1.0,
+              81.217307,
+              2.327978,
+              0.612644,
+              0.729738
+            ],
+            "weights": [
+              -0.005071,
+              0.002341,
+              -0.000646,
+              0.00051,
+              0.0,
+              0.000973,
+              -0.004315,
+              -0.000416,
+              0.002042
+            ],
+            "intercept": 0.012965
+          }
+        },
+        "default_projections_pct": {
+          "15d": 0.43,
+          "30d": 0.86,
+          "90d": 1.04
+        }
+      },
+      "Paddy Medium": {
+        "commodity": "Paddy (Fine)",
+        "variety": "Paddy Medium",
+        "state": "Karnataka",
+        "months_count": 14,
+        "dense_months_count": 14,
+        "first_month": "2025-11",
+        "latest_month": "2026-12",
+        "latest_modal_inr": 3047.48,
+        "recent_monthly_history": [
+          {
+            "year": 2026,
+            "month": 1,
+            "modal_price": 2383.57,
+            "min_price": 1800.0,
+            "max_price": 4019.0
+          },
+          {
+            "year": 2026,
+            "month": 2,
+            "modal_price": 2356.69,
+            "min_price": 250.0,
+            "max_price": 4000.0
+          },
+          {
+            "year": 2026,
+            "month": 3,
+            "modal_price": 2391.3,
+            "min_price": 1600.0,
+            "max_price": 4900.0
+          },
+          {
+            "year": 2026,
+            "month": 4,
+            "modal_price": 2384.79,
+            "min_price": 1306.0,
+            "max_price": 4300.0
+          },
+          {
+            "year": 2026,
+            "month": 5,
+            "modal_price": 2394.82,
+            "min_price": 1150.0,
+            "max_price": 4700.0
+          },
+          {
+            "year": 2026,
+            "month": 6,
+            "modal_price": 2459.96,
+            "min_price": 1301.0,
+            "max_price": 3600.0
+          },
+          {
+            "year": 2026,
+            "month": 7,
+            "modal_price": 2680.6,
+            "min_price": 1370.0,
+            "max_price": 4050.0
+          },
+          {
+            "year": 2026,
+            "month": 8,
+            "modal_price": 2813.95,
+            "min_price": 1908.0,
+            "max_price": 6100.0
+          },
+          {
+            "year": 2026,
+            "month": 9,
+            "modal_price": 2738.25,
+            "min_price": 1650.0,
+            "max_price": 4544.0
+          },
+          {
+            "year": 2026,
+            "month": 10,
+            "modal_price": 3070.92,
+            "min_price": 2000.0,
+            "max_price": 5250.0
+          },
+          {
+            "year": 2026,
+            "month": 11,
+            "modal_price": 3073.48,
+            "min_price": 1700.0,
+            "max_price": 5500.0
+          },
+          {
+            "year": 2026,
+            "month": 12,
+            "modal_price": 3047.48,
+            "min_price": 1069.0,
+            "max_price": 4150.0
+          }
+        ],
+        "seasonal_indices": {
+          "1": 0.9412,
+          "2": 0.9306,
+          "3": 0.9442,
+          "4": 0.9417,
+          "5": 0.9456,
+          "6": 0.9473,
+          "7": 1.0114,
+          "8": 1.0618,
+          "9": 1.0332,
+          "10": 1.1587,
+          "11": 1.0346,
+          "12": 1.0497
+        },
+        "seasonal_profile": [
+          {
+            "month": 1,
+            "month_name": "Jan",
+            "seasonal_index": 0.9412,
+            "observations": 1
+          },
+          {
+            "month": 2,
+            "month_name": "Feb",
+            "seasonal_index": 0.9306,
+            "observations": 1
+          },
+          {
+            "month": 3,
+            "month_name": "Mar",
+            "seasonal_index": 0.9442,
+            "observations": 1
+          },
+          {
+            "month": 4,
+            "month_name": "Apr",
+            "seasonal_index": 0.9417,
+            "observations": 1
+          },
+          {
+            "month": 5,
+            "month_name": "May",
+            "seasonal_index": 0.9456,
+            "observations": 1
+          },
+          {
+            "month": 6,
+            "month_name": "Jun",
+            "seasonal_index": 0.9473,
+            "observations": 1
+          },
+          {
+            "month": 7,
+            "month_name": "Jul",
+            "seasonal_index": 1.0114,
+            "observations": 1
+          },
+          {
+            "month": 8,
+            "month_name": "Aug",
+            "seasonal_index": 1.0618,
+            "observations": 1
+          },
+          {
+            "month": 9,
+            "month_name": "Sep",
+            "seasonal_index": 1.0332,
+            "observations": 1
+          },
+          {
+            "month": 10,
+            "month_name": "Oct",
+            "seasonal_index": 1.1587,
+            "observations": 1
+          },
+          {
+            "month": 11,
+            "month_name": "Nov",
+            "seasonal_index": 1.0346,
+            "observations": 2
+          },
+          {
+            "month": 12,
+            "month_name": "Dec",
+            "seasonal_index": 1.0497,
+            "observations": 2
+          }
+        ],
+        "peak_months": [
+          "Oct",
+          "Aug",
+          "Dec"
+        ],
+        "peak_month_numbers": [
+          10,
+          8,
+          12
+        ],
+        "trough_months": [
+          "Feb",
+          "Jan",
+          "Apr"
+        ],
+        "trough_month_numbers": [
+          2,
+          1,
+          4
+        ],
+        "historical_stats": {
+          "min_modal_inr": 2303.3,
+          "median_modal_inr": 2432.36,
+          "max_modal_inr": 3073.48,
+          "mean_modal_inr": 2607.42,
+          "quantiles": {
+            "0": 2303.3,
+            "5": 2338.0,
+            "10": 2364.75,
+            "15": 2382.23,
+            "20": 2384.3,
+            "25": 2386.42,
+            "30": 2390.65,
+            "35": 2393.24,
+            "40": 2396.81,
+            "45": 2403.28,
+            "50": 2432.36,
+            "55": 2493.06,
+            "60": 2636.47,
+            "65": 2706.54,
+            "70": 2745.82,
+            "75": 2795.02,
+            "80": 2907.36,
+            "85": 3048.65,
+            "90": 3063.89,
+            "95": 3071.82,
+            "100": 3073.48
+          },
+          "sample_count": 14
+        },
+        "metrics": {
+          "horizon_30d": {
+            "best_alpha": 25.0,
+            "mape_pct": 4.28,
+            "rmse_inr": 165.3,
+            "n_splits": 2,
+            "n_samples": 11,
+            "gbr_mape_pct": 4.6,
+            "gbr_rmse_inr": 168.15
+          },
+          "horizon_90d": {
+            "best_alpha": 100.0,
+            "mape_pct": 6.31,
+            "rmse_inr": 221.99,
+            "n_splits": 2,
+            "n_samples": 9,
+            "gbr_mape_pct": 7.39,
+            "gbr_rmse_inr": 232.2
+          },
+          "mape_pct": 4.28,
+          "rmse_inr": 165.3
+        },
+        "models": {
+          "horizon_30d": {
+            "model_type": "Ridge",
+            "alpha": 25.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2613.484545,
+              2552.692727,
+              2482.909091,
+              2362.645455,
+              2312.524545,
+              68.488986,
+              1.219604,
+              -0.045455,
+              -0.07873
+            ],
+            "scaler_scale": [
+              265.082421,
+              226.488899,
+              166.334642,
+              50.589344,
+              29.170574,
+              57.659933,
+              0.22819,
+              0.721569,
+              0.686349
+            ],
+            "weights": [
+              -0.001594,
+              0.000546,
+              0.001905,
+              0.002102,
+              -0.002523,
+              -0.004469,
+              -0.005669,
+              -0.005661,
+              -0.002307
+            ],
+            "intercept": 0.023499
+          },
+          "horizon_90d": {
+            "model_type": "Ridge",
+            "alpha": 100.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2511.547778,
+              2474.494444,
+              2417.755556,
+              2348.257778,
+              2303.3,
+              50.397307,
+              1.23566,
+              -0.262892,
+              -0.151781
+            ],
+            "scaler_scale": [
+              169.506681,
+              151.3802,
+              100.745794,
+              41.877772,
+              1.0,
+              47.441464,
+              0.245891,
+              0.612644,
+              0.729738
+            ],
+            "weights": [
+              0.001163,
+              0.000535,
+              0.000866,
+              0.002993,
+              0.0,
+              0.000362,
+              -0.000278,
+              -0.003926,
+              0.001407
+            ],
+            "intercept": 0.089817
+          }
+        },
+        "default_projections_pct": {
+          "15d": 1.9,
+          "30d": 3.81,
+          "90d": 11.71
+        }
+      },
+      "Paddy fine": {
+        "commodity": "Paddy (Fine)",
+        "variety": "Paddy fine",
+        "state": "Karnataka",
+        "months_count": 14,
+        "dense_months_count": 14,
+        "first_month": "2025-11",
+        "latest_month": "2026-12",
+        "latest_modal_inr": 3646.88,
+        "recent_monthly_history": [
+          {
+            "year": 2026,
+            "month": 1,
+            "modal_price": 3030.83,
+            "min_price": 2400.0,
+            "max_price": 5300.0
+          },
+          {
+            "year": 2026,
+            "month": 2,
+            "modal_price": 2936.3,
+            "min_price": 2400.0,
+            "max_price": 4800.0
+          },
+          {
+            "year": 2026,
+            "month": 3,
+            "modal_price": 3250.0,
+            "min_price": 2500.0,
+            "max_price": 6000.0
+          },
+          {
+            "year": 2026,
+            "month": 4,
+            "modal_price": 3585.95,
+            "min_price": 1850.0,
+            "max_price": 6200.0
+          },
+          {
+            "year": 2026,
+            "month": 5,
+            "modal_price": 2945.9,
+            "min_price": 2300.0,
+            "max_price": 4750.0
+          },
+          {
+            "year": 2026,
+            "month": 6,
+            "modal_price": 3051.85,
+            "min_price": 2350.0,
+            "max_price": 5800.0
+          },
+          {
+            "year": 2026,
+            "month": 7,
+            "modal_price": 3444.53,
+            "min_price": 2530.0,
+            "max_price": 5800.0
+          },
+          {
+            "year": 2026,
+            "month": 8,
+            "modal_price": 3383.33,
+            "min_price": 2680.0,
+            "max_price": 4580.0
+          },
+          {
+            "year": 2026,
+            "month": 9,
+            "modal_price": 3886.6,
+            "min_price": 2800.0,
+            "max_price": 5500.0
+          },
+          {
+            "year": 2026,
+            "month": 10,
+            "modal_price": 3223.33,
+            "min_price": 2690.0,
+            "max_price": 4000.0
+          },
+          {
+            "year": 2026,
+            "month": 11,
+            "modal_price": 3609.47,
+            "min_price": 2800.0,
+            "max_price": 5262.0
+          },
+          {
+            "year": 2026,
+            "month": 12,
+            "modal_price": 3646.88,
+            "min_price": 2800.0,
+            "max_price": 4525.0
+          }
+        ],
+        "seasonal_indices": {
+          "1": 0.9533,
+          "2": 0.9236,
+          "3": 1.0223,
+          "4": 1.128,
+          "5": 0.9266,
+          "6": 0.9425,
+          "7": 1.0319,
+          "8": 1.0135,
+          "9": 1.1643,
+          "10": 0.9656,
+          "11": 0.9973,
+          "12": 0.9312
+        },
+        "seasonal_profile": [
+          {
+            "month": 1,
+            "month_name": "Jan",
+            "seasonal_index": 0.9533,
+            "observations": 1
+          },
+          {
+            "month": 2,
+            "month_name": "Feb",
+            "seasonal_index": 0.9236,
+            "observations": 1
+          },
+          {
+            "month": 3,
+            "month_name": "Mar",
+            "seasonal_index": 1.0223,
+            "observations": 1
+          },
+          {
+            "month": 4,
+            "month_name": "Apr",
+            "seasonal_index": 1.128,
+            "observations": 1
+          },
+          {
+            "month": 5,
+            "month_name": "May",
+            "seasonal_index": 0.9266,
+            "observations": 1
+          },
+          {
+            "month": 6,
+            "month_name": "Jun",
+            "seasonal_index": 0.9425,
+            "observations": 1
+          },
+          {
+            "month": 7,
+            "month_name": "Jul",
+            "seasonal_index": 1.0319,
+            "observations": 1
+          },
+          {
+            "month": 8,
+            "month_name": "Aug",
+            "seasonal_index": 1.0135,
+            "observations": 1
+          },
+          {
+            "month": 9,
+            "month_name": "Sep",
+            "seasonal_index": 1.1643,
+            "observations": 1
+          },
+          {
+            "month": 10,
+            "month_name": "Oct",
+            "seasonal_index": 0.9656,
+            "observations": 1
+          },
+          {
+            "month": 11,
+            "month_name": "Nov",
+            "seasonal_index": 0.9973,
+            "observations": 2
+          },
+          {
+            "month": 12,
+            "month_name": "Dec",
+            "seasonal_index": 0.9312,
+            "observations": 2
+          }
+        ],
+        "peak_months": [
+          "Sep",
+          "Apr",
+          "Jul"
+        ],
+        "peak_month_numbers": [
+          9,
+          4,
+          7
+        ],
+        "trough_months": [
+          "Feb",
+          "May",
+          "Dec"
+        ],
+        "trough_month_numbers": [
+          2,
+          5,
+          12
+        ],
+        "historical_stats": {
+          "min_modal_inr": 2447.5,
+          "median_modal_inr": 3236.66,
+          "max_modal_inr": 3886.6,
+          "mean_modal_inr": 3238.99,
+          "quantiles": {
+            "0": 2447.5,
+            "5": 2743.82,
+            "10": 2913.26,
+            "15": 2934.65,
+            "20": 2942.06,
+            "25": 2967.13,
+            "30": 3022.34,
+            "35": 3042.39,
+            "40": 3086.15,
+            "45": 3197.61,
+            "50": 3236.66,
+            "55": 3270.0,
+            "60": 3356.66,
+            "65": 3410.87,
+            "70": 3458.67,
+            "75": 3550.59,
+            "80": 3595.36,
+            "85": 3611.34,
+            "90": 3635.66,
+            "95": 3730.78,
+            "100": 3886.6
+          },
+          "sample_count": 14
+        },
+        "metrics": {
+          "horizon_30d": {
+            "best_alpha": 100.0,
+            "mape_pct": 10.15,
+            "rmse_inr": 439.41,
+            "n_splits": 2,
+            "n_samples": 11,
+            "gbr_mape_pct": 7.57,
+            "gbr_rmse_inr": 348.29
+          },
+          "horizon_90d": {
+            "best_alpha": 100.0,
+            "mape_pct": 12.32,
+            "rmse_inr": 487.9,
+            "n_splits": 2,
+            "n_samples": 9,
+            "gbr_mape_pct": 16.15,
+            "gbr_rmse_inr": 622.89
+          },
+          "mape_pct": 10.15,
+          "rmse_inr": 439.41
+        },
+        "models": {
+          "horizon_30d": {
+            "model_type": "Ridge",
+            "alpha": 100.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              3304.371818,
+              3198.738182,
+              3169.651818,
+              2987.440909,
+              2861.936364,
+              237.276157,
+              0.84731,
+              -0.045455,
+              -0.07873
+            ],
+            "scaler_scale": [
+              293.774018,
+              365.281487,
+              374.780145,
+              262.388283,
+              131.056285,
+              45.792722,
+              0.236805,
+              0.721569,
+              0.686349
+            ],
+            "weights": [
+              -0.00696,
+              0.000978,
+              -4.6e-05,
+              -0.002438,
+              0.000186,
+              -0.002024,
+              -0.003335,
+              -0.000451,
+              8.3e-05
+            ],
+            "intercept": 0.023241
+          },
+          "horizon_90d": {
+            "model_type": "Ridge",
+            "alpha": 100.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              3279.476667,
+              3119.576667,
+              3066.248889,
+              2984.9,
+              2903.38,
+              228.381571,
+              0.914656,
+              -0.262892,
+              -0.151781
+            ],
+            "scaler_scale": [
+              306.2505,
+              322.762152,
+              314.317457,
+              288.942793,
+              1.0,
+              46.060661,
+              0.198421,
+              0.612644,
+              0.729738
+            ],
+            "weights": [
+              -0.006058,
+              -0.002352,
+              0.00391,
+              -0.002445,
+              0.0,
+              0.00474,
+              0.000556,
+              -0.001149,
+              -0.000119
+            ],
+            "intercept": 0.049886
+          }
+        },
+        "default_projections_pct": {
+          "15d": 0.96,
+          "30d": 1.93,
+          "90d": 2.97
+        }
+      },
+      "Padma": {
+        "commodity": "Paddy (Fine)",
+        "variety": "Padma",
+        "state": "Karnataka",
+        "months_count": 12,
+        "dense_months_count": 13,
+        "first_month": "2025-12",
+        "latest_month": "2026-12",
+        "latest_modal_inr": 2750.0,
+        "recent_monthly_history": [
+          {
+            "year": 2026,
+            "month": 1,
+            "modal_price": 2300.0,
+            "min_price": 2300.0,
+            "max_price": 2300.0
+          },
+          {
+            "year": 2026,
+            "month": 2,
+            "modal_price": 2280.0,
+            "min_price": 2260.0,
+            "max_price": 2300.0
+          },
+          {
+            "year": 2026,
+            "month": 3,
+            "modal_price": 2260.0,
+            "min_price": 2220.0,
+            "max_price": 2300.0
+          },
+          {
+            "year": 2026,
+            "month": 4,
+            "modal_price": 2240.0,
+            "min_price": 2230.0,
+            "max_price": 2240.0
+          },
+          {
+            "year": 2026,
+            "month": 5,
+            "modal_price": 2283.33,
+            "min_price": 2250.0,
+            "max_price": 2320.0
+          },
+          {
+            "year": 2026,
+            "month": 6,
+            "modal_price": 2347.5,
+            "min_price": 2270.0,
+            "max_price": 2500.0
+          },
+          {
+            "year": 2026,
+            "month": 7,
+            "modal_price": 2360.0,
+            "min_price": 2300.0,
+            "max_price": 2470.0
+          },
+          {
+            "year": 2026,
+            "month": 8,
+            "modal_price": 2650.0,
+            "min_price": 260.0,
+            "max_price": 2650.0
+          },
+          {
+            "year": 2026,
+            "month": 9,
+            "modal_price": 2623.33,
+            "min_price": 2560.0,
+            "max_price": 2660.0
+          },
+          {
+            "year": 2026,
+            "month": 10,
+            "modal_price": 2650.0,
+            "min_price": 2650.0,
+            "max_price": 2650.0
+          },
+          {
+            "year": 2026,
+            "month": 11,
+            "modal_price": 2750.0,
+            "min_price": 2740.0,
+            "max_price": 2760.0
+          },
+          {
+            "year": 2026,
+            "month": 12,
+            "modal_price": 2750.0,
+            "min_price": 2750.0,
+            "max_price": 2750.0
+          }
+        ],
+        "seasonal_indices": {
+          "1": 0.9455,
+          "2": 0.995,
+          "3": 0.9291,
+          "4": 0.9209,
+          "5": 0.9387,
+          "6": 0.9651,
+          "7": 0.9554,
+          "8": 1.0728,
+          "9": 1.062,
+          "10": 1.0728,
+          "11": 1.1133,
+          "12": 1.0294
+        },
+        "seasonal_profile": [
+          {
+            "month": 1,
+            "month_name": "Jan",
+            "seasonal_index": 0.9455,
+            "observations": 1
+          },
+          {
+            "month": 2,
+            "month_name": "Feb",
+            "seasonal_index": 0.995,
+            "observations": 0
+          },
+          {
+            "month": 3,
+            "month_name": "Mar",
+            "seasonal_index": 0.9291,
+            "observations": 1
+          },
+          {
+            "month": 4,
+            "month_name": "Apr",
+            "seasonal_index": 0.9209,
+            "observations": 1
+          },
+          {
+            "month": 5,
+            "month_name": "May",
+            "seasonal_index": 0.9387,
+            "observations": 1
+          },
+          {
+            "month": 6,
+            "month_name": "Jun",
+            "seasonal_index": 0.9651,
+            "observations": 1
+          },
+          {
+            "month": 7,
+            "month_name": "Jul",
+            "seasonal_index": 0.9554,
+            "observations": 1
+          },
+          {
+            "month": 8,
+            "month_name": "Aug",
+            "seasonal_index": 1.0728,
+            "observations": 1
+          },
+          {
+            "month": 9,
+            "month_name": "Sep",
+            "seasonal_index": 1.062,
+            "observations": 1
+          },
+          {
+            "month": 10,
+            "month_name": "Oct",
+            "seasonal_index": 1.0728,
+            "observations": 1
+          },
+          {
+            "month": 11,
+            "month_name": "Nov",
+            "seasonal_index": 1.1133,
+            "observations": 1
+          },
+          {
+            "month": 12,
+            "month_name": "Dec",
+            "seasonal_index": 1.0294,
+            "observations": 2
+          }
+        ],
+        "peak_months": [
+          "Nov",
+          "Aug",
+          "Oct"
+        ],
+        "peak_month_numbers": [
+          11,
+          8,
+          10
+        ],
+        "trough_months": [
+          "Apr",
+          "Mar",
+          "May"
+        ],
+        "trough_month_numbers": [
+          4,
+          3,
+          5
+        ],
+        "historical_stats": {
+          "min_modal_inr": 2240.0,
+          "median_modal_inr": 2353.75,
+          "max_modal_inr": 2750.0,
+          "mean_modal_inr": 2459.51,
+          "quantiles": {
+            "0": 2240.0,
+            "5": 2251.0,
+            "10": 2262.33,
+            "15": 2275.16,
+            "20": 2286.66,
+            "25": 2295.83,
+            "30": 2300.0,
+            "35": 2300.0,
+            "40": 2319.0,
+            "45": 2345.12,
+            "50": 2353.75,
+            "55": 2373.17,
+            "60": 2518.0,
+            "65": 2627.33,
+            "70": 2642.0,
+            "75": 2650.0,
+            "80": 2650.0,
+            "85": 2685.0,
+            "90": 2740.0,
+            "95": 2750.0,
+            "100": 2750.0
+          },
+          "sample_count": 12
+        },
+        "metrics": {
+          "horizon_30d": {
+            "best_alpha": 25.0,
+            "mape_pct": 2.94,
+            "rmse_inr": 117.75,
+            "n_splits": 2,
+            "n_samples": 10,
+            "gbr_mape_pct": 2.62,
+            "gbr_rmse_inr": 116.2
+          },
+          "horizon_90d": {
+            "best_alpha": 100.0,
+            "mape_pct": 4.95,
+            "rmse_inr": 160.76,
+            "n_splits": 2,
+            "n_samples": 8,
+            "gbr_mape_pct": 3.12,
+            "gbr_rmse_inr": 92.18
+          },
+          "mape_pct": 2.94,
+          "rmse_inr": 117.75
+        },
+        "models": {
+          "horizon_30d": {
+            "model_type": "Ridge",
+            "alpha": 25.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2444.416,
+              2399.416,
+              2364.416,
+              2291.083,
+              2300.0,
+              47.526051,
+              0.120535,
+              -0.136603,
+              -0.136603
+            ],
+            "scaler_scale": [
+              188.471912,
+              162.000314,
+              140.457188,
+              27.090607,
+              1.0,
+              46.059861,
+              0.262093,
+              0.693787,
+              0.693787
+            ],
+            "weights": [
+              -0.001135,
+              0.000146,
+              -0.000217,
+              -0.001603,
+              0.0,
+              -0.002914,
+              -0.002649,
+              -0.005317,
+              -0.001492
+            ],
+            "intercept": 0.019587
+          },
+          "horizon_90d": {
+            "model_type": "Ridge",
+            "alpha": 100.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2380.52,
+              2340.10375,
+              2296.35375,
+              2285.0,
+              2300.0,
+              51.020419,
+              0.14976,
+              -0.404006,
+              -0.108253
+            ],
+            "scaler_scale": [
+              152.851507,
+              123.170437,
+              38.124431,
+              21.794495,
+              1.0,
+              49.807981,
+              0.285643,
+              0.49298,
+              0.76291
+            ],
+            "weights": [
+              -0.000515,
+              -0.000709,
+              -0.002115,
+              0.00052,
+              0.0,
+              -0.000581,
+              -0.00069,
+              -0.003139,
+              0.000665
+            ],
+            "intercept": 0.072592
+          }
+        },
+        "default_projections_pct": {
+          "15d": 0.39,
+          "30d": 0.78,
+          "90d": 4.27
+        }
+      },
+      "Sona": {
+        "commodity": "Paddy (Fine)",
+        "variety": "Sona",
+        "state": "Karnataka",
+        "months_count": 14,
+        "dense_months_count": 14,
+        "first_month": "2025-11",
+        "latest_month": "2026-12",
+        "latest_modal_inr": 3236.0,
+        "recent_monthly_history": [
+          {
+            "year": 2026,
+            "month": 1,
+            "modal_price": 2143.16,
+            "min_price": 1563.0,
+            "max_price": 2850.0
+          },
+          {
+            "year": 2026,
+            "month": 2,
+            "modal_price": 2205.26,
+            "min_price": 1640.0,
+            "max_price": 3000.0
+          },
+          {
+            "year": 2026,
+            "month": 3,
+            "modal_price": 2382.19,
+            "min_price": 1400.0,
+            "max_price": 3212.0
+          },
+          {
+            "year": 2026,
+            "month": 4,
+            "modal_price": 2306.38,
+            "min_price": 1100.0,
+            "max_price": 26300.0
+          },
+          {
+            "year": 2026,
+            "month": 5,
+            "modal_price": 2384.69,
+            "min_price": 1100.0,
+            "max_price": 3100.0
+          },
+          {
+            "year": 2026,
+            "month": 6,
+            "modal_price": 2432.9,
+            "min_price": 1250.0,
+            "max_price": 4635.0
+          },
+          {
+            "year": 2026,
+            "month": 7,
+            "modal_price": 2722.13,
+            "min_price": 1799.0,
+            "max_price": 4100.0
+          },
+          {
+            "year": 2026,
+            "month": 8,
+            "modal_price": 3055.08,
+            "min_price": 2000.0,
+            "max_price": 4000.0
+          },
+          {
+            "year": 2026,
+            "month": 9,
+            "modal_price": 3375.37,
+            "min_price": 1900.0,
+            "max_price": 6500.0
+          },
+          {
+            "year": 2026,
+            "month": 10,
+            "modal_price": 3667.38,
+            "min_price": 2100.0,
+            "max_price": 5495.0
+          },
+          {
+            "year": 2026,
+            "month": 11,
+            "modal_price": 3439.15,
+            "min_price": 2100.0,
+            "max_price": 5102.0
+          },
+          {
+            "year": 2026,
+            "month": 12,
+            "modal_price": 3236.0,
+            "min_price": 1600.0,
+            "max_price": 3960.0
+          }
+        ],
+        "seasonal_indices": {
+          "1": 0.8225,
+          "2": 0.8463,
+          "3": 0.9143,
+          "4": 0.8852,
+          "5": 0.9152,
+          "6": 0.9013,
+          "7": 0.9811,
+          "8": 1.1012,
+          "9": 1.2166,
+          "10": 1.3218,
+          "11": 1.0635,
+          "12": 1.0309
+        },
+        "seasonal_profile": [
+          {
+            "month": 1,
+            "month_name": "Jan",
+            "seasonal_index": 0.8225,
+            "observations": 1
+          },
+          {
+            "month": 2,
+            "month_name": "Feb",
+            "seasonal_index": 0.8463,
+            "observations": 1
+          },
+          {
+            "month": 3,
+            "month_name": "Mar",
+            "seasonal_index": 0.9143,
+            "observations": 1
+          },
+          {
+            "month": 4,
+            "month_name": "Apr",
+            "seasonal_index": 0.8852,
+            "observations": 1
+          },
+          {
+            "month": 5,
+            "month_name": "May",
+            "seasonal_index": 0.9152,
+            "observations": 1
+          },
+          {
+            "month": 6,
+            "month_name": "Jun",
+            "seasonal_index": 0.9013,
+            "observations": 1
+          },
+          {
+            "month": 7,
+            "month_name": "Jul",
+            "seasonal_index": 0.9811,
+            "observations": 1
+          },
+          {
+            "month": 8,
+            "month_name": "Aug",
+            "seasonal_index": 1.1012,
+            "observations": 1
+          },
+          {
+            "month": 9,
+            "month_name": "Sep",
+            "seasonal_index": 1.2166,
+            "observations": 1
+          },
+          {
+            "month": 10,
+            "month_name": "Oct",
+            "seasonal_index": 1.3218,
+            "observations": 1
+          },
+          {
+            "month": 11,
+            "month_name": "Nov",
+            "seasonal_index": 1.0635,
+            "observations": 2
+          },
+          {
+            "month": 12,
+            "month_name": "Dec",
+            "seasonal_index": 1.0309,
+            "observations": 2
+          }
+        ],
+        "peak_months": [
+          "Oct",
+          "Sep",
+          "Aug"
+        ],
+        "peak_month_numbers": [
+          10,
+          9,
+          8
+        ],
+        "trough_months": [
+          "Jan",
+          "Feb",
+          "Apr"
+        ],
+        "trough_month_numbers": [
+          1,
+          2,
+          4
+        ],
+        "historical_stats": {
+          "min_modal_inr": 2143.16,
+          "median_modal_inr": 2408.8,
+          "max_modal_inr": 3667.38,
+          "mean_modal_inr": 2713.97,
+          "quantiles": {
+            "0": 2143.16,
+            "5": 2183.53,
+            "10": 2235.6,
+            "15": 2301.32,
+            "20": 2310.05,
+            "25": 2317.71,
+            "30": 2331.25,
+            "35": 2360.2,
+            "40": 2382.69,
+            "45": 2384.32,
+            "50": 2408.8,
+            "55": 2476.28,
+            "60": 2664.28,
+            "65": 2871.96,
+            "70": 3073.17,
+            "75": 3190.77,
+            "80": 3291.75,
+            "85": 3378.56,
+            "90": 3420.02,
+            "95": 3519.03,
+            "100": 3667.38
+          },
+          "sample_count": 14
+        },
+        "metrics": {
+          "horizon_30d": {
+            "best_alpha": 100.0,
+            "mape_pct": 10.0,
+            "rmse_inr": 378.82,
+            "n_splits": 2,
+            "n_samples": 11,
+            "gbr_mape_pct": 10.54,
+            "gbr_rmse_inr": 383.82
+          },
+          "horizon_90d": {
+            "best_alpha": 100.0,
+            "mape_pct": 17.55,
+            "rmse_inr": 611.73,
+            "n_splits": 2,
+            "n_samples": 9,
+            "gbr_mape_pct": 14.77,
+            "gbr_rmse_inr": 558.58
+          },
+          "mape_pct": 10.0,
+          "rmse_inr": 378.82
+        },
+        "models": {
+          "horizon_30d": {
+            "model_type": "Ridge",
+            "alpha": 100.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2737.608182,
+              2637.079091,
+              2513.908182,
+              2312.537273,
+              2314.393636,
+              133.809568,
+              1.799589,
+              -0.045455,
+              -0.07873
+            ],
+            "scaler_scale": [
+              524.910901,
+              485.326399,
+              365.302946,
+              76.995887,
+              5.988204,
+              81.081321,
+              2.897278,
+              0.721569,
+              0.686349
+            ],
+            "weights": [
+              -0.001411,
+              -0.002337,
+              -0.002599,
+              -0.003794,
+              -0.002412,
+              0.000528,
+              -0.000245,
+              -0.002699,
+              -0.002101
+            ],
+            "intercept": 0.040254
+          },
+          "horizon_90d": {
+            "model_type": "Ridge",
+            "alpha": 100.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2556.351111,
+              2440.568889,
+              2358.06,
+              2291.146667,
+              2312.5,
+              121.832242,
+              1.999651,
+              -0.262892,
+              -0.151781
+            ],
+            "scaler_scale": [
+              391.368299,
+              266.003149,
+              154.318345,
+              67.823962,
+              1.0,
+              79.888405,
+              3.168487,
+              0.612644,
+              0.729738
+            ],
+            "weights": [
+              -0.002226,
+              -0.002858,
+              -0.002179,
+              -0.007179,
+              0.0,
+              -0.004674,
+              0.000506,
+              -0.008666,
+              0.001035
+            ],
+            "intercept": 0.162139
+          }
+        },
+        "default_projections_pct": {
+          "15d": 3.55,
+          "30d": 7.11,
+          "90d": 6.24
+        }
+      },
+      "Sona Mahsuri": {
+        "commodity": "Paddy (Fine)",
+        "variety": "Sona Mahsuri",
+        "state": "Karnataka",
+        "months_count": 14,
+        "dense_months_count": 14,
+        "first_month": "2025-11",
+        "latest_month": "2026-12",
+        "latest_modal_inr": 3556.71,
+        "recent_monthly_history": [
+          {
+            "year": 2026,
+            "month": 1,
+            "modal_price": 2595.61,
+            "min_price": 1929.0,
+            "max_price": 2828.0
+          },
+          {
+            "year": 2026,
+            "month": 2,
+            "modal_price": 2612.79,
+            "min_price": 1909.0,
+            "max_price": 2879.0
+          },
+          {
+            "year": 2026,
+            "month": 3,
+            "modal_price": 2489.17,
+            "min_price": 1809.0,
+            "max_price": 3450.0
+          },
+          {
+            "year": 2026,
+            "month": 4,
+            "modal_price": 2374.5,
+            "min_price": 1929.0,
+            "max_price": 2689.0
+          },
+          {
+            "year": 2026,
+            "month": 5,
+            "modal_price": 2473.65,
+            "min_price": 1700.0,
+            "max_price": 2899.0
+          },
+          {
+            "year": 2026,
+            "month": 6,
+            "modal_price": 2575.22,
+            "min_price": 1850.0,
+            "max_price": 2921.0
+          },
+          {
+            "year": 2026,
+            "month": 7,
+            "modal_price": 2888.81,
+            "min_price": 1749.0,
+            "max_price": 3513.0
+          },
+          {
+            "year": 2026,
+            "month": 8,
+            "modal_price": 3157.36,
+            "min_price": 1989.0,
+            "max_price": 4400.0
+          },
+          {
+            "year": 2026,
+            "month": 9,
+            "modal_price": 2954.21,
+            "min_price": 1750.0,
+            "max_price": 3800.0
+          },
+          {
+            "year": 2026,
+            "month": 10,
+            "modal_price": 3776.43,
+            "min_price": 1919.0,
+            "max_price": 4527.0
+          },
+          {
+            "year": 2026,
+            "month": 11,
+            "modal_price": 3837.84,
+            "min_price": 2111.0,
+            "max_price": 4728.0
+          },
+          {
+            "year": 2026,
+            "month": 12,
+            "modal_price": 3556.71,
+            "min_price": 2000.0,
+            "max_price": 4728.0
+          }
+        ],
+        "seasonal_indices": {
+          "1": 0.9444,
+          "2": 0.9506,
+          "3": 0.9057,
+          "4": 0.8639,
+          "5": 0.9,
+          "6": 0.9004,
+          "7": 0.983,
+          "8": 1.0744,
+          "9": 1.0052,
+          "10": 1.285,
+          "11": 1.1076,
+          "12": 1.0797
+        },
+        "seasonal_profile": [
+          {
+            "month": 1,
+            "month_name": "Jan",
+            "seasonal_index": 0.9444,
+            "observations": 1
+          },
+          {
+            "month": 2,
+            "month_name": "Feb",
+            "seasonal_index": 0.9506,
+            "observations": 1
+          },
+          {
+            "month": 3,
+            "month_name": "Mar",
+            "seasonal_index": 0.9057,
+            "observations": 1
+          },
+          {
+            "month": 4,
+            "month_name": "Apr",
+            "seasonal_index": 0.8639,
+            "observations": 1
+          },
+          {
+            "month": 5,
+            "month_name": "May",
+            "seasonal_index": 0.9,
+            "observations": 1
+          },
+          {
+            "month": 6,
+            "month_name": "Jun",
+            "seasonal_index": 0.9004,
+            "observations": 1
+          },
+          {
+            "month": 7,
+            "month_name": "Jul",
+            "seasonal_index": 0.983,
+            "observations": 1
+          },
+          {
+            "month": 8,
+            "month_name": "Aug",
+            "seasonal_index": 1.0744,
+            "observations": 1
+          },
+          {
+            "month": 9,
+            "month_name": "Sep",
+            "seasonal_index": 1.0052,
+            "observations": 1
+          },
+          {
+            "month": 10,
+            "month_name": "Oct",
+            "seasonal_index": 1.285,
+            "observations": 1
+          },
+          {
+            "month": 11,
+            "month_name": "Nov",
+            "seasonal_index": 1.1076,
+            "observations": 2
+          },
+          {
+            "month": 12,
+            "month_name": "Dec",
+            "seasonal_index": 1.0797,
+            "observations": 2
+          }
+        ],
+        "peak_months": [
+          "Oct",
+          "Nov",
+          "Dec"
+        ],
+        "peak_month_numbers": [
+          10,
+          11,
+          12
+        ],
+        "trough_months": [
+          "Apr",
+          "May",
+          "Jun"
+        ],
+        "trough_month_numbers": [
+          4,
+          5,
+          6
+        ],
+        "historical_stats": {
+          "min_modal_inr": 2374.5,
+          "median_modal_inr": 2610.87,
+          "max_modal_inr": 3837.84,
+          "mean_modal_inr": 2885.76,
+          "quantiles": {
+            "0": 2374.5,
+            "5": 2438.95,
+            "10": 2478.31,
+            "15": 2488.39,
+            "20": 2495.3,
+            "25": 2518.35,
+            "30": 2567.64,
+            "35": 2586.43,
+            "40": 2598.28,
+            "45": 2606.95,
+            "50": 2610.87,
+            "55": 2654.19,
+            "60": 2833.61,
+            "65": 2918.24,
+            "70": 2974.53,
+            "75": 3106.57,
+            "80": 3317.1,
+            "85": 3567.7,
+            "90": 3710.51,
+            "95": 3797.92,
+            "100": 3837.84
+          },
+          "sample_count": 14
+        },
+        "metrics": {
+          "horizon_30d": {
+            "best_alpha": 100.0,
+            "mape_pct": 9.51,
+            "rmse_inr": 415.04,
+            "n_splits": 2,
+            "n_samples": 11,
+            "gbr_mape_pct": 8.84,
+            "gbr_rmse_inr": 425.96
+          },
+          "horizon_90d": {
+            "best_alpha": 100.0,
+            "mape_pct": 18.02,
+            "rmse_inr": 604.55,
+            "n_splits": 2,
+            "n_samples": 9,
+            "gbr_mape_pct": 16.43,
+            "gbr_rmse_inr": 556.96
+          },
+          "mape_pct": 9.51,
+          "rmse_inr": 415.04
+        },
+        "models": {
+          "horizon_30d": {
+            "model_type": "Ridge",
+            "alpha": 100.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2885.053636,
+              2773.336364,
+              2657.241818,
+              2520.677273,
+              2509.35,
+              147.488771,
+              0.548926,
+              -0.045455,
+              -0.07873
+            ],
+            "scaler_scale": [
+              488.21055,
+              387.648866,
+              228.349904,
+              68.258407,
+              31.496285,
+              124.45311,
+              0.155987,
+              0.721569,
+              0.686349
+            ],
+            "weights": [
+              -0.001609,
+              -0.00052,
+              0.000286,
+              -0.002774,
+              -0.002952,
+              -0.00208,
+              -6.8e-05,
+              -0.004812,
+              -0.000977
+            ],
+            "intercept": 0.033434
+          },
+          "horizon_90d": {
+            "model_type": "Ridge",
+            "alpha": 100.0,
+            "feature_names": [
+              "lag_1",
+              "lag_2",
+              "lag_3",
+              "lag_6",
+              "lag_12",
+              "rolling_volatility_3m",
+              "min_max_spread_ratio",
+              "month_sin",
+              "month_cos"
+            ],
+            "scaler_mean": [
+              2680.146667,
+              2641.784444,
+              2568.676667,
+              2519.842222,
+              2499.39,
+              96.64783,
+              0.51841,
+              -0.262892,
+              -0.151781
+            ],
+            "scaler_scale": [
+              245.313741,
+              225.665139,
+              135.268497,
+              71.537529,
+              1.0,
+              67.506072,
+              0.156886,
+              0.612644,
+              0.729738
+            ],
+            "weights": [
+              0.002346,
+              -1.2e-05,
+              0.000277,
+              0.003126,
+              0.0,
+              0.00597,
+              0.003651,
+              -0.008962,
+              0.004901
+            ],
+            "intercept": 0.140336
+          }
+        },
+        "default_projections_pct": {
+          "15d": 0.18,
+          "30d": 0.35,
+          "90d": 15.77
+        }
+      }
     }
   },
   "varieties_by_state": {
@@ -24005,9 +27801,3621 @@
             "90d": 0.41
           }
         }
+      },
+      "Paddy (Fine)": {
+        "1001": {
+          "commodity": "Paddy (Fine)",
+          "variety": "1001",
+          "state": "Karnataka",
+          "months_count": 12,
+          "dense_months_count": 14,
+          "first_month": "2025-11",
+          "latest_month": "2026-12",
+          "latest_modal_inr": 2586.5,
+          "recent_monthly_history": [
+            {
+              "year": 2026,
+              "month": 1,
+              "modal_price": 2196.25,
+              "min_price": 1966.67,
+              "max_price": 2566.67
+            },
+            {
+              "year": 2026,
+              "month": 2,
+              "modal_price": 2192.5,
+              "min_price": 1933.33,
+              "max_price": 2733.33
+            },
+            {
+              "year": 2026,
+              "month": 3,
+              "modal_price": 2188.75,
+              "min_price": 1900.0,
+              "max_price": 2900.0
+            },
+            {
+              "year": 2026,
+              "month": 4,
+              "modal_price": 2149.46,
+              "min_price": 1567.0,
+              "max_price": 3108.0
+            },
+            {
+              "year": 2026,
+              "month": 5,
+              "modal_price": 2619.0,
+              "min_price": 1900.0,
+              "max_price": 2850.0
+            },
+            {
+              "year": 2026,
+              "month": 6,
+              "modal_price": 2243.33,
+              "min_price": 1400.0,
+              "max_price": 3120.0
+            },
+            {
+              "year": 2026,
+              "month": 7,
+              "modal_price": 2241.29,
+              "min_price": 1900.0,
+              "max_price": 3300.0
+            },
+            {
+              "year": 2026,
+              "month": 8,
+              "modal_price": 2101.0,
+              "min_price": 1700.0,
+              "max_price": 2797.0
+            },
+            {
+              "year": 2026,
+              "month": 9,
+              "modal_price": 2126.67,
+              "min_price": 2000.0,
+              "max_price": 2380.0
+            },
+            {
+              "year": 2026,
+              "month": 10,
+              "modal_price": 2195.6,
+              "min_price": 1800.0,
+              "max_price": 2778.0
+            },
+            {
+              "year": 2026,
+              "month": 11,
+              "modal_price": 2472.0,
+              "min_price": 2000.0,
+              "max_price": 2520.0
+            },
+            {
+              "year": 2026,
+              "month": 12,
+              "modal_price": 2586.5,
+              "min_price": 2200.0,
+              "max_price": 2973.0
+            }
+          ],
+          "seasonal_indices": {
+            "1": 0.9978,
+            "2": 0.9978,
+            "3": 0.9907,
+            "4": 0.9729,
+            "5": 1.1854,
+            "6": 0.9976,
+            "7": 0.9826,
+            "8": 0.9211,
+            "9": 0.9323,
+            "10": 0.9625,
+            "11": 0.9945,
+            "12": 1.0648
+          },
+          "seasonal_profile": [
+            {
+              "month": 1,
+              "month_name": "Jan",
+              "seasonal_index": 0.9978,
+              "observations": 0
+            },
+            {
+              "month": 2,
+              "month_name": "Feb",
+              "seasonal_index": 0.9978,
+              "observations": 0
+            },
+            {
+              "month": 3,
+              "month_name": "Mar",
+              "seasonal_index": 0.9907,
+              "observations": 1
+            },
+            {
+              "month": 4,
+              "month_name": "Apr",
+              "seasonal_index": 0.9729,
+              "observations": 1
+            },
+            {
+              "month": 5,
+              "month_name": "May",
+              "seasonal_index": 1.1854,
+              "observations": 1
+            },
+            {
+              "month": 6,
+              "month_name": "Jun",
+              "seasonal_index": 0.9976,
+              "observations": 1
+            },
+            {
+              "month": 7,
+              "month_name": "Jul",
+              "seasonal_index": 0.9826,
+              "observations": 1
+            },
+            {
+              "month": 8,
+              "month_name": "Aug",
+              "seasonal_index": 0.9211,
+              "observations": 1
+            },
+            {
+              "month": 9,
+              "month_name": "Sep",
+              "seasonal_index": 0.9323,
+              "observations": 1
+            },
+            {
+              "month": 10,
+              "month_name": "Oct",
+              "seasonal_index": 0.9625,
+              "observations": 1
+            },
+            {
+              "month": 11,
+              "month_name": "Nov",
+              "seasonal_index": 0.9945,
+              "observations": 2
+            },
+            {
+              "month": 12,
+              "month_name": "Dec",
+              "seasonal_index": 1.0648,
+              "observations": 2
+            }
+          ],
+          "peak_months": [
+            "May",
+            "Dec",
+            "Jan"
+          ],
+          "peak_month_numbers": [
+            5,
+            12,
+            1
+          ],
+          "trough_months": [
+            "Aug",
+            "Sep",
+            "Oct"
+          ],
+          "trough_month_numbers": [
+            8,
+            9,
+            10
+          ],
+          "historical_stats": {
+            "min_modal_inr": 2000.0,
+            "median_modal_inr": 2197.8,
+            "max_modal_inr": 2619.0,
+            "mean_modal_inr": 2260.3,
+            "quantiles": {
+              "0": 2000.0,
+              "5": 2055.55,
+              "10": 2103.57,
+              "15": 2117.69,
+              "20": 2131.23,
+              "25": 2143.76,
+              "30": 2161.25,
+              "35": 2182.86,
+              "40": 2191.49,
+              "45": 2195.26,
+              "50": 2197.8,
+              "55": 2202.06,
+              "60": 2224.77,
+              "65": 2241.6,
+              "70": 2242.72,
+              "75": 2300.5,
+              "80": 2426.27,
+              "85": 2512.07,
+              "90": 2575.05,
+              "95": 2601.12,
+              "100": 2619.0
+            },
+            "sample_count": 12
+          },
+          "metrics": {
+            "horizon_30d": {
+              "best_alpha": 100.0,
+              "mape_pct": 7.32,
+              "rmse_inr": 197.3,
+              "n_splits": 2,
+              "n_samples": 10,
+              "gbr_mape_pct": 8.34,
+              "gbr_rmse_inr": 231.97
+            },
+            "horizon_90d": {
+              "best_alpha": 25.0,
+              "mape_pct": 10.49,
+              "rmse_inr": 327.93,
+              "n_splits": 2,
+              "n_samples": 9,
+              "gbr_mape_pct": 11.37,
+              "gbr_rmse_inr": 320.29
+            },
+            "mape_pct": 7.32,
+            "rmse_inr": 197.3
+          },
+          "models": {
+            "horizon_30d": {
+              "model_type": "Ridge",
+              "alpha": 100.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2252.96,
+                2225.385,
+                2225.825,
+                2178.929,
+                2020.0,
+                93.549687,
+                0.464939,
+                -0.136603,
+                -0.136603
+              ],
+              "scaler_scale": [
+                155.88922,
+                138.075409,
+                137.986776,
+                171.973773,
+                60.0,
+                79.264164,
+                0.18735,
+                0.693787,
+                0.693787
+              ],
+              "weights": [
+                -0.004185,
+                -0.00087,
+                -0.002876,
+                0.000991,
+                0.000928,
+                -0.004474,
+                0.00204,
+                0.0008,
+                0.002347
+              ],
+              "intercept": 0.020868
+            },
+            "horizon_90d": {
+              "model_type": "Ridge",
+              "alpha": 25.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2228.694444,
+                2236.842222,
+                2225.62,
+                2102.995556,
+                2000.0,
+                93.304687,
+                0.474087,
+                -0.262892,
+                -0.151781
+              ],
+              "scaler_scale": [
+                145.167516,
+                141.216688,
+                154.914693,
+                93.132168,
+                1.0,
+                79.480743,
+                0.189097,
+                0.612644,
+                0.729738
+              ],
+              "weights": [
+                -0.021971,
+                -0.004406,
+                0.002943,
+                -0.002503,
+                0.0,
+                -0.018763,
+                -0.005865,
+                0.008623,
+                0.012603
+              ],
+              "intercept": 0.04039
+            }
+          },
+          "default_projections_pct": {
+            "15d": 0.62,
+            "30d": 1.24,
+            "90d": -1.63
+          }
+        },
+        "Jaya": {
+          "commodity": "Paddy (Fine)",
+          "variety": "Jaya",
+          "state": "Karnataka",
+          "months_count": 14,
+          "dense_months_count": 14,
+          "first_month": "2025-11",
+          "latest_month": "2026-12",
+          "latest_modal_inr": 2846.6,
+          "recent_monthly_history": [
+            {
+              "year": 2026,
+              "month": 1,
+              "modal_price": 2271.45,
+              "min_price": 2000.0,
+              "max_price": 2750.0
+            },
+            {
+              "year": 2026,
+              "month": 2,
+              "modal_price": 2316.0,
+              "min_price": 1750.0,
+              "max_price": 4600.0
+            },
+            {
+              "year": 2026,
+              "month": 3,
+              "modal_price": 2231.5,
+              "min_price": 1800.0,
+              "max_price": 3200.0
+            },
+            {
+              "year": 2026,
+              "month": 4,
+              "modal_price": 2254.61,
+              "min_price": 1850.0,
+              "max_price": 4700.0
+            },
+            {
+              "year": 2026,
+              "month": 5,
+              "modal_price": 2283.0,
+              "min_price": 1750.0,
+              "max_price": 2800.0
+            },
+            {
+              "year": 2026,
+              "month": 6,
+              "modal_price": 2237.5,
+              "min_price": 1800.0,
+              "max_price": 3200.0
+            },
+            {
+              "year": 2026,
+              "month": 7,
+              "modal_price": 2169.96,
+              "min_price": 1800.0,
+              "max_price": 3350.0
+            },
+            {
+              "year": 2026,
+              "month": 8,
+              "modal_price": 2137.63,
+              "min_price": 1800.0,
+              "max_price": 3400.0
+            },
+            {
+              "year": 2026,
+              "month": 9,
+              "modal_price": 2092.41,
+              "min_price": 1500.0,
+              "max_price": 3100.0
+            },
+            {
+              "year": 2026,
+              "month": 10,
+              "modal_price": 2119.23,
+              "min_price": 1800.0,
+              "max_price": 3200.0
+            },
+            {
+              "year": 2026,
+              "month": 11,
+              "modal_price": 2281.03,
+              "min_price": 1600.0,
+              "max_price": 3780.0
+            },
+            {
+              "year": 2026,
+              "month": 12,
+              "modal_price": 2846.6,
+              "min_price": 2000.0,
+              "max_price": 3900.0
+            }
+          ],
+          "seasonal_indices": {
+            "1": 1.0187,
+            "2": 1.0387,
+            "3": 1.0008,
+            "4": 1.0112,
+            "5": 1.0239,
+            "6": 1.0042,
+            "7": 0.9541,
+            "8": 0.9398,
+            "9": 0.92,
+            "10": 0.9318,
+            "11": 1.0172,
+            "12": 1.1396
+          },
+          "seasonal_profile": [
+            {
+              "month": 1,
+              "month_name": "Jan",
+              "seasonal_index": 1.0187,
+              "observations": 1
+            },
+            {
+              "month": 2,
+              "month_name": "Feb",
+              "seasonal_index": 1.0387,
+              "observations": 1
+            },
+            {
+              "month": 3,
+              "month_name": "Mar",
+              "seasonal_index": 1.0008,
+              "observations": 1
+            },
+            {
+              "month": 4,
+              "month_name": "Apr",
+              "seasonal_index": 1.0112,
+              "observations": 1
+            },
+            {
+              "month": 5,
+              "month_name": "May",
+              "seasonal_index": 1.0239,
+              "observations": 1
+            },
+            {
+              "month": 6,
+              "month_name": "Jun",
+              "seasonal_index": 1.0042,
+              "observations": 1
+            },
+            {
+              "month": 7,
+              "month_name": "Jul",
+              "seasonal_index": 0.9541,
+              "observations": 1
+            },
+            {
+              "month": 8,
+              "month_name": "Aug",
+              "seasonal_index": 0.9398,
+              "observations": 1
+            },
+            {
+              "month": 9,
+              "month_name": "Sep",
+              "seasonal_index": 0.92,
+              "observations": 1
+            },
+            {
+              "month": 10,
+              "month_name": "Oct",
+              "seasonal_index": 0.9318,
+              "observations": 1
+            },
+            {
+              "month": 11,
+              "month_name": "Nov",
+              "seasonal_index": 1.0172,
+              "observations": 2
+            },
+            {
+              "month": 12,
+              "month_name": "Dec",
+              "seasonal_index": 1.1396,
+              "observations": 2
+            }
+          ],
+          "peak_months": [
+            "Dec",
+            "Feb",
+            "May"
+          ],
+          "peak_month_numbers": [
+            12,
+            2,
+            5
+          ],
+          "trough_months": [
+            "Sep",
+            "Oct",
+            "Aug"
+          ],
+          "trough_month_numbers": [
+            9,
+            10,
+            8
+          ],
+          "historical_stats": {
+            "min_modal_inr": 2092.41,
+            "median_modal_inr": 2263.03,
+            "max_modal_inr": 2846.6,
+            "mean_modal_inr": 2273.74,
+            "quantiles": {
+              "0": 2092.41,
+              "5": 2109.84,
+              "10": 2124.75,
+              "15": 2136.71,
+              "20": 2157.03,
+              "25": 2185.35,
+              "30": 2225.35,
+              "35": 2234.8,
+              "40": 2240.92,
+              "45": 2252.04,
+              "50": 2263.03,
+              "55": 2272.89,
+              "60": 2279.11,
+              "65": 2281.92,
+              "70": 2283.84,
+              "75": 2289.32,
+              "80": 2294.85,
+              "85": 2300.8,
+              "90": 2311.2,
+              "95": 2501.71,
+              "100": 2846.6
+            },
+            "sample_count": 14
+          },
+          "metrics": {
+            "horizon_30d": {
+              "best_alpha": 100.0,
+              "mape_pct": 6.33,
+              "rmse_inr": 260.67,
+              "n_splits": 2,
+              "n_samples": 11,
+              "gbr_mape_pct": 7.0,
+              "gbr_rmse_inr": 267.26
+            },
+            "horizon_90d": {
+              "best_alpha": 100.0,
+              "mape_pct": 9.54,
+              "rmse_inr": 370.18,
+              "n_splits": 2,
+              "n_samples": 9,
+              "gbr_mape_pct": 9.83,
+              "gbr_rmse_inr": 358.85
+            },
+            "mape_pct": 6.33,
+            "rmse_inr": 260.67
+          },
+          "models": {
+            "horizon_30d": {
+              "model_type": "Ridge",
+              "alpha": 100.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2217.665455,
+                2218.61,
+                2235.043636,
+                2280.498182,
+                2299.22,
+                32.901426,
+                0.761965,
+                -0.045455,
+                -0.07873
+              ],
+              "scaler_scale": [
+                71.893725,
+                72.782764,
+                68.786809,
+                26.814075,
+                2.466577,
+                19.097394,
+                0.275734,
+                0.721569,
+                0.686349
+              ],
+              "weights": [
+                0.000969,
+                -0.003367,
+                -0.004562,
+                -0.002254,
+                -0.005868,
+                0.004501,
+                0.000661,
+                0.000636,
+                0.004075
+              ],
+              "intercept": 0.023365
+            },
+            "horizon_90d": {
+              "model_type": "Ridge",
+              "alpha": 100.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2221.562222,
+                2243.674444,
+                2261.715556,
+                2284.997778,
+                2300.0,
+                28.892329,
+                0.751699,
+                -0.262892,
+                -0.151781
+              ],
+              "scaler_scale": [
+                69.133138,
+                54.583041,
+                41.914708,
+                25.542168,
+                1.0,
+                11.155101,
+                0.295816,
+                0.612644,
+                0.729738
+              ],
+              "weights": [
+                -0.006427,
+                -0.006425,
+                -0.006598,
+                -0.0043,
+                0.0,
+                0.001421,
+                0.000452,
+                0.003107,
+                0.005033
+              ],
+              "intercept": 0.024345
+            }
+          },
+          "default_projections_pct": {
+            "15d": 9.18,
+            "30d": 18.36,
+            "90d": 4.7
+          }
+        },
+        "Paddy": {
+          "commodity": "Paddy (Fine)",
+          "variety": "Paddy",
+          "state": "Karnataka",
+          "months_count": 14,
+          "dense_months_count": 14,
+          "first_month": "2025-11",
+          "latest_month": "2026-12",
+          "latest_modal_inr": 3121.94,
+          "recent_monthly_history": [
+            {
+              "year": 2026,
+              "month": 1,
+              "modal_price": 2254.95,
+              "min_price": 600.0,
+              "max_price": 3000.0
+            },
+            {
+              "year": 2026,
+              "month": 2,
+              "modal_price": 2252.95,
+              "min_price": 1000.0,
+              "max_price": 3000.0
+            },
+            {
+              "year": 2026,
+              "month": 3,
+              "modal_price": 2363.46,
+              "min_price": 1000.0,
+              "max_price": 22000.0
+            },
+            {
+              "year": 2026,
+              "month": 4,
+              "modal_price": 2343.47,
+              "min_price": 1400.0,
+              "max_price": 30000.0
+            },
+            {
+              "year": 2026,
+              "month": 5,
+              "modal_price": 2461.33,
+              "min_price": 200.0,
+              "max_price": 30000.0
+            },
+            {
+              "year": 2026,
+              "month": 6,
+              "modal_price": 2465.6,
+              "min_price": 1500.0,
+              "max_price": 26000.0
+            },
+            {
+              "year": 2026,
+              "month": 7,
+              "modal_price": 2565.58,
+              "min_price": 1651.0,
+              "max_price": 5300.0
+            },
+            {
+              "year": 2026,
+              "month": 8,
+              "modal_price": 2833.27,
+              "min_price": 1600.0,
+              "max_price": 5555.0
+            },
+            {
+              "year": 2026,
+              "month": 9,
+              "modal_price": 2814.12,
+              "min_price": 1500.0,
+              "max_price": 6300.0
+            },
+            {
+              "year": 2026,
+              "month": 10,
+              "modal_price": 3017.32,
+              "min_price": 1700.0,
+              "max_price": 20000.0
+            },
+            {
+              "year": 2026,
+              "month": 11,
+              "modal_price": 3034.66,
+              "min_price": 1500.0,
+              "max_price": 31000.0
+            },
+            {
+              "year": 2026,
+              "month": 12,
+              "modal_price": 3121.94,
+              "min_price": 1400.0,
+              "max_price": 5000.0
+            }
+          ],
+          "seasonal_indices": {
+            "1": 0.9013,
+            "2": 0.9005,
+            "3": 0.9446,
+            "4": 0.9367,
+            "5": 0.9838,
+            "6": 0.9616,
+            "7": 0.9761,
+            "8": 1.078,
+            "9": 1.0707,
+            "10": 1.148,
+            "11": 1.035,
+            "12": 1.0637
+          },
+          "seasonal_profile": [
+            {
+              "month": 1,
+              "month_name": "Jan",
+              "seasonal_index": 0.9013,
+              "observations": 1
+            },
+            {
+              "month": 2,
+              "month_name": "Feb",
+              "seasonal_index": 0.9005,
+              "observations": 1
+            },
+            {
+              "month": 3,
+              "month_name": "Mar",
+              "seasonal_index": 0.9446,
+              "observations": 1
+            },
+            {
+              "month": 4,
+              "month_name": "Apr",
+              "seasonal_index": 0.9367,
+              "observations": 1
+            },
+            {
+              "month": 5,
+              "month_name": "May",
+              "seasonal_index": 0.9838,
+              "observations": 1
+            },
+            {
+              "month": 6,
+              "month_name": "Jun",
+              "seasonal_index": 0.9616,
+              "observations": 1
+            },
+            {
+              "month": 7,
+              "month_name": "Jul",
+              "seasonal_index": 0.9761,
+              "observations": 1
+            },
+            {
+              "month": 8,
+              "month_name": "Aug",
+              "seasonal_index": 1.078,
+              "observations": 1
+            },
+            {
+              "month": 9,
+              "month_name": "Sep",
+              "seasonal_index": 1.0707,
+              "observations": 1
+            },
+            {
+              "month": 10,
+              "month_name": "Oct",
+              "seasonal_index": 1.148,
+              "observations": 1
+            },
+            {
+              "month": 11,
+              "month_name": "Nov",
+              "seasonal_index": 1.035,
+              "observations": 2
+            },
+            {
+              "month": 12,
+              "month_name": "Dec",
+              "seasonal_index": 1.0637,
+              "observations": 2
+            }
+          ],
+          "peak_months": [
+            "Oct",
+            "Aug",
+            "Sep"
+          ],
+          "peak_month_numbers": [
+            10,
+            8,
+            9
+          ],
+          "trough_months": [
+            "Feb",
+            "Jan",
+            "Apr"
+          ],
+          "trough_month_numbers": [
+            2,
+            1,
+            4
+          ],
+          "historical_stats": {
+            "min_modal_inr": 2252.95,
+            "median_modal_inr": 2463.47,
+            "max_modal_inr": 3121.94,
+            "mean_modal_inr": 2583.56,
+            "quantiles": {
+              "0": 2252.95,
+              "5": 2254.25,
+              "10": 2265.59,
+              "15": 2288.63,
+              "20": 2322.24,
+              "25": 2345.28,
+              "30": 2350.0,
+              "35": 2357.73,
+              "40": 2383.03,
+              "45": 2446.65,
+              "50": 2463.47,
+              "55": 2480.6,
+              "60": 2545.58,
+              "65": 2677.42,
+              "70": 2816.03,
+              "75": 2828.48,
+              "80": 2906.89,
+              "85": 3018.19,
+              "90": 3029.46,
+              "95": 3065.21,
+              "100": 3121.94
+            },
+            "sample_count": 14
+          },
+          "metrics": {
+            "horizon_30d": {
+              "best_alpha": 10.0,
+              "mape_pct": 2.8,
+              "rmse_inr": 108.21,
+              "n_splits": 2,
+              "n_samples": 11,
+              "gbr_mape_pct": 3.48,
+              "gbr_rmse_inr": 125.73
+            },
+            "horizon_90d": {
+              "best_alpha": 100.0,
+              "mape_pct": 5.77,
+              "rmse_inr": 176.58,
+              "n_splits": 2,
+              "n_samples": 9,
+              "gbr_mape_pct": 5.03,
+              "gbr_rmse_inr": 163.35
+            },
+            "mape_pct": 2.8,
+            "rmse_inr": 108.21
+          },
+          "models": {
+            "horizon_30d": {
+              "model_type": "Ridge",
+              "alpha": 10.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2582.428182,
+                2520.252727,
+                2454.169091,
+                2332.19,
+                2295.884545,
+                73.638526,
+                5.945032,
+                -0.045455,
+                -0.07873
+              ],
+              "scaler_scale": [
+                279.559815,
+                246.122173,
+                196.342986,
+                70.810093,
+                17.343656,
+                36.339259,
+                4.517844,
+                0.721569,
+                0.686349
+              ],
+              "weights": [
+                -0.000252,
+                0.004614,
+                0.002479,
+                -0.00826,
+                0.001973,
+                -0.00484,
+                -0.004552,
+                -0.006291,
+                -0.00249
+              ],
+              "intercept": 0.030598
+            },
+            "horizon_90d": {
+              "model_type": "Ridge",
+              "alpha": 100.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2483.858889,
+                2432.371111,
+                2372.052222,
+                2303.017778,
+                2290.4,
+                68.698539,
+                5.51215,
+                -0.262892,
+                -0.151781
+              ],
+              "scaler_scale": [
+                205.102395,
+                171.073379,
+                100.047473,
+                38.035404,
+                1.0,
+                38.415443,
+                4.813881,
+                0.612644,
+                0.729738
+              ],
+              "weights": [
+                0.000705,
+                0.000674,
+                0.001407,
+                -0.000824,
+                0.0,
+                -0.000659,
+                0.000708,
+                -0.002673,
+                0.001047
+              ],
+              "intercept": 0.102083
+            }
+          },
+          "default_projections_pct": {
+            "15d": 0.77,
+            "30d": 1.53,
+            "90d": 10.45
+          }
+        },
+        "Paddy Coarse": {
+          "commodity": "Paddy (Fine)",
+          "variety": "Paddy Coarse",
+          "state": "Karnataka",
+          "months_count": 14,
+          "dense_months_count": 14,
+          "first_month": "2025-11",
+          "latest_month": "2026-12",
+          "latest_modal_inr": 2100.0,
+          "recent_monthly_history": [
+            {
+              "year": 2026,
+              "month": 1,
+              "modal_price": 2222.73,
+              "min_price": 2000.0,
+              "max_price": 2850.0
+            },
+            {
+              "year": 2026,
+              "month": 2,
+              "modal_price": 2092.5,
+              "min_price": 1900.0,
+              "max_price": 2800.0
+            },
+            {
+              "year": 2026,
+              "month": 3,
+              "modal_price": 2111.62,
+              "min_price": 1500.0,
+              "max_price": 2493.0
+            },
+            {
+              "year": 2026,
+              "month": 4,
+              "modal_price": 2130.77,
+              "min_price": 1900.0,
+              "max_price": 2500.0
+            },
+            {
+              "year": 2026,
+              "month": 5,
+              "modal_price": 2145.48,
+              "min_price": 1710.0,
+              "max_price": 2600.0
+            },
+            {
+              "year": 2026,
+              "month": 6,
+              "modal_price": 2051.82,
+              "min_price": 1825.0,
+              "max_price": 2400.0
+            },
+            {
+              "year": 2026,
+              "month": 7,
+              "modal_price": 2157.0,
+              "min_price": 1850.0,
+              "max_price": 3000.0
+            },
+            {
+              "year": 2026,
+              "month": 8,
+              "modal_price": 2140.0,
+              "min_price": 2000.0,
+              "max_price": 2900.0
+            },
+            {
+              "year": 2026,
+              "month": 9,
+              "modal_price": 2168.5,
+              "min_price": 2000.0,
+              "max_price": 3020.0
+            },
+            {
+              "year": 2026,
+              "month": 10,
+              "modal_price": 2072.73,
+              "min_price": 2000.0,
+              "max_price": 2400.0
+            },
+            {
+              "year": 2026,
+              "month": 11,
+              "modal_price": 2566.67,
+              "min_price": 2400.0,
+              "max_price": 2900.0
+            },
+            {
+              "year": 2026,
+              "month": 12,
+              "modal_price": 2100.0,
+              "min_price": 2000.0,
+              "max_price": 2400.0
+            }
+          ],
+          "seasonal_indices": {
+            "1": 1.0402,
+            "2": 0.9792,
+            "3": 0.9882,
+            "4": 0.9972,
+            "5": 1.004,
+            "6": 0.9491,
+            "7": 0.997,
+            "8": 0.9891,
+            "9": 1.0023,
+            "10": 0.958,
+            "11": 1.1235,
+            "12": 0.9722
+          },
+          "seasonal_profile": [
+            {
+              "month": 1,
+              "month_name": "Jan",
+              "seasonal_index": 1.0402,
+              "observations": 1
+            },
+            {
+              "month": 2,
+              "month_name": "Feb",
+              "seasonal_index": 0.9792,
+              "observations": 1
+            },
+            {
+              "month": 3,
+              "month_name": "Mar",
+              "seasonal_index": 0.9882,
+              "observations": 1
+            },
+            {
+              "month": 4,
+              "month_name": "Apr",
+              "seasonal_index": 0.9972,
+              "observations": 1
+            },
+            {
+              "month": 5,
+              "month_name": "May",
+              "seasonal_index": 1.004,
+              "observations": 1
+            },
+            {
+              "month": 6,
+              "month_name": "Jun",
+              "seasonal_index": 0.9491,
+              "observations": 1
+            },
+            {
+              "month": 7,
+              "month_name": "Jul",
+              "seasonal_index": 0.997,
+              "observations": 1
+            },
+            {
+              "month": 8,
+              "month_name": "Aug",
+              "seasonal_index": 0.9891,
+              "observations": 1
+            },
+            {
+              "month": 9,
+              "month_name": "Sep",
+              "seasonal_index": 1.0023,
+              "observations": 1
+            },
+            {
+              "month": 10,
+              "month_name": "Oct",
+              "seasonal_index": 0.958,
+              "observations": 1
+            },
+            {
+              "month": 11,
+              "month_name": "Nov",
+              "seasonal_index": 1.1235,
+              "observations": 2
+            },
+            {
+              "month": 12,
+              "month_name": "Dec",
+              "seasonal_index": 0.9722,
+              "observations": 2
+            }
+          ],
+          "peak_months": [
+            "Nov",
+            "Jan",
+            "May"
+          ],
+          "peak_month_numbers": [
+            11,
+            1,
+            5
+          ],
+          "trough_months": [
+            "Jun",
+            "Oct",
+            "Dec"
+          ],
+          "trough_month_numbers": [
+            6,
+            10,
+            12
+          ],
+          "historical_stats": {
+            "min_modal_inr": 2051.82,
+            "median_modal_inr": 2135.39,
+            "max_modal_inr": 2566.67,
+            "mean_modal_inr": 2164.77,
+            "quantiles": {
+              "0": 2051.82,
+              "5": 2065.41,
+              "10": 2075.11,
+              "15": 2080.27,
+              "20": 2087.77,
+              "25": 2094.38,
+              "30": 2099.25,
+              "35": 2106.39,
+              "40": 2115.45,
+              "45": 2127.9,
+              "50": 2135.39,
+              "55": 2140.82,
+              "60": 2144.38,
+              "65": 2150.66,
+              "70": 2158.15,
+              "75": 2165.62,
+              "80": 2190.19,
+              "85": 2224.91,
+              "90": 2253.19,
+              "95": 2371.4,
+              "100": 2566.67
+            },
+            "sample_count": 14
+          },
+          "metrics": {
+            "horizon_30d": {
+              "best_alpha": 1.0,
+              "mape_pct": 6.5,
+              "rmse_inr": 209.9,
+              "n_splits": 2,
+              "n_samples": 11,
+              "gbr_mape_pct": 7.69,
+              "gbr_rmse_inr": 234.36
+            },
+            "horizon_90d": {
+              "best_alpha": 1.0,
+              "mape_pct": 4.89,
+              "rmse_inr": 155.86,
+              "n_splits": 2,
+              "n_samples": 9,
+              "gbr_mape_pct": 5.74,
+              "gbr_rmse_inr": 174.66
+            },
+            "mape_pct": 6.5,
+            "rmse_inr": 209.9
+          },
+          "models": {
+            "horizon_30d": {
+              "model_type": "Ridge",
+              "alpha": 1.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2169.074545,
+                2124.892727,
+                2142.485455,
+                2172.780909,
+                2249.379091,
+                57.324673,
+                0.370118,
+                -0.045455,
+                -0.07873
+              ],
+              "scaler_scale": [
+                133.543331,
+                47.129308,
+                58.998669,
+                81.604754,
+                53.350499,
+                53.542705,
+                0.109949,
+                0.721569,
+                0.686349
+              ],
+              "weights": [
+                -0.079001,
+                -0.003873,
+                -0.00162,
+                -0.010148,
+                0.02457,
+                0.003969,
+                -0.041122,
+                -0.005531,
+                0.027643
+              ],
+              "intercept": -0.000738
+            },
+            "horizon_90d": {
+              "model_type": "Ridge",
+              "alpha": 1.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2135.602222,
+                2125.843333,
+                2139.871111,
+                2189.254444,
+                2266.25,
+                41.838152,
+                0.409279,
+                -0.262892,
+                -0.151781
+              ],
+              "scaler_scale": [
+                45.611949,
+                46.906776,
+                64.58829,
+                78.481007,
+                1.0,
+                22.541793,
+                0.079627,
+                0.612644,
+                0.729738
+              ],
+              "weights": [
+                0.00052,
+                0.011612,
+                -0.036289,
+                -0.007312,
+                0.0,
+                0.030712,
+                -0.022508,
+                -0.007414,
+                0.022886
+              ],
+              "intercept": 0.016775
+            }
+          },
+          "default_projections_pct": {
+            "15d": 5.45,
+            "30d": 10.9,
+            "90d": 45.0
+          }
+        },
+        "Paddy Dappa": {
+          "commodity": "Paddy (Fine)",
+          "variety": "Paddy Dappa",
+          "state": "Karnataka",
+          "months_count": 14,
+          "dense_months_count": 14,
+          "first_month": "2025-11",
+          "latest_month": "2026-12",
+          "latest_modal_inr": 2438.8,
+          "recent_monthly_history": [
+            {
+              "year": 2026,
+              "month": 1,
+              "modal_price": 2343.5,
+              "min_price": 2000.0,
+              "max_price": 2600.0
+            },
+            {
+              "year": 2026,
+              "month": 2,
+              "modal_price": 2382.61,
+              "min_price": 1800.0,
+              "max_price": 2800.0
+            },
+            {
+              "year": 2026,
+              "month": 3,
+              "modal_price": 2215.93,
+              "min_price": 1700.0,
+              "max_price": 2700.0
+            },
+            {
+              "year": 2026,
+              "month": 4,
+              "modal_price": 2642.26,
+              "min_price": 1661.0,
+              "max_price": 23000.0
+            },
+            {
+              "year": 2026,
+              "month": 5,
+              "modal_price": 2101.22,
+              "min_price": 1350.0,
+              "max_price": 3000.0
+            },
+            {
+              "year": 2026,
+              "month": 6,
+              "modal_price": 2246.39,
+              "min_price": 230.0,
+              "max_price": 3400.0
+            },
+            {
+              "year": 2026,
+              "month": 7,
+              "modal_price": 2234.98,
+              "min_price": 1800.0,
+              "max_price": 3400.0
+            },
+            {
+              "year": 2026,
+              "month": 8,
+              "modal_price": 2350.17,
+              "min_price": 1800.0,
+              "max_price": 4200.0
+            },
+            {
+              "year": 2026,
+              "month": 9,
+              "modal_price": 2384.61,
+              "min_price": 1800.0,
+              "max_price": 3900.0
+            },
+            {
+              "year": 2026,
+              "month": 10,
+              "modal_price": 2277.91,
+              "min_price": 1800.0,
+              "max_price": 3400.0
+            },
+            {
+              "year": 2026,
+              "month": 11,
+              "modal_price": 2410.69,
+              "min_price": 1800.0,
+              "max_price": 4400.0
+            },
+            {
+              "year": 2026,
+              "month": 12,
+              "modal_price": 2438.8,
+              "min_price": 1800.0,
+              "max_price": 3900.0
+            }
+          ],
+          "seasonal_indices": {
+            "1": 1.0093,
+            "2": 1.0262,
+            "3": 0.9544,
+            "4": 1.138,
+            "5": 0.905,
+            "6": 0.9643,
+            "7": 0.9566,
+            "8": 1.0059,
+            "9": 1.0207,
+            "10": 0.975,
+            "11": 1.015,
+            "12": 1.0298
+          },
+          "seasonal_profile": [
+            {
+              "month": 1,
+              "month_name": "Jan",
+              "seasonal_index": 1.0093,
+              "observations": 1
+            },
+            {
+              "month": 2,
+              "month_name": "Feb",
+              "seasonal_index": 1.0262,
+              "observations": 1
+            },
+            {
+              "month": 3,
+              "month_name": "Mar",
+              "seasonal_index": 0.9544,
+              "observations": 1
+            },
+            {
+              "month": 4,
+              "month_name": "Apr",
+              "seasonal_index": 1.138,
+              "observations": 1
+            },
+            {
+              "month": 5,
+              "month_name": "May",
+              "seasonal_index": 0.905,
+              "observations": 1
+            },
+            {
+              "month": 6,
+              "month_name": "Jun",
+              "seasonal_index": 0.9643,
+              "observations": 1
+            },
+            {
+              "month": 7,
+              "month_name": "Jul",
+              "seasonal_index": 0.9566,
+              "observations": 1
+            },
+            {
+              "month": 8,
+              "month_name": "Aug",
+              "seasonal_index": 1.0059,
+              "observations": 1
+            },
+            {
+              "month": 9,
+              "month_name": "Sep",
+              "seasonal_index": 1.0207,
+              "observations": 1
+            },
+            {
+              "month": 10,
+              "month_name": "Oct",
+              "seasonal_index": 0.975,
+              "observations": 1
+            },
+            {
+              "month": 11,
+              "month_name": "Nov",
+              "seasonal_index": 1.015,
+              "observations": 2
+            },
+            {
+              "month": 12,
+              "month_name": "Dec",
+              "seasonal_index": 1.0298,
+              "observations": 2
+            }
+          ],
+          "peak_months": [
+            "Apr",
+            "Dec",
+            "Feb"
+          ],
+          "peak_month_numbers": [
+            4,
+            12,
+            2
+          ],
+          "trough_months": [
+            "May",
+            "Mar",
+            "Jul"
+          ],
+          "trough_month_numbers": [
+            5,
+            3,
+            7
+          ],
+          "historical_stats": {
+            "min_modal_inr": 2101.22,
+            "median_modal_inr": 2346.84,
+            "max_modal_inr": 2642.26,
+            "mean_modal_inr": 2336.06,
+            "quantiles": {
+              "0": 2101.22,
+              "5": 2175.78,
+              "10": 2221.64,
+              "15": 2234.03,
+              "20": 2241.83,
+              "25": 2254.27,
+              "30": 2274.76,
+              "35": 2299.68,
+              "40": 2322.7,
+              "45": 2339.6,
+              "50": 2346.84,
+              "55": 2351.39,
+              "60": 2356.7,
+              "65": 2369.26,
+              "70": 2382.81,
+              "75": 2384.11,
+              "80": 2395.04,
+              "85": 2412.1,
+              "90": 2430.37,
+              "95": 2510.01,
+              "100": 2642.26
+            },
+            "sample_count": 14
+          },
+          "metrics": {
+            "horizon_30d": {
+              "best_alpha": 100.0,
+              "mape_pct": 3.07,
+              "rmse_inr": 84.14,
+              "n_splits": 2,
+              "n_samples": 11,
+              "gbr_mape_pct": 3.18,
+              "gbr_rmse_inr": 96.86
+            },
+            "horizon_90d": {
+              "best_alpha": 100.0,
+              "mape_pct": 5.93,
+              "rmse_inr": 168.08,
+              "n_splits": 2,
+              "n_samples": 9,
+              "gbr_mape_pct": 6.51,
+              "gbr_rmse_inr": 169.37
+            },
+            "mape_pct": 3.07,
+            "rmse_inr": 84.14
+          },
+          "models": {
+            "horizon_30d": {
+              "model_type": "Ridge",
+              "alpha": 100.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2326.388182,
+                2321.628182,
+                2325.227273,
+                2323.658182,
+                2321.211818,
+                93.147563,
+                1.436194,
+                -0.045455,
+                -0.07873
+              ],
+              "scaler_scale": [
+                132.90389,
+                130.719037,
+                130.008883,
+                125.692424,
+                11.7378,
+                76.159347,
+                2.122907,
+                0.721569,
+                0.686349
+              ],
+              "weights": [
+                -0.007099,
+                0.003032,
+                -0.001426,
+                -0.001734,
+                0.000202,
+                -0.001199,
+                -0.006108,
+                -0.000286,
+                0.000362
+              ],
+              "intercept": 0.008161
+            },
+            "horizon_90d": {
+              "model_type": "Ridge",
+              "alpha": 100.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2322.407778,
+                2319.487778,
+                2315.857778,
+                2356.958889,
+                2317.5,
+                102.524331,
+                1.557467,
+                -0.262892,
+                -0.151781
+              ],
+              "scaler_scale": [
+                143.255157,
+                142.221624,
+                141.808506,
+                109.724346,
+                1.0,
+                81.217307,
+                2.327978,
+                0.612644,
+                0.729738
+              ],
+              "weights": [
+                -0.005071,
+                0.002341,
+                -0.000646,
+                0.00051,
+                0.0,
+                0.000973,
+                -0.004315,
+                -0.000416,
+                0.002042
+              ],
+              "intercept": 0.012965
+            }
+          },
+          "default_projections_pct": {
+            "15d": 0.43,
+            "30d": 0.86,
+            "90d": 1.04
+          }
+        },
+        "Paddy Medium": {
+          "commodity": "Paddy (Fine)",
+          "variety": "Paddy Medium",
+          "state": "Karnataka",
+          "months_count": 14,
+          "dense_months_count": 14,
+          "first_month": "2025-11",
+          "latest_month": "2026-12",
+          "latest_modal_inr": 3047.48,
+          "recent_monthly_history": [
+            {
+              "year": 2026,
+              "month": 1,
+              "modal_price": 2383.57,
+              "min_price": 1800.0,
+              "max_price": 4019.0
+            },
+            {
+              "year": 2026,
+              "month": 2,
+              "modal_price": 2356.69,
+              "min_price": 250.0,
+              "max_price": 4000.0
+            },
+            {
+              "year": 2026,
+              "month": 3,
+              "modal_price": 2391.3,
+              "min_price": 1600.0,
+              "max_price": 4900.0
+            },
+            {
+              "year": 2026,
+              "month": 4,
+              "modal_price": 2384.79,
+              "min_price": 1306.0,
+              "max_price": 4300.0
+            },
+            {
+              "year": 2026,
+              "month": 5,
+              "modal_price": 2394.82,
+              "min_price": 1150.0,
+              "max_price": 4700.0
+            },
+            {
+              "year": 2026,
+              "month": 6,
+              "modal_price": 2459.96,
+              "min_price": 1301.0,
+              "max_price": 3600.0
+            },
+            {
+              "year": 2026,
+              "month": 7,
+              "modal_price": 2680.6,
+              "min_price": 1370.0,
+              "max_price": 4050.0
+            },
+            {
+              "year": 2026,
+              "month": 8,
+              "modal_price": 2813.95,
+              "min_price": 1908.0,
+              "max_price": 6100.0
+            },
+            {
+              "year": 2026,
+              "month": 9,
+              "modal_price": 2738.25,
+              "min_price": 1650.0,
+              "max_price": 4544.0
+            },
+            {
+              "year": 2026,
+              "month": 10,
+              "modal_price": 3070.92,
+              "min_price": 2000.0,
+              "max_price": 5250.0
+            },
+            {
+              "year": 2026,
+              "month": 11,
+              "modal_price": 3073.48,
+              "min_price": 1700.0,
+              "max_price": 5500.0
+            },
+            {
+              "year": 2026,
+              "month": 12,
+              "modal_price": 3047.48,
+              "min_price": 1069.0,
+              "max_price": 4150.0
+            }
+          ],
+          "seasonal_indices": {
+            "1": 0.9412,
+            "2": 0.9306,
+            "3": 0.9442,
+            "4": 0.9417,
+            "5": 0.9456,
+            "6": 0.9473,
+            "7": 1.0114,
+            "8": 1.0618,
+            "9": 1.0332,
+            "10": 1.1587,
+            "11": 1.0346,
+            "12": 1.0497
+          },
+          "seasonal_profile": [
+            {
+              "month": 1,
+              "month_name": "Jan",
+              "seasonal_index": 0.9412,
+              "observations": 1
+            },
+            {
+              "month": 2,
+              "month_name": "Feb",
+              "seasonal_index": 0.9306,
+              "observations": 1
+            },
+            {
+              "month": 3,
+              "month_name": "Mar",
+              "seasonal_index": 0.9442,
+              "observations": 1
+            },
+            {
+              "month": 4,
+              "month_name": "Apr",
+              "seasonal_index": 0.9417,
+              "observations": 1
+            },
+            {
+              "month": 5,
+              "month_name": "May",
+              "seasonal_index": 0.9456,
+              "observations": 1
+            },
+            {
+              "month": 6,
+              "month_name": "Jun",
+              "seasonal_index": 0.9473,
+              "observations": 1
+            },
+            {
+              "month": 7,
+              "month_name": "Jul",
+              "seasonal_index": 1.0114,
+              "observations": 1
+            },
+            {
+              "month": 8,
+              "month_name": "Aug",
+              "seasonal_index": 1.0618,
+              "observations": 1
+            },
+            {
+              "month": 9,
+              "month_name": "Sep",
+              "seasonal_index": 1.0332,
+              "observations": 1
+            },
+            {
+              "month": 10,
+              "month_name": "Oct",
+              "seasonal_index": 1.1587,
+              "observations": 1
+            },
+            {
+              "month": 11,
+              "month_name": "Nov",
+              "seasonal_index": 1.0346,
+              "observations": 2
+            },
+            {
+              "month": 12,
+              "month_name": "Dec",
+              "seasonal_index": 1.0497,
+              "observations": 2
+            }
+          ],
+          "peak_months": [
+            "Oct",
+            "Aug",
+            "Dec"
+          ],
+          "peak_month_numbers": [
+            10,
+            8,
+            12
+          ],
+          "trough_months": [
+            "Feb",
+            "Jan",
+            "Apr"
+          ],
+          "trough_month_numbers": [
+            2,
+            1,
+            4
+          ],
+          "historical_stats": {
+            "min_modal_inr": 2303.3,
+            "median_modal_inr": 2432.36,
+            "max_modal_inr": 3073.48,
+            "mean_modal_inr": 2607.42,
+            "quantiles": {
+              "0": 2303.3,
+              "5": 2338.0,
+              "10": 2364.75,
+              "15": 2382.23,
+              "20": 2384.3,
+              "25": 2386.42,
+              "30": 2390.65,
+              "35": 2393.24,
+              "40": 2396.81,
+              "45": 2403.28,
+              "50": 2432.36,
+              "55": 2493.06,
+              "60": 2636.47,
+              "65": 2706.54,
+              "70": 2745.82,
+              "75": 2795.02,
+              "80": 2907.36,
+              "85": 3048.65,
+              "90": 3063.89,
+              "95": 3071.82,
+              "100": 3073.48
+            },
+            "sample_count": 14
+          },
+          "metrics": {
+            "horizon_30d": {
+              "best_alpha": 25.0,
+              "mape_pct": 4.28,
+              "rmse_inr": 165.3,
+              "n_splits": 2,
+              "n_samples": 11,
+              "gbr_mape_pct": 4.6,
+              "gbr_rmse_inr": 168.15
+            },
+            "horizon_90d": {
+              "best_alpha": 100.0,
+              "mape_pct": 6.31,
+              "rmse_inr": 221.99,
+              "n_splits": 2,
+              "n_samples": 9,
+              "gbr_mape_pct": 7.39,
+              "gbr_rmse_inr": 232.2
+            },
+            "mape_pct": 4.28,
+            "rmse_inr": 165.3
+          },
+          "models": {
+            "horizon_30d": {
+              "model_type": "Ridge",
+              "alpha": 25.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2613.484545,
+                2552.692727,
+                2482.909091,
+                2362.645455,
+                2312.524545,
+                68.488986,
+                1.219604,
+                -0.045455,
+                -0.07873
+              ],
+              "scaler_scale": [
+                265.082421,
+                226.488899,
+                166.334642,
+                50.589344,
+                29.170574,
+                57.659933,
+                0.22819,
+                0.721569,
+                0.686349
+              ],
+              "weights": [
+                -0.001594,
+                0.000546,
+                0.001905,
+                0.002102,
+                -0.002523,
+                -0.004469,
+                -0.005669,
+                -0.005661,
+                -0.002307
+              ],
+              "intercept": 0.023499
+            },
+            "horizon_90d": {
+              "model_type": "Ridge",
+              "alpha": 100.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2511.547778,
+                2474.494444,
+                2417.755556,
+                2348.257778,
+                2303.3,
+                50.397307,
+                1.23566,
+                -0.262892,
+                -0.151781
+              ],
+              "scaler_scale": [
+                169.506681,
+                151.3802,
+                100.745794,
+                41.877772,
+                1.0,
+                47.441464,
+                0.245891,
+                0.612644,
+                0.729738
+              ],
+              "weights": [
+                0.001163,
+                0.000535,
+                0.000866,
+                0.002993,
+                0.0,
+                0.000362,
+                -0.000278,
+                -0.003926,
+                0.001407
+              ],
+              "intercept": 0.089817
+            }
+          },
+          "default_projections_pct": {
+            "15d": 1.9,
+            "30d": 3.81,
+            "90d": 11.71
+          }
+        },
+        "Paddy fine": {
+          "commodity": "Paddy (Fine)",
+          "variety": "Paddy fine",
+          "state": "Karnataka",
+          "months_count": 14,
+          "dense_months_count": 14,
+          "first_month": "2025-11",
+          "latest_month": "2026-12",
+          "latest_modal_inr": 3646.88,
+          "recent_monthly_history": [
+            {
+              "year": 2026,
+              "month": 1,
+              "modal_price": 3030.83,
+              "min_price": 2400.0,
+              "max_price": 5300.0
+            },
+            {
+              "year": 2026,
+              "month": 2,
+              "modal_price": 2936.3,
+              "min_price": 2400.0,
+              "max_price": 4800.0
+            },
+            {
+              "year": 2026,
+              "month": 3,
+              "modal_price": 3250.0,
+              "min_price": 2500.0,
+              "max_price": 6000.0
+            },
+            {
+              "year": 2026,
+              "month": 4,
+              "modal_price": 3585.95,
+              "min_price": 1850.0,
+              "max_price": 6200.0
+            },
+            {
+              "year": 2026,
+              "month": 5,
+              "modal_price": 2945.9,
+              "min_price": 2300.0,
+              "max_price": 4750.0
+            },
+            {
+              "year": 2026,
+              "month": 6,
+              "modal_price": 3051.85,
+              "min_price": 2350.0,
+              "max_price": 5800.0
+            },
+            {
+              "year": 2026,
+              "month": 7,
+              "modal_price": 3444.53,
+              "min_price": 2530.0,
+              "max_price": 5800.0
+            },
+            {
+              "year": 2026,
+              "month": 8,
+              "modal_price": 3383.33,
+              "min_price": 2680.0,
+              "max_price": 4580.0
+            },
+            {
+              "year": 2026,
+              "month": 9,
+              "modal_price": 3886.6,
+              "min_price": 2800.0,
+              "max_price": 5500.0
+            },
+            {
+              "year": 2026,
+              "month": 10,
+              "modal_price": 3223.33,
+              "min_price": 2690.0,
+              "max_price": 4000.0
+            },
+            {
+              "year": 2026,
+              "month": 11,
+              "modal_price": 3609.47,
+              "min_price": 2800.0,
+              "max_price": 5262.0
+            },
+            {
+              "year": 2026,
+              "month": 12,
+              "modal_price": 3646.88,
+              "min_price": 2800.0,
+              "max_price": 4525.0
+            }
+          ],
+          "seasonal_indices": {
+            "1": 0.9533,
+            "2": 0.9236,
+            "3": 1.0223,
+            "4": 1.128,
+            "5": 0.9266,
+            "6": 0.9425,
+            "7": 1.0319,
+            "8": 1.0135,
+            "9": 1.1643,
+            "10": 0.9656,
+            "11": 0.9973,
+            "12": 0.9312
+          },
+          "seasonal_profile": [
+            {
+              "month": 1,
+              "month_name": "Jan",
+              "seasonal_index": 0.9533,
+              "observations": 1
+            },
+            {
+              "month": 2,
+              "month_name": "Feb",
+              "seasonal_index": 0.9236,
+              "observations": 1
+            },
+            {
+              "month": 3,
+              "month_name": "Mar",
+              "seasonal_index": 1.0223,
+              "observations": 1
+            },
+            {
+              "month": 4,
+              "month_name": "Apr",
+              "seasonal_index": 1.128,
+              "observations": 1
+            },
+            {
+              "month": 5,
+              "month_name": "May",
+              "seasonal_index": 0.9266,
+              "observations": 1
+            },
+            {
+              "month": 6,
+              "month_name": "Jun",
+              "seasonal_index": 0.9425,
+              "observations": 1
+            },
+            {
+              "month": 7,
+              "month_name": "Jul",
+              "seasonal_index": 1.0319,
+              "observations": 1
+            },
+            {
+              "month": 8,
+              "month_name": "Aug",
+              "seasonal_index": 1.0135,
+              "observations": 1
+            },
+            {
+              "month": 9,
+              "month_name": "Sep",
+              "seasonal_index": 1.1643,
+              "observations": 1
+            },
+            {
+              "month": 10,
+              "month_name": "Oct",
+              "seasonal_index": 0.9656,
+              "observations": 1
+            },
+            {
+              "month": 11,
+              "month_name": "Nov",
+              "seasonal_index": 0.9973,
+              "observations": 2
+            },
+            {
+              "month": 12,
+              "month_name": "Dec",
+              "seasonal_index": 0.9312,
+              "observations": 2
+            }
+          ],
+          "peak_months": [
+            "Sep",
+            "Apr",
+            "Jul"
+          ],
+          "peak_month_numbers": [
+            9,
+            4,
+            7
+          ],
+          "trough_months": [
+            "Feb",
+            "May",
+            "Dec"
+          ],
+          "trough_month_numbers": [
+            2,
+            5,
+            12
+          ],
+          "historical_stats": {
+            "min_modal_inr": 2447.5,
+            "median_modal_inr": 3236.66,
+            "max_modal_inr": 3886.6,
+            "mean_modal_inr": 3238.99,
+            "quantiles": {
+              "0": 2447.5,
+              "5": 2743.82,
+              "10": 2913.26,
+              "15": 2934.65,
+              "20": 2942.06,
+              "25": 2967.13,
+              "30": 3022.34,
+              "35": 3042.39,
+              "40": 3086.15,
+              "45": 3197.61,
+              "50": 3236.66,
+              "55": 3270.0,
+              "60": 3356.66,
+              "65": 3410.87,
+              "70": 3458.67,
+              "75": 3550.59,
+              "80": 3595.36,
+              "85": 3611.34,
+              "90": 3635.66,
+              "95": 3730.78,
+              "100": 3886.6
+            },
+            "sample_count": 14
+          },
+          "metrics": {
+            "horizon_30d": {
+              "best_alpha": 100.0,
+              "mape_pct": 10.15,
+              "rmse_inr": 439.41,
+              "n_splits": 2,
+              "n_samples": 11,
+              "gbr_mape_pct": 7.57,
+              "gbr_rmse_inr": 348.29
+            },
+            "horizon_90d": {
+              "best_alpha": 100.0,
+              "mape_pct": 12.32,
+              "rmse_inr": 487.9,
+              "n_splits": 2,
+              "n_samples": 9,
+              "gbr_mape_pct": 16.15,
+              "gbr_rmse_inr": 622.89
+            },
+            "mape_pct": 10.15,
+            "rmse_inr": 439.41
+          },
+          "models": {
+            "horizon_30d": {
+              "model_type": "Ridge",
+              "alpha": 100.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                3304.371818,
+                3198.738182,
+                3169.651818,
+                2987.440909,
+                2861.936364,
+                237.276157,
+                0.84731,
+                -0.045455,
+                -0.07873
+              ],
+              "scaler_scale": [
+                293.774018,
+                365.281487,
+                374.780145,
+                262.388283,
+                131.056285,
+                45.792722,
+                0.236805,
+                0.721569,
+                0.686349
+              ],
+              "weights": [
+                -0.00696,
+                0.000978,
+                -4.6e-05,
+                -0.002438,
+                0.000186,
+                -0.002024,
+                -0.003335,
+                -0.000451,
+                8.3e-05
+              ],
+              "intercept": 0.023241
+            },
+            "horizon_90d": {
+              "model_type": "Ridge",
+              "alpha": 100.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                3279.476667,
+                3119.576667,
+                3066.248889,
+                2984.9,
+                2903.38,
+                228.381571,
+                0.914656,
+                -0.262892,
+                -0.151781
+              ],
+              "scaler_scale": [
+                306.2505,
+                322.762152,
+                314.317457,
+                288.942793,
+                1.0,
+                46.060661,
+                0.198421,
+                0.612644,
+                0.729738
+              ],
+              "weights": [
+                -0.006058,
+                -0.002352,
+                0.00391,
+                -0.002445,
+                0.0,
+                0.00474,
+                0.000556,
+                -0.001149,
+                -0.000119
+              ],
+              "intercept": 0.049886
+            }
+          },
+          "default_projections_pct": {
+            "15d": 0.96,
+            "30d": 1.93,
+            "90d": 2.97
+          }
+        },
+        "Padma": {
+          "commodity": "Paddy (Fine)",
+          "variety": "Padma",
+          "state": "Karnataka",
+          "months_count": 12,
+          "dense_months_count": 13,
+          "first_month": "2025-12",
+          "latest_month": "2026-12",
+          "latest_modal_inr": 2750.0,
+          "recent_monthly_history": [
+            {
+              "year": 2026,
+              "month": 1,
+              "modal_price": 2300.0,
+              "min_price": 2300.0,
+              "max_price": 2300.0
+            },
+            {
+              "year": 2026,
+              "month": 2,
+              "modal_price": 2280.0,
+              "min_price": 2260.0,
+              "max_price": 2300.0
+            },
+            {
+              "year": 2026,
+              "month": 3,
+              "modal_price": 2260.0,
+              "min_price": 2220.0,
+              "max_price": 2300.0
+            },
+            {
+              "year": 2026,
+              "month": 4,
+              "modal_price": 2240.0,
+              "min_price": 2230.0,
+              "max_price": 2240.0
+            },
+            {
+              "year": 2026,
+              "month": 5,
+              "modal_price": 2283.33,
+              "min_price": 2250.0,
+              "max_price": 2320.0
+            },
+            {
+              "year": 2026,
+              "month": 6,
+              "modal_price": 2347.5,
+              "min_price": 2270.0,
+              "max_price": 2500.0
+            },
+            {
+              "year": 2026,
+              "month": 7,
+              "modal_price": 2360.0,
+              "min_price": 2300.0,
+              "max_price": 2470.0
+            },
+            {
+              "year": 2026,
+              "month": 8,
+              "modal_price": 2650.0,
+              "min_price": 260.0,
+              "max_price": 2650.0
+            },
+            {
+              "year": 2026,
+              "month": 9,
+              "modal_price": 2623.33,
+              "min_price": 2560.0,
+              "max_price": 2660.0
+            },
+            {
+              "year": 2026,
+              "month": 10,
+              "modal_price": 2650.0,
+              "min_price": 2650.0,
+              "max_price": 2650.0
+            },
+            {
+              "year": 2026,
+              "month": 11,
+              "modal_price": 2750.0,
+              "min_price": 2740.0,
+              "max_price": 2760.0
+            },
+            {
+              "year": 2026,
+              "month": 12,
+              "modal_price": 2750.0,
+              "min_price": 2750.0,
+              "max_price": 2750.0
+            }
+          ],
+          "seasonal_indices": {
+            "1": 0.9455,
+            "2": 0.995,
+            "3": 0.9291,
+            "4": 0.9209,
+            "5": 0.9387,
+            "6": 0.9651,
+            "7": 0.9554,
+            "8": 1.0728,
+            "9": 1.062,
+            "10": 1.0728,
+            "11": 1.1133,
+            "12": 1.0294
+          },
+          "seasonal_profile": [
+            {
+              "month": 1,
+              "month_name": "Jan",
+              "seasonal_index": 0.9455,
+              "observations": 1
+            },
+            {
+              "month": 2,
+              "month_name": "Feb",
+              "seasonal_index": 0.995,
+              "observations": 0
+            },
+            {
+              "month": 3,
+              "month_name": "Mar",
+              "seasonal_index": 0.9291,
+              "observations": 1
+            },
+            {
+              "month": 4,
+              "month_name": "Apr",
+              "seasonal_index": 0.9209,
+              "observations": 1
+            },
+            {
+              "month": 5,
+              "month_name": "May",
+              "seasonal_index": 0.9387,
+              "observations": 1
+            },
+            {
+              "month": 6,
+              "month_name": "Jun",
+              "seasonal_index": 0.9651,
+              "observations": 1
+            },
+            {
+              "month": 7,
+              "month_name": "Jul",
+              "seasonal_index": 0.9554,
+              "observations": 1
+            },
+            {
+              "month": 8,
+              "month_name": "Aug",
+              "seasonal_index": 1.0728,
+              "observations": 1
+            },
+            {
+              "month": 9,
+              "month_name": "Sep",
+              "seasonal_index": 1.062,
+              "observations": 1
+            },
+            {
+              "month": 10,
+              "month_name": "Oct",
+              "seasonal_index": 1.0728,
+              "observations": 1
+            },
+            {
+              "month": 11,
+              "month_name": "Nov",
+              "seasonal_index": 1.1133,
+              "observations": 1
+            },
+            {
+              "month": 12,
+              "month_name": "Dec",
+              "seasonal_index": 1.0294,
+              "observations": 2
+            }
+          ],
+          "peak_months": [
+            "Nov",
+            "Aug",
+            "Oct"
+          ],
+          "peak_month_numbers": [
+            11,
+            8,
+            10
+          ],
+          "trough_months": [
+            "Apr",
+            "Mar",
+            "May"
+          ],
+          "trough_month_numbers": [
+            4,
+            3,
+            5
+          ],
+          "historical_stats": {
+            "min_modal_inr": 2240.0,
+            "median_modal_inr": 2353.75,
+            "max_modal_inr": 2750.0,
+            "mean_modal_inr": 2459.51,
+            "quantiles": {
+              "0": 2240.0,
+              "5": 2251.0,
+              "10": 2262.33,
+              "15": 2275.16,
+              "20": 2286.66,
+              "25": 2295.83,
+              "30": 2300.0,
+              "35": 2300.0,
+              "40": 2319.0,
+              "45": 2345.12,
+              "50": 2353.75,
+              "55": 2373.17,
+              "60": 2518.0,
+              "65": 2627.33,
+              "70": 2642.0,
+              "75": 2650.0,
+              "80": 2650.0,
+              "85": 2685.0,
+              "90": 2740.0,
+              "95": 2750.0,
+              "100": 2750.0
+            },
+            "sample_count": 12
+          },
+          "metrics": {
+            "horizon_30d": {
+              "best_alpha": 25.0,
+              "mape_pct": 2.94,
+              "rmse_inr": 117.75,
+              "n_splits": 2,
+              "n_samples": 10,
+              "gbr_mape_pct": 2.62,
+              "gbr_rmse_inr": 116.2
+            },
+            "horizon_90d": {
+              "best_alpha": 100.0,
+              "mape_pct": 4.95,
+              "rmse_inr": 160.76,
+              "n_splits": 2,
+              "n_samples": 8,
+              "gbr_mape_pct": 3.12,
+              "gbr_rmse_inr": 92.18
+            },
+            "mape_pct": 2.94,
+            "rmse_inr": 117.75
+          },
+          "models": {
+            "horizon_30d": {
+              "model_type": "Ridge",
+              "alpha": 25.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2444.416,
+                2399.416,
+                2364.416,
+                2291.083,
+                2300.0,
+                47.526051,
+                0.120535,
+                -0.136603,
+                -0.136603
+              ],
+              "scaler_scale": [
+                188.471912,
+                162.000314,
+                140.457188,
+                27.090607,
+                1.0,
+                46.059861,
+                0.262093,
+                0.693787,
+                0.693787
+              ],
+              "weights": [
+                -0.001135,
+                0.000146,
+                -0.000217,
+                -0.001603,
+                0.0,
+                -0.002914,
+                -0.002649,
+                -0.005317,
+                -0.001492
+              ],
+              "intercept": 0.019587
+            },
+            "horizon_90d": {
+              "model_type": "Ridge",
+              "alpha": 100.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2380.52,
+                2340.10375,
+                2296.35375,
+                2285.0,
+                2300.0,
+                51.020419,
+                0.14976,
+                -0.404006,
+                -0.108253
+              ],
+              "scaler_scale": [
+                152.851507,
+                123.170437,
+                38.124431,
+                21.794495,
+                1.0,
+                49.807981,
+                0.285643,
+                0.49298,
+                0.76291
+              ],
+              "weights": [
+                -0.000515,
+                -0.000709,
+                -0.002115,
+                0.00052,
+                0.0,
+                -0.000581,
+                -0.00069,
+                -0.003139,
+                0.000665
+              ],
+              "intercept": 0.072592
+            }
+          },
+          "default_projections_pct": {
+            "15d": 0.39,
+            "30d": 0.78,
+            "90d": 4.27
+          }
+        },
+        "Sona": {
+          "commodity": "Paddy (Fine)",
+          "variety": "Sona",
+          "state": "Karnataka",
+          "months_count": 14,
+          "dense_months_count": 14,
+          "first_month": "2025-11",
+          "latest_month": "2026-12",
+          "latest_modal_inr": 3236.0,
+          "recent_monthly_history": [
+            {
+              "year": 2026,
+              "month": 1,
+              "modal_price": 2143.16,
+              "min_price": 1563.0,
+              "max_price": 2850.0
+            },
+            {
+              "year": 2026,
+              "month": 2,
+              "modal_price": 2205.26,
+              "min_price": 1640.0,
+              "max_price": 3000.0
+            },
+            {
+              "year": 2026,
+              "month": 3,
+              "modal_price": 2382.19,
+              "min_price": 1400.0,
+              "max_price": 3212.0
+            },
+            {
+              "year": 2026,
+              "month": 4,
+              "modal_price": 2306.38,
+              "min_price": 1100.0,
+              "max_price": 26300.0
+            },
+            {
+              "year": 2026,
+              "month": 5,
+              "modal_price": 2384.69,
+              "min_price": 1100.0,
+              "max_price": 3100.0
+            },
+            {
+              "year": 2026,
+              "month": 6,
+              "modal_price": 2432.9,
+              "min_price": 1250.0,
+              "max_price": 4635.0
+            },
+            {
+              "year": 2026,
+              "month": 7,
+              "modal_price": 2722.13,
+              "min_price": 1799.0,
+              "max_price": 4100.0
+            },
+            {
+              "year": 2026,
+              "month": 8,
+              "modal_price": 3055.08,
+              "min_price": 2000.0,
+              "max_price": 4000.0
+            },
+            {
+              "year": 2026,
+              "month": 9,
+              "modal_price": 3375.37,
+              "min_price": 1900.0,
+              "max_price": 6500.0
+            },
+            {
+              "year": 2026,
+              "month": 10,
+              "modal_price": 3667.38,
+              "min_price": 2100.0,
+              "max_price": 5495.0
+            },
+            {
+              "year": 2026,
+              "month": 11,
+              "modal_price": 3439.15,
+              "min_price": 2100.0,
+              "max_price": 5102.0
+            },
+            {
+              "year": 2026,
+              "month": 12,
+              "modal_price": 3236.0,
+              "min_price": 1600.0,
+              "max_price": 3960.0
+            }
+          ],
+          "seasonal_indices": {
+            "1": 0.8225,
+            "2": 0.8463,
+            "3": 0.9143,
+            "4": 0.8852,
+            "5": 0.9152,
+            "6": 0.9013,
+            "7": 0.9811,
+            "8": 1.1012,
+            "9": 1.2166,
+            "10": 1.3218,
+            "11": 1.0635,
+            "12": 1.0309
+          },
+          "seasonal_profile": [
+            {
+              "month": 1,
+              "month_name": "Jan",
+              "seasonal_index": 0.8225,
+              "observations": 1
+            },
+            {
+              "month": 2,
+              "month_name": "Feb",
+              "seasonal_index": 0.8463,
+              "observations": 1
+            },
+            {
+              "month": 3,
+              "month_name": "Mar",
+              "seasonal_index": 0.9143,
+              "observations": 1
+            },
+            {
+              "month": 4,
+              "month_name": "Apr",
+              "seasonal_index": 0.8852,
+              "observations": 1
+            },
+            {
+              "month": 5,
+              "month_name": "May",
+              "seasonal_index": 0.9152,
+              "observations": 1
+            },
+            {
+              "month": 6,
+              "month_name": "Jun",
+              "seasonal_index": 0.9013,
+              "observations": 1
+            },
+            {
+              "month": 7,
+              "month_name": "Jul",
+              "seasonal_index": 0.9811,
+              "observations": 1
+            },
+            {
+              "month": 8,
+              "month_name": "Aug",
+              "seasonal_index": 1.1012,
+              "observations": 1
+            },
+            {
+              "month": 9,
+              "month_name": "Sep",
+              "seasonal_index": 1.2166,
+              "observations": 1
+            },
+            {
+              "month": 10,
+              "month_name": "Oct",
+              "seasonal_index": 1.3218,
+              "observations": 1
+            },
+            {
+              "month": 11,
+              "month_name": "Nov",
+              "seasonal_index": 1.0635,
+              "observations": 2
+            },
+            {
+              "month": 12,
+              "month_name": "Dec",
+              "seasonal_index": 1.0309,
+              "observations": 2
+            }
+          ],
+          "peak_months": [
+            "Oct",
+            "Sep",
+            "Aug"
+          ],
+          "peak_month_numbers": [
+            10,
+            9,
+            8
+          ],
+          "trough_months": [
+            "Jan",
+            "Feb",
+            "Apr"
+          ],
+          "trough_month_numbers": [
+            1,
+            2,
+            4
+          ],
+          "historical_stats": {
+            "min_modal_inr": 2143.16,
+            "median_modal_inr": 2408.8,
+            "max_modal_inr": 3667.38,
+            "mean_modal_inr": 2713.97,
+            "quantiles": {
+              "0": 2143.16,
+              "5": 2183.53,
+              "10": 2235.6,
+              "15": 2301.32,
+              "20": 2310.05,
+              "25": 2317.71,
+              "30": 2331.25,
+              "35": 2360.2,
+              "40": 2382.69,
+              "45": 2384.32,
+              "50": 2408.8,
+              "55": 2476.28,
+              "60": 2664.28,
+              "65": 2871.96,
+              "70": 3073.17,
+              "75": 3190.77,
+              "80": 3291.75,
+              "85": 3378.56,
+              "90": 3420.02,
+              "95": 3519.03,
+              "100": 3667.38
+            },
+            "sample_count": 14
+          },
+          "metrics": {
+            "horizon_30d": {
+              "best_alpha": 100.0,
+              "mape_pct": 10.0,
+              "rmse_inr": 378.82,
+              "n_splits": 2,
+              "n_samples": 11,
+              "gbr_mape_pct": 10.54,
+              "gbr_rmse_inr": 383.82
+            },
+            "horizon_90d": {
+              "best_alpha": 100.0,
+              "mape_pct": 17.55,
+              "rmse_inr": 611.73,
+              "n_splits": 2,
+              "n_samples": 9,
+              "gbr_mape_pct": 14.77,
+              "gbr_rmse_inr": 558.58
+            },
+            "mape_pct": 10.0,
+            "rmse_inr": 378.82
+          },
+          "models": {
+            "horizon_30d": {
+              "model_type": "Ridge",
+              "alpha": 100.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2737.608182,
+                2637.079091,
+                2513.908182,
+                2312.537273,
+                2314.393636,
+                133.809568,
+                1.799589,
+                -0.045455,
+                -0.07873
+              ],
+              "scaler_scale": [
+                524.910901,
+                485.326399,
+                365.302946,
+                76.995887,
+                5.988204,
+                81.081321,
+                2.897278,
+                0.721569,
+                0.686349
+              ],
+              "weights": [
+                -0.001411,
+                -0.002337,
+                -0.002599,
+                -0.003794,
+                -0.002412,
+                0.000528,
+                -0.000245,
+                -0.002699,
+                -0.002101
+              ],
+              "intercept": 0.040254
+            },
+            "horizon_90d": {
+              "model_type": "Ridge",
+              "alpha": 100.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2556.351111,
+                2440.568889,
+                2358.06,
+                2291.146667,
+                2312.5,
+                121.832242,
+                1.999651,
+                -0.262892,
+                -0.151781
+              ],
+              "scaler_scale": [
+                391.368299,
+                266.003149,
+                154.318345,
+                67.823962,
+                1.0,
+                79.888405,
+                3.168487,
+                0.612644,
+                0.729738
+              ],
+              "weights": [
+                -0.002226,
+                -0.002858,
+                -0.002179,
+                -0.007179,
+                0.0,
+                -0.004674,
+                0.000506,
+                -0.008666,
+                0.001035
+              ],
+              "intercept": 0.162139
+            }
+          },
+          "default_projections_pct": {
+            "15d": 3.55,
+            "30d": 7.11,
+            "90d": 6.24
+          }
+        },
+        "Sona Mahsuri": {
+          "commodity": "Paddy (Fine)",
+          "variety": "Sona Mahsuri",
+          "state": "Karnataka",
+          "months_count": 14,
+          "dense_months_count": 14,
+          "first_month": "2025-11",
+          "latest_month": "2026-12",
+          "latest_modal_inr": 3556.71,
+          "recent_monthly_history": [
+            {
+              "year": 2026,
+              "month": 1,
+              "modal_price": 2595.61,
+              "min_price": 1929.0,
+              "max_price": 2828.0
+            },
+            {
+              "year": 2026,
+              "month": 2,
+              "modal_price": 2612.79,
+              "min_price": 1909.0,
+              "max_price": 2879.0
+            },
+            {
+              "year": 2026,
+              "month": 3,
+              "modal_price": 2489.17,
+              "min_price": 1809.0,
+              "max_price": 3450.0
+            },
+            {
+              "year": 2026,
+              "month": 4,
+              "modal_price": 2374.5,
+              "min_price": 1929.0,
+              "max_price": 2689.0
+            },
+            {
+              "year": 2026,
+              "month": 5,
+              "modal_price": 2473.65,
+              "min_price": 1700.0,
+              "max_price": 2899.0
+            },
+            {
+              "year": 2026,
+              "month": 6,
+              "modal_price": 2575.22,
+              "min_price": 1850.0,
+              "max_price": 2921.0
+            },
+            {
+              "year": 2026,
+              "month": 7,
+              "modal_price": 2888.81,
+              "min_price": 1749.0,
+              "max_price": 3513.0
+            },
+            {
+              "year": 2026,
+              "month": 8,
+              "modal_price": 3157.36,
+              "min_price": 1989.0,
+              "max_price": 4400.0
+            },
+            {
+              "year": 2026,
+              "month": 9,
+              "modal_price": 2954.21,
+              "min_price": 1750.0,
+              "max_price": 3800.0
+            },
+            {
+              "year": 2026,
+              "month": 10,
+              "modal_price": 3776.43,
+              "min_price": 1919.0,
+              "max_price": 4527.0
+            },
+            {
+              "year": 2026,
+              "month": 11,
+              "modal_price": 3837.84,
+              "min_price": 2111.0,
+              "max_price": 4728.0
+            },
+            {
+              "year": 2026,
+              "month": 12,
+              "modal_price": 3556.71,
+              "min_price": 2000.0,
+              "max_price": 4728.0
+            }
+          ],
+          "seasonal_indices": {
+            "1": 0.9444,
+            "2": 0.9506,
+            "3": 0.9057,
+            "4": 0.8639,
+            "5": 0.9,
+            "6": 0.9004,
+            "7": 0.983,
+            "8": 1.0744,
+            "9": 1.0052,
+            "10": 1.285,
+            "11": 1.1076,
+            "12": 1.0797
+          },
+          "seasonal_profile": [
+            {
+              "month": 1,
+              "month_name": "Jan",
+              "seasonal_index": 0.9444,
+              "observations": 1
+            },
+            {
+              "month": 2,
+              "month_name": "Feb",
+              "seasonal_index": 0.9506,
+              "observations": 1
+            },
+            {
+              "month": 3,
+              "month_name": "Mar",
+              "seasonal_index": 0.9057,
+              "observations": 1
+            },
+            {
+              "month": 4,
+              "month_name": "Apr",
+              "seasonal_index": 0.8639,
+              "observations": 1
+            },
+            {
+              "month": 5,
+              "month_name": "May",
+              "seasonal_index": 0.9,
+              "observations": 1
+            },
+            {
+              "month": 6,
+              "month_name": "Jun",
+              "seasonal_index": 0.9004,
+              "observations": 1
+            },
+            {
+              "month": 7,
+              "month_name": "Jul",
+              "seasonal_index": 0.983,
+              "observations": 1
+            },
+            {
+              "month": 8,
+              "month_name": "Aug",
+              "seasonal_index": 1.0744,
+              "observations": 1
+            },
+            {
+              "month": 9,
+              "month_name": "Sep",
+              "seasonal_index": 1.0052,
+              "observations": 1
+            },
+            {
+              "month": 10,
+              "month_name": "Oct",
+              "seasonal_index": 1.285,
+              "observations": 1
+            },
+            {
+              "month": 11,
+              "month_name": "Nov",
+              "seasonal_index": 1.1076,
+              "observations": 2
+            },
+            {
+              "month": 12,
+              "month_name": "Dec",
+              "seasonal_index": 1.0797,
+              "observations": 2
+            }
+          ],
+          "peak_months": [
+            "Oct",
+            "Nov",
+            "Dec"
+          ],
+          "peak_month_numbers": [
+            10,
+            11,
+            12
+          ],
+          "trough_months": [
+            "Apr",
+            "May",
+            "Jun"
+          ],
+          "trough_month_numbers": [
+            4,
+            5,
+            6
+          ],
+          "historical_stats": {
+            "min_modal_inr": 2374.5,
+            "median_modal_inr": 2610.87,
+            "max_modal_inr": 3837.84,
+            "mean_modal_inr": 2885.76,
+            "quantiles": {
+              "0": 2374.5,
+              "5": 2438.95,
+              "10": 2478.31,
+              "15": 2488.39,
+              "20": 2495.3,
+              "25": 2518.35,
+              "30": 2567.64,
+              "35": 2586.43,
+              "40": 2598.28,
+              "45": 2606.95,
+              "50": 2610.87,
+              "55": 2654.19,
+              "60": 2833.61,
+              "65": 2918.24,
+              "70": 2974.53,
+              "75": 3106.57,
+              "80": 3317.1,
+              "85": 3567.7,
+              "90": 3710.51,
+              "95": 3797.92,
+              "100": 3837.84
+            },
+            "sample_count": 14
+          },
+          "metrics": {
+            "horizon_30d": {
+              "best_alpha": 100.0,
+              "mape_pct": 9.51,
+              "rmse_inr": 415.04,
+              "n_splits": 2,
+              "n_samples": 11,
+              "gbr_mape_pct": 8.84,
+              "gbr_rmse_inr": 425.96
+            },
+            "horizon_90d": {
+              "best_alpha": 100.0,
+              "mape_pct": 18.02,
+              "rmse_inr": 604.55,
+              "n_splits": 2,
+              "n_samples": 9,
+              "gbr_mape_pct": 16.43,
+              "gbr_rmse_inr": 556.96
+            },
+            "mape_pct": 9.51,
+            "rmse_inr": 415.04
+          },
+          "models": {
+            "horizon_30d": {
+              "model_type": "Ridge",
+              "alpha": 100.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2885.053636,
+                2773.336364,
+                2657.241818,
+                2520.677273,
+                2509.35,
+                147.488771,
+                0.548926,
+                -0.045455,
+                -0.07873
+              ],
+              "scaler_scale": [
+                488.21055,
+                387.648866,
+                228.349904,
+                68.258407,
+                31.496285,
+                124.45311,
+                0.155987,
+                0.721569,
+                0.686349
+              ],
+              "weights": [
+                -0.001609,
+                -0.00052,
+                0.000286,
+                -0.002774,
+                -0.002952,
+                -0.00208,
+                -6.8e-05,
+                -0.004812,
+                -0.000977
+              ],
+              "intercept": 0.033434
+            },
+            "horizon_90d": {
+              "model_type": "Ridge",
+              "alpha": 100.0,
+              "feature_names": [
+                "lag_1",
+                "lag_2",
+                "lag_3",
+                "lag_6",
+                "lag_12",
+                "rolling_volatility_3m",
+                "min_max_spread_ratio",
+                "month_sin",
+                "month_cos"
+              ],
+              "scaler_mean": [
+                2680.146667,
+                2641.784444,
+                2568.676667,
+                2519.842222,
+                2499.39,
+                96.64783,
+                0.51841,
+                -0.262892,
+                -0.151781
+              ],
+              "scaler_scale": [
+                245.313741,
+                225.665139,
+                135.268497,
+                71.537529,
+                1.0,
+                67.506072,
+                0.156886,
+                0.612644,
+                0.729738
+              ],
+              "weights": [
+                0.002346,
+                -1.2e-05,
+                0.000277,
+                0.003126,
+                0.0,
+                0.00597,
+                0.003651,
+                -0.008962,
+                0.004901
+              ],
+              "intercept": 0.140336
+            }
+          },
+          "default_projections_pct": {
+            "15d": 0.18,
+            "30d": 0.35,
+            "90d": 15.77
+          }
+        }
       }
     }
   },
-  "database_dialect": "postgresql",
+  "database_dialect": "sqlite",
   "database_url_configured": true
 }

@@ -584,10 +584,11 @@ def train_all_from_session(
     grouped: Dict[Tuple[str, str], List[Any]] = {}
     grouped_varieties: Dict[Tuple[str, str, str], List[Any]] = {}
     for r in rows:
-        grouped.setdefault((r.state, r.commodity), []).append(r)
-        norm_var = agmarknet.normalize_variety(r.commodity, getattr(r, "variety", None))
+        canon_comm = agmarknet.resolve_canonical_commodity(r.commodity)
+        grouped.setdefault((r.state, canon_comm), []).append(r)
+        norm_var = agmarknet.normalize_variety(canon_comm, getattr(r, "variety", None))
         if norm_var:
-            grouped_varieties.setdefault((r.state, r.commodity, norm_var), []).append(r)
+            grouped_varieties.setdefault((r.state, canon_comm, norm_var), []).append(r)
 
     by_state: Dict[str, Dict[str, Any]] = {}
     primary_commodities: Dict[str, Any] = {}
@@ -669,6 +670,105 @@ def train_all_from_session(
     }
 
 
+def _merge_forecast_artifacts(
+    existing: Dict[str, Any],
+    fresh: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Merge freshly trained commodities/varieties into an existing forecast JSON without dropping longer series."""
+    merged_commodities = dict(existing.get("commodities") or {})
+    for comm, entry in (fresh.get("commodities") or {}).items():
+        prev = merged_commodities.get(comm)
+        if prev is None or int(entry.get("months_count") or 0) >= int(prev.get("months_count") or 0):
+            merged_commodities[comm] = entry
+
+    merged_by_state = {
+        st: dict(cmap)
+        for st, cmap in (existing.get("by_state") or {}).items()
+        if isinstance(cmap, dict)
+    }
+    for st, cmap in (fresh.get("by_state") or {}).items():
+        if not isinstance(cmap, dict):
+            continue
+        target_map = merged_by_state.setdefault(st, {})
+        for comm, entry in cmap.items():
+            prev = target_map.get(comm)
+            if prev is None or int(entry.get("months_count") or 0) >= int(prev.get("months_count") or 0):
+                target_map[comm] = entry
+
+    merged_varieties = {
+        comm: dict(vmap)
+        for comm, vmap in (existing.get("varieties") or {}).items()
+        if isinstance(vmap, dict)
+    }
+    for comm, vmap in (fresh.get("varieties") or {}).items():
+        if not isinstance(vmap, dict):
+            continue
+        target_vmap = merged_varieties.setdefault(comm, {})
+        for var_name, entry in vmap.items():
+            prev = target_vmap.get(var_name)
+            if prev is None or int(entry.get("months_count") or 0) >= int(prev.get("months_count") or 0):
+                target_vmap[var_name] = entry
+
+    merged_v_by_state = {
+        st: {comm: dict(vmap) for comm, vmap in cmap.items() if isinstance(vmap, dict)}
+        for st, cmap in (existing.get("varieties_by_state") or {}).items()
+        if isinstance(cmap, dict)
+    }
+    for st, cmap in (fresh.get("varieties_by_state") or {}).items():
+        if not isinstance(cmap, dict):
+            continue
+        st_target = merged_v_by_state.setdefault(st, {})
+        for comm, vmap in cmap.items():
+            if not isinstance(vmap, dict):
+                continue
+            comm_target = st_target.setdefault(comm, {})
+            for var_name, entry in vmap.items():
+                prev = comm_target.get(var_name)
+                if prev is None or int(entry.get("months_count") or 0) >= int(prev.get("months_count") or 0):
+                    comm_target[var_name] = entry
+
+    existing_skipped = {
+        (s.get("state"), s.get("commodity")): s
+        for s in (existing.get("skipped") or [])
+        if isinstance(s, dict)
+    }
+    for s in (fresh.get("skipped") or []):
+        if isinstance(s, dict) and s.get("commodity") not in merged_commodities:
+            existing_skipped[(s.get("state"), s.get("commodity"))] = s
+    merged_skipped = [
+        v for (_, comm), v in sorted(existing_skipped.items())
+        if comm not in merged_commodities
+    ]
+
+    existing_skipped_vars = {
+        (s.get("state"), s.get("commodity"), s.get("variety")): s
+        for s in (existing.get("skipped_varieties") or [])
+        if isinstance(s, dict)
+    }
+    for s in (fresh.get("skipped_varieties") or []):
+        if isinstance(s, dict):
+            existing_skipped_vars[(s.get("state"), s.get("commodity"), s.get("variety"))] = s
+    merged_skipped_vars = [
+        v for (_, comm, var), v in sorted(existing_skipped_vars.items())
+        if var not in (merged_varieties.get(comm) or {})
+    ]
+
+    return {
+        **existing,
+        **fresh,
+        "commodities_trained": len(merged_commodities),
+        "commodities_skipped": len(merged_skipped),
+        "varieties_trained": sum(len(v) for v in merged_varieties.values()),
+        "varieties_skipped": len(merged_skipped_vars),
+        "skipped": merged_skipped,
+        "skipped_varieties": merged_skipped_vars,
+        "commodities": merged_commodities,
+        "by_state": merged_by_state,
+        "varieties": merged_varieties,
+        "varieties_by_state": merged_v_by_state,
+    }
+
+
 def run_training_pipeline(
     database_url: Optional[str] = None,
     output_path: Path = DEFAULT_OUTPUT_PATH,
@@ -676,6 +776,7 @@ def run_training_pipeline(
     min_year: int = DEFAULT_MIN_YEAR,
     max_year: int = DEFAULT_MAX_YEAR,
     min_months: int = MIN_HISTORY_MONTHS,
+    merge_existing: bool = False,
 ) -> Dict[str, Any]:
     """Connect to DATABASE_URL, train per-commodity models, and export JSON to output_path."""
     raw_url = (database_url or os.getenv("DATABASE_URL") or "").strip()
@@ -701,6 +802,13 @@ def run_training_pipeline(
 
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
+    if merge_existing and out.exists():
+        try:
+            existing = json.loads(out.read_text(encoding="utf-8"))
+            if isinstance(existing, dict):
+                artifact = _merge_forecast_artifacts(existing, artifact)
+        except (OSError, ValueError):
+            pass
     out.write_text(json.dumps(artifact, indent=2), encoding="utf-8")
     return artifact
 
@@ -715,6 +823,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--max-year", type=int, default=DEFAULT_MAX_YEAR)
     parser.add_argument("--min-months", type=int, default=MIN_HISTORY_MONTHS)
     parser.add_argument("--output", default=str(DEFAULT_OUTPUT_PATH))
+    parser.add_argument(
+        "--merge-existing",
+        action="store_true",
+        help="Merge newly trained commodities/varieties into existing output JSON instead of overwriting missing crops",
+    )
     args = parser.parse_args(argv)
 
     artifact = run_training_pipeline(
@@ -724,6 +837,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         min_year=args.min_year,
         max_year=args.max_year,
         min_months=args.min_months,
+        merge_existing=args.merge_existing,
     )
     print(
         f"[Forecaster] Dialect={artifact['database_dialect']} | "

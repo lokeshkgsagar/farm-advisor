@@ -222,3 +222,117 @@ def test_batch_upsert_persists_multi_variety_rows_and_preserves_live_rows(tmp_pa
     finally:
         vdb.close()
         verify_engine.dispose()
+
+
+def test_karnataka_district_aliases_and_paddy_merge_dedup(tmp_path):
+    """
+    All 14 Karnataka district aliases normalize cleanly, and overlapping CSV rows across
+    Shimoga+Shivamogga, Mysore+Mysuru, and Mangalore(Dakshin Kannad)+Dakshina Kannada
+    merge into one canonical district per region without duplicate date rows.
+    """
+    expected_aliases = {
+        "bangalore": "Bengaluru",
+        "belgaum": "Belagavi",
+        "bellary": "Ballari",
+        "bijapur": "Vijayapura",
+        "chamrajnagar": "Chamarajanagar",
+        "chikmagalur": "Chikkamagaluru",
+        "kalburgi": "Kalaburagi",
+        "karwar(uttar kannad)": "Uttara Kannada",
+        "madikeri(kodagu)": "Kodagu",
+        "mangalore(dakshin kannad)": "Dakshina Kannada",
+        "mysore": "Mysuru",
+        "shimoga": "Shivamogga",
+        "tumkur": "Tumakuru",
+        "yadgiri": "Yadgir",
+    }
+    for raw, canon in expected_aliases.items():
+        assert agmarknet.KARNATAKA_DISTRICT_ALIASES[raw] == canon
+        assert agmarknet.normalize_district(f"  {raw.upper()}  ") == canon
+
+    assert agmarknet.normalize_district("  Karwar (Uttar Kannad) ") == "Uttara Kannada"
+    assert agmarknet.resolve_canonical_commodity("Paddy(Common)") == "Paddy (Fine)"
+    assert agmarknet.resolve_canonical_commodity("Paddy(Dhan)(Common)") == "Paddy (Fine)"
+    assert agmarknet.clean_crop_display_name("Paddy (Fine)") == "Paddy"
+
+    # Legacy district CSV
+    legacy_csv = tmp_path / "paddy_legacy.csv"
+    legacy_csv.write_text(
+        CSV_HEADER
+        + "10/03/2026,Paddy(Common),2,Shimoga,FAQ,Shivamogga APMC,2500,2100,2300,Karnataka,Sona\n"
+        + "11/03/2026,Paddy(Common),2,Shimoga,FAQ,Shivamogga APMC,2520,2150,2350,Karnataka,Sona\n"
+        + "10/03/2026,Paddy(Common),2,Mysore,FAQ,Mysuru APMC,2480,2050,2280,Karnataka,Paddy Medium\n"
+        + "10/03/2026,Paddy(Common),2,Mangalore(Dakshin Kannad),FAQ,Mangalore APMC,2600,2200,2400,Karnataka,Jaya\n",
+        encoding="utf-8",
+    )
+
+    # Updated district CSV with overlapping dates + newer distinct dates
+    modern_csv = tmp_path / "paddy_modern.csv"
+    modern_csv.write_text(
+        CSV_HEADER
+        + "10/03/2026,Paddy(Dhan)(Common),2,Shivamogga,FAQ,Shivamogga APMC,2510,2120,2340,Karnataka,Sona\n"
+        + "12/03/2026,Paddy(Common),2,Shivamogga,FAQ,Shivamogga APMC,2550,2200,2410,Karnataka,Sona\n"
+        + "10/03/2026,Paddy(Common),2,Mysuru,FAQ,Mysuru APMC,2480,2050,2280,Karnataka,Paddy Medium\n"
+        + "11/03/2026,Paddy(Common),2,Mysuru,FAQ,Mysuru APMC,2500,2100,2320,Karnataka,Paddy Medium\n"
+        + "10/03/2026,Paddy(Common),2,Dakshina Kannada,FAQ,Mangalore APMC,2620,2210,2450,Karnataka,Jaya\n"
+        + "11/03/2026,Paddy(Common),2,Dakshina Kannada,FAQ,Mangalore APMC,2650,2250,2480,Karnataka,Jaya\n",
+        encoding="utf-8",
+    )
+
+    records, stats = importer.load_and_deduplicate_csvs(tmp_path)
+    assert stats["files_processed"] == 2
+    assert stats["total_rows_read"] == 10
+    assert stats["duplicates_skipped"] == 3  # 1 overlap per merged district pair
+    assert stats["unique_rows"] == 7
+    assert stats["districts"] == ["Dakshina Kannada", "Mysuru", "Shivamogga"]
+
+    # Ensure zero duplicate (district, market_name, commodity, variety, arrival_date) keys
+    dedup_keys = [
+        (r["district"], r["market_name"], r["commodity"], r["variety"], r["arrival_date"])
+        for r in records
+    ]
+    assert len(dedup_keys) == len(set(dedup_keys))
+
+    by_key = {(r["district"], r["market_name"], r["variety"], r["arrival_date"]): r for r in records}
+    # Latest non-null modal_price kept on merged duplicate date
+    assert by_key[("Shivamogga", "Shivamogga APMC", "Sona", date(2026, 3, 10))]["modal_price_inr"] == 2340.0
+    assert by_key[("Dakshina Kannada", "Mangalore APMC", "Jaya", date(2026, 3, 10))]["modal_price_inr"] == 2450.0
+    assert by_key[("Mysuru", "Mysuru APMC", "Paddy Medium", date(2026, 3, 10))]["modal_price_inr"] == 2280.0
+
+    # Persist into isolated SQLite DB and verify Commodity -> Mandi -> Variety drill-down for Paddy
+    db_file = tmp_path / "paddy_merge.db"
+    db_url = f"sqlite:///{db_file.as_posix()}"
+    engine = create_engine(db_url, connect_args={"check_same_thread": False})
+    models.Base.metadata.create_all(bind=engine)
+    try:
+        summary = importer.import_csv_directory(path=tmp_path, database_url=db_url)
+        assert summary["total_rows_imported"] == 7
+
+        VerifySession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+        db = VerifySession()
+        try:
+            l1 = agmarknet.get_commodity_mandis_summary(db, commodity_name="Paddy", state="Karnataka")
+            assert l1["commodity"] == "Paddy (Fine)"
+            assert l1["display_name"] == "Paddy"
+            assert {m["district"] for m in l1["mandis"]} == {"Dakshina Kannada", "Mysuru", "Shivamogga"}
+
+            l2 = agmarknet.get_mandi_varieties(db, commodity_name="Paddy", market_name="Shivamogga APMC", state="Karnataka")
+            assert l2["district"] == "Shivamogga"
+            assert l2["auto_skip_to_variety"] == "Sona"
+
+            l3 = agmarknet.get_mandi_variety_analytics(
+                db,
+                commodity_name="Paddy",
+                market_name="Shivamogga APMC",
+                variety="Sona",
+                state="Karnataka",
+            )
+            assert l3["has_data"] is True
+            assert l3["district"] == "Shivamogga"
+            # 3 continuous dates (10, 11, 12 Mar) from merged Shimoga + Shivamogga
+            assert len(l3["series_1y"]) == 3
+            assert len(l3["history_30d"]) == 3
+        finally:
+            db.close()
+    finally:
+        engine.dispose()

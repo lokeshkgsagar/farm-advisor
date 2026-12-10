@@ -50,23 +50,12 @@ from services import agmarknet  # noqa: E402
 DEFAULT_CSV_DIR = BACKEND_DIR / "data" / "agmarknet_arecanut"
 DEFAULT_BATCH_SIZE = 1000
 
-DISTRICT_ALIASES: Dict[str, str] = {
-    "mysore": "Mysuru",
-    "tumkur": "Tumakuru",
-    "shimoga": "Shivamogga",
-    "chikmagalur": "Chikkamagaluru",
-    "north kanara": "Uttara Kannada",
-    "chamrajnagar": "Chamarajanagar",
-    "davangere": "Davanagere",
-}
+DISTRICT_ALIASES: Dict[str, str] = agmarknet.KARNATAKA_DISTRICT_ALIASES
 
 
 def normalize_district(raw_district: Optional[str], fallback: str = "Bengaluru Urban") -> str:
     """Normalize legacy Karnataka district spellings to canonical district names."""
-    cleaned = re.sub(r"\s+", " ", str(raw_district or "").strip())
-    if not cleaned:
-        return fallback
-    return DISTRICT_ALIASES.get(cleaned.lower(), cleaned)
+    return agmarknet.normalize_district(raw_district, fallback=fallback)
 
 
 def _normalize_row_keys(row: Dict[str, Any]) -> Dict[str, str]:
@@ -129,7 +118,8 @@ def load_and_deduplicate_csvs(
     total_rows_read = 0
     duplicates_skipped = 0
     invalid_skipped = 0
-    deduped: Dict[Tuple[str, str, str, date], Dict[str, Any]] = {}
+    deduped: Dict[Tuple[str, str, str, str, date], Dict[str, Any]] = {}
+    db_keys_seen: Dict[Tuple[str, str, str, date, str], Tuple[str, str, str, str, date]] = {}
 
     for csv_file in files:
         for raw_row in _read_csv_dict_rows(csv_file):
@@ -179,12 +169,10 @@ def load_and_deduplicate_csvs(
             norm_variety = agmarknet.normalize_variety(canonical_comm, raw_variety)
             var_key = norm_variety or ""
 
-            dedup_key = (canonical_comm, var_key, market_name, arr_date)
-            if dedup_key in deduped:
-                duplicates_skipped += 1
-                continue
-
-            deduped[dedup_key] = {
+            dedup_key = (district, market_name, canonical_comm, var_key, arr_date)
+            db_key = (canonical_comm, state, market_name, arr_date, var_key)
+            existing_key = dedup_key if dedup_key in deduped else db_keys_seen.get(db_key)
+            candidate = {
                 "commodity": canonical_comm,
                 "variety": var_key,
                 "market_name": market_name,
@@ -197,6 +185,17 @@ def load_and_deduplicate_csvs(
                 "min_price_inr": round(float(min_p), 1),
                 "max_price_inr": round(float(max_p), 1),
             }
+            if existing_key is not None:
+                duplicates_skipped += 1
+                prev = deduped[existing_key]
+                # Keep latest non-null modal_price and preserve safe min/max bounds
+                prev["min_price_inr"] = round(min(prev["min_price_inr"], candidate["min_price_inr"]), 1)
+                prev["max_price_inr"] = round(max(prev["max_price_inr"], candidate["max_price_inr"]), 1)
+                prev["modal_price_inr"] = candidate["modal_price_inr"]
+                continue
+
+            deduped[dedup_key] = candidate
+            db_keys_seen[db_key] = dedup_key
 
     records = sorted(
         deduped.values(),
@@ -375,6 +374,10 @@ def import_arecanut_csv_directory(
         "dry_run": bool(dry_run),
         "source": source,
     }
+
+
+upsert_market_batches = upsert_arecanut_batches
+import_csv_directory = import_arecanut_csv_directory
 
 
 def main(argv: Optional[List[str]] = None) -> int:
