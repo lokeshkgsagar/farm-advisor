@@ -79,6 +79,30 @@ OTP_RATE_LIMIT_WINDOW_SECONDS: int = int(os.getenv("OTP_RATE_LIMIT_WINDOW_SECOND
 PIN_MAX_FAILED_ATTEMPTS: int = int(os.getenv("PIN_MAX_FAILED_ATTEMPTS", "5") or "5")
 PIN_LOCKOUT_SECONDS: int = int(os.getenv("PIN_LOCKOUT_SECONDS", "900") or "900")
 VERIFIED_PURCHASES_PRIVACY_THRESHOLD: int = int(os.getenv("VERIFIED_PURCHASES_PRIVACY_THRESHOLD", "5") or "5")
+ENABLE_DEMO_CONTROLS: bool = os.getenv("ENABLE_DEMO_CONTROLS", "false").strip().lower() == "true"
+_INITIAL_ENABLE_DEMO_CONTROLS: bool = ENABLE_DEMO_CONTROLS
+
+
+def is_demo_controls_enabled() -> bool:
+    """Return True only when ENABLE_DEMO_CONTROLS is explicitly enabled via config or env."""
+    mod = sys.modules[__name__]
+    cur_val = bool(getattr(mod, "ENABLE_DEMO_CONTROLS", False))
+    if cur_val != _INITIAL_ENABLE_DEMO_CONTROLS:
+        return cur_val
+    raw = os.getenv("ENABLE_DEMO_CONTROLS")
+    if raw is not None and raw.strip():
+        return raw.strip().lower() == "true"
+    return cur_val
+
+
+def get_frontend_base_url() -> str:
+    """Resolve the deployed frontend base URL from FRONTEND_BASE_URL (or FRONTEND_URL) without localhost fallback."""
+    url = (
+        os.getenv("FRONTEND_BASE_URL")
+        or os.getenv("FRONTEND_URL")
+        or "https://farm-advisor-2ni.pages.dev"
+    )
+    return url.strip().rstrip("/")
 
 
 def _effective_env_name() -> str:

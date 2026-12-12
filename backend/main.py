@@ -242,6 +242,17 @@ def root_health_check():
     return {"status": "ok"}
 
 
+@app.get("/api/config")
+def get_app_config():
+    """Expose runtime feature flags and public bootstrap configuration."""
+    demo_enabled = config.is_demo_controls_enabled()
+    return {
+        "enable_demo_controls": demo_enabled,
+        "ENABLE_DEMO_CONTROLS": demo_enabled,
+        "env": config._effective_env_name(),
+    }
+
+
 @app.get("/api/health")
 def health_check():
     db_type = "postgresql" if engine.dialect.name == "postgresql" else "sqlite"
@@ -251,6 +262,7 @@ def health_check():
         "app": "Farm Advisor",
         "sprint": 5,
         "version": "5.3.0",
+        "enable_demo_controls": config.is_demo_controls_enabled(),
         "modules": [
             "auth",
             "commodities",

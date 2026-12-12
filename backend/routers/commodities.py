@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict
 import config
 from database import get_db, utc_now
 import models
+from routers.auth import get_optional_current_user
 from location_service import resolve_state
 from commodity_catalog import (
     PAN_INDIA_COMMODITIES,
@@ -558,10 +559,20 @@ def get_commodity(
 
 
 @router.post("/{commodity_id}/simulate-tick")
-def simulate_price_tick(commodity_id: int, db: Session = Depends(get_db)):
+def simulate_price_tick(
+    commodity_id: int,
+    db: Session = Depends(get_db),
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_current_user),
+):
     """
     Dev utility: randomly nudge a commodity price ±3% to simulate live feed.
     """
+    if not config.is_demo_controls_enabled():
+        if not current_user or current_user.get("role") != "admin":
+            raise HTTPException(
+                status_code=403,
+                detail="Demo controls are disabled; admin privileges required.",
+            )
     c = db.query(models.Commodity).filter(models.Commodity.id == commodity_id).first()
     if c:
         c.previous_price = c.current_price

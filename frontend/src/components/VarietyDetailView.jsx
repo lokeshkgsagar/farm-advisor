@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import {
+  AlertTriangle,
   ArrowLeft,
   Calendar,
   Clock,
@@ -23,6 +24,7 @@ import { useI18n } from '../context/I18nContext'
 import { formatCompactInr } from './SeasonalPriceChart'
 import PriceForecastCard from './PriceForecastCard'
 import { cleanCropDisplayName } from '../utils/cropNames'
+import { formatOrdinal } from '../utils/formatters'
 
 const CURRENCY = '₹'
 const OUTLIER_MAX_RATIO = 3.5
@@ -369,22 +371,49 @@ export default function VarietyDetailView({
           {/* 2. FORECAST & ADVISORY SECTION (DIRECTLY BELOW CHART) */}
           <div className="space-y-4" data-testid="variety-forecast-advisory-section">
             {priceForecast?.available ? (
-              <PriceForecastCard priceForecast={priceForecast} unitLabel={unitLabel} />
+              <PriceForecastCard
+                priceForecast={priceForecast}
+                unitLabel={unitLabel}
+                isStale={Boolean(data?.is_stale ?? priceForecast?.is_stale)}
+                latestRateDate={data?.latest_rate_date || latestRates?.display_date || latestRates?.arrival_date}
+                staleWarning={data?.stale_warning || priceForecast?.stale_warning}
+              />
             ) : (
-              <div className="rounded-2xl border border-purple-200 bg-purple-50/50 p-4 space-y-1">
-                <h4 className="font-bold text-gray-900 text-sm sm:text-base flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-purple-600 shrink-0" />
-                  <span>{t('markets_forecast_card_title', '15–30 Day Price Forecast & Seasonal Insight')}</span>
-                </h4>
-                <p className="text-xs text-gray-600">
-                  {t(
-                    'markets_forecast_building_notice_crop',
-                    'Seasonal insights and sell-vs-hold guidance below are derived from {mandi} historical records and seasonal profile for {commodity} ({variety}).'
-                  )
-                    .replace('{mandi}', displayMarket)
-                    .replace('{commodity}', resolvedCropLabel)
-                    .replace('{variety}', displayVariety)}
-                </p>
+              <div className="space-y-3">
+                {Boolean(data?.is_stale) && (
+                  <div
+                    data-testid="stale-mandi-warning"
+                    className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 flex items-start gap-2.5 text-amber-950"
+                  >
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div className="text-xs space-y-0.5">
+                      <span className="inline-block font-bold px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-950 text-[11px]">
+                        Stale Mandi Data
+                        {(data?.latest_rate_date || latestRates?.display_date || latestRates?.arrival_date)
+                          ? ` — last updated ${data?.latest_rate_date || latestRates?.display_date || latestRates?.arrival_date}`
+                          : ''}
+                      </span>
+                      {data?.stale_warning && (
+                        <p className="text-[11px] text-amber-800">{data.stale_warning}</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+                <div className="rounded-2xl border border-purple-200 bg-purple-50/50 p-4 space-y-1">
+                  <h4 className="font-bold text-gray-900 text-sm sm:text-base flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-purple-600 shrink-0" />
+                    <span>{t('markets_forecast_card_title', '15–30 Day Price Forecast & Seasonal Insight')}</span>
+                  </h4>
+                  <p className="text-xs text-gray-600">
+                    {t(
+                      'markets_forecast_building_notice_crop',
+                      'Seasonal insights and sell-vs-hold guidance below are derived from {mandi} historical records and seasonal profile for {commodity} ({variety}).'
+                    )
+                      .replace('{mandi}', displayMarket)
+                      .replace('{commodity}', resolvedCropLabel)
+                      .replace('{variety}', displayVariety)}
+                  </p>
+                </div>
               </div>
             )}
 
@@ -429,10 +458,16 @@ export default function VarietyDetailView({
                     <span className="text-[11px] font-bold text-purple-800 uppercase tracking-wide block">
                       {t('markets_current_price_percentile', 'Current Price Percentile')}
                     </span>
-                    <p className="font-bold text-purple-900">
-                      {advice.current_price_percentile != null
-                        ? `${Number(advice.current_price_percentile).toFixed(0)}th %ile`
-                        : '—'}
+                    <p className="font-bold text-purple-900" data-testid="advice-percentile-value">
+                      {(() => {
+                        const pct = priceForecast?.historical_percentile ?? advice.current_price_percentile
+                        if (pct == null || !Number.isFinite(Number(pct))) return '—'
+                        const ordinal =
+                          advice.current_price_percentile_ordinal ||
+                          priceForecast?.hold_sell_advisory?.historical_percentile_ordinal ||
+                          formatOrdinal(pct)
+                        return `${ordinal} %ile`
+                      })()}
                     </p>
                   </div>
                 </div>

@@ -146,8 +146,8 @@ export function PassbookTable({
         </span>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs sm:text-sm">
-          <thead className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-200">
+        <table className="w-full min-w-[680px] text-left text-xs sm:text-sm">
+          <thead className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-200 whitespace-nowrap">
             <tr>
               <th className="py-2.5 px-3">Date</th>
               <th className="py-2.5 px-3">Member ID</th>
@@ -215,10 +215,10 @@ export function PassbookTable({
                           {row.shift}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 text-right">{row.litres} L</td>
-                      <td className="py-2.5 px-3 text-right">{row.fat_pct}%</td>
-                      <td className="py-2.5 px-3 text-right">{row.snf_pct}%</td>
-                      <td className="py-2.5 px-3 text-right font-bold text-gray-900">
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">{row.litres} L</td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">{row.fat_pct}%</td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">{row.snf_pct}%</td>
+                      <td className="py-2.5 px-3 text-right font-bold text-gray-900 whitespace-nowrap">
                         Rs.{Number(row.total_amount).toLocaleString()}
                       </td>
                       <td className="py-2.5 px-3 text-center">

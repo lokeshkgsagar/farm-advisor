@@ -217,6 +217,9 @@ function AppContent() {
   }
 
   const handleSelectCommodity = (commodityName) => {
+    if (isAdminSession && adminInspectPortal !== 'farmer') {
+      setAdminInspectPortal('farmer')
+    }
     if (commodityName) {
       setSelectedMarketCrop(commodityName)
       setMarketSelectionNonce(n => n + 1)
@@ -228,6 +231,9 @@ function AppContent() {
   }
 
   const handleOpenMarkets = () => {
+    if (isAdminSession && adminInspectPortal !== 'farmer') {
+      setAdminInspectPortal('farmer')
+    }
     setMarketViewAllNonce(n => n + 1)
     setActiveTab('market')
     syncMarketsQueryParams(true, null)

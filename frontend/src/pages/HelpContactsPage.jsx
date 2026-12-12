@@ -180,7 +180,7 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
   }
 
   return (
-    <div className="w-full max-w-4xl mx-auto px-3 sm:px-4 py-4 space-y-4 min-w-0 overflow-x-hidden">
+    <div className="w-full max-w-4xl mx-auto px-3 sm:px-4 py-4 pb-24 space-y-4 min-w-0 overflow-x-hidden">
       {/* Header Card */}
       <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
         <div className="flex items-center gap-3 min-w-0">

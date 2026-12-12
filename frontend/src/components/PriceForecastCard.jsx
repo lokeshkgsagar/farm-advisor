@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react'
-import { Calendar, ShieldCheck, Sparkles, TrendingDown, TrendingUp, Minus } from 'lucide-react'
+import { AlertTriangle, Calendar, ShieldCheck, Sparkles, TrendingDown, TrendingUp, Minus } from 'lucide-react'
 import { useI18n } from '../context/I18nContext'
+import { formatOrdinal } from '../utils/formatters'
 
 const CURRENCY = '₹'
 
@@ -17,7 +18,13 @@ function formatPct(val) {
   return `${sign}${n.toFixed(1)}%`
 }
 
-export default function PriceForecastCard({ priceForecast = null, unitLabel = 'quintal' }) {
+export default function PriceForecastCard({
+  priceForecast = null,
+  unitLabel = 'quintal',
+  isStale = null,
+  latestRateDate = null,
+  staleWarning = null,
+}) {
   const { t, getMonthLabel } = useI18n()
 
   const horizons = useMemo(() => {
@@ -64,6 +71,15 @@ export default function PriceForecastCard({ priceForecast = null, unitLabel = 'q
   const percentile = Number(priceForecast.historical_percentile)
   const hasPercentile = Number.isFinite(percentile)
   const advisory = priceForecast.hold_sell_advisory || null
+  const percentileOrdinal = hasPercentile
+    ? advisory?.historical_percentile_ordinal ||
+      advisory?.current_price_percentile_ordinal ||
+      formatOrdinal(percentile)
+    : '—'
+  const effectiveIsStale = Boolean(isStale ?? priceForecast.is_stale)
+  const effectiveLatestDate =
+    latestRateDate || priceForecast.latest_rate_date || priceForecast.anchor_date || ''
+  const effectiveStaleWarning = staleWarning || priceForecast.stale_warning || ''
   const action = advisory?.action || 'stagger_sell'
   const actionBadgeClass =
     action === 'sell'
@@ -114,6 +130,26 @@ export default function PriceForecastCard({ priceForecast = null, unitLabel = 'q
         </div>
       </div>
 
+      {/* Stale Mandi Data Warning */}
+      {effectiveIsStale && (
+        <div
+          data-testid="stale-mandi-warning"
+          className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 flex items-start gap-2.5 text-amber-950"
+        >
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div className="space-y-0.5 text-xs">
+            <div className="inline-flex flex-wrap items-center gap-1.5 font-bold text-amber-900">
+              <span className="px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-950 text-[11px]">
+                Stale Mandi Data{effectiveLatestDate ? ` — last updated ${effectiveLatestDate}` : ''}
+              </span>
+            </div>
+            {effectiveStaleWarning && (
+              <p className="text-[11px] text-amber-800 leading-relaxed">{effectiveStaleWarning}</p>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Horizon Cards (15D, 30D, 90D) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {horizons.map(({ key, title, data }) => {
@@ -122,15 +158,17 @@ export default function PriceForecastCard({ priceForecast = null, unitLabel = 'q
           const isDown = chg < -0.2
           const moveColor = isUp ? 'text-emerald-700' : isDown ? 'text-red-600' : 'text-gray-600'
           const MoveIcon = isUp ? TrendingUp : isDown ? TrendingDown : Minus
+          const horizonSub =
+            data.horizon_label || (data.target_month ? getMonthLabel(data.target_month) : data.target_date)
           return (
             <div
               key={key}
               data-testid={`forecast-horizon-${key}`}
               className="bg-white rounded-xl border border-purple-100 p-3 space-y-1.5"
             >
-              <div className="flex items-center justify-between text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
                 <span>{title}</span>
-                <span>{data.target_month ? getMonthLabel(data.target_month) : data.target_date}</span>
+                <span className="truncate">{horizonSub}</span>
               </div>
               <div className="flex items-baseline justify-between gap-2">
                 <p className="text-lg sm:text-xl font-extrabold text-gray-900">
@@ -184,8 +222,8 @@ export default function PriceForecastCard({ priceForecast = null, unitLabel = 'q
         <div className="bg-white rounded-xl border border-purple-100 p-3 space-y-2">
           <div className="flex items-center justify-between text-xs font-bold text-gray-800">
             <span>{t('markets_historical_percentile', '6-Year Price Percentile')}</span>
-            <span className="text-purple-700">
-              {hasPercentile ? `${percentile.toFixed(0)}th %ile` : '—'}
+            <span className="text-purple-700" data-testid="forecast-percentile-kpi">
+              {hasPercentile ? `${percentileOrdinal} %ile` : '—'}
             </span>
           </div>
           {hasPercentile && (
@@ -201,7 +239,7 @@ export default function PriceForecastCard({ priceForecast = null, unitLabel = 'q
 
       {/* Hold vs. Sell Advisory */}
       {advisory && (
-        <div className="bg-white rounded-xl border border-purple-200/80 p-3 space-y-1.5">
+        <div className="bg-white rounded-xl border border-purple-200/80 p-3 space-y-1.5" data-testid="hold-sell-advisory-card">
           <div className="flex flex-wrap items-center gap-2">
             <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${actionBadgeClass}`}>
               {advisory.action_label}
@@ -209,6 +247,11 @@ export default function PriceForecastCard({ priceForecast = null, unitLabel = 'q
             <span className="text-xs font-semibold text-gray-800">
               {t('markets_hold_sell_advisory', 'Hold vs. Sell Advisory')}
             </span>
+            {hasPercentile && (
+              <span className="text-[11px] font-bold text-purple-700 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded-full ml-auto">
+                {percentileOrdinal} percentile
+              </span>
+            )}
           </div>
           <p className="text-xs text-gray-700 leading-relaxed">{advisory.rationale}</p>
         </div>

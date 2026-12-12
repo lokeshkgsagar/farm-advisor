@@ -10,6 +10,7 @@ import {
 } from 'recharts'
 import { financeApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
+import { useAuth } from '../context/AuthContext'
 
 const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/
 
@@ -27,8 +28,9 @@ const RISK_OPTIONS = [
   { id: 'growth', labelKey: 'wealth_risk_growth' },
 ]
 
-export default function MoneyManagementTab({ netFarmProfit }) {
+export default function MoneyManagementTab({ netFarmProfit, householdLivingExpenses = null }) {
   const { t } = useI18n()
+  const { showDemoControls } = useAuth()
 
   // ===========================================================================
   // SECTION A: Profit Protection & Diversified Business Planner
@@ -37,12 +39,16 @@ export default function MoneyManagementTab({ netFarmProfit }) {
     netFarmProfit != null ? Number(netFarmProfit) : 1154700
   )
   const [hasEditedProfit, setHasEditedProfit] = useState(false)
-  const [reserves, setReserves] = useState({
-    household_reserve: 180000,
+  const [hasEditedHouseholdReserve, setHasEditedHouseholdReserve] = useState(false)
+  const [reserves, setReserves] = useState(() => ({
+    household_reserve:
+      householdLivingExpenses != null && !Number.isNaN(Number(householdLivingExpenses))
+        ? Math.max(0, Number(householdLivingExpenses))
+        : 180000,
     next_cultivation_reserve: 120000,
     harvest_reserve: 65000,
     other_reserve: 35000,
-  })
+  }))
   const [allocateResult, setAllocateResult] = useState(null)
   const [allocateLoading, setAllocateLoading] = useState(false)
 
@@ -51,6 +57,19 @@ export default function MoneyManagementTab({ netFarmProfit }) {
       setNetProfitInput(Number(netFarmProfit))
     }
   }, [netFarmProfit, hasEditedProfit])
+
+  useEffect(() => {
+    if (
+      !hasEditedHouseholdReserve &&
+      householdLivingExpenses != null &&
+      !Number.isNaN(Number(householdLivingExpenses))
+    ) {
+      setReserves((prev) => ({
+        ...prev,
+        household_reserve: Math.max(0, Number(householdLivingExpenses)),
+      }))
+    }
+  }, [householdLivingExpenses, hasEditedHouseholdReserve])
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -74,6 +93,9 @@ export default function MoneyManagementTab({ netFarmProfit }) {
 
   const updateReserve = (field, rawVal) => {
     const num = Math.max(0, Number(rawVal) || 0)
+    if (field === 'household_reserve') {
+      setHasEditedHouseholdReserve(true)
+    }
     setReserves((prev) => ({ ...prev, [field]: num }))
   }
 
@@ -82,7 +104,7 @@ export default function MoneyManagementTab({ netFarmProfit }) {
   // ===========================================================================
   // SECTION B: PAN Loan Check & Debt Optimizer
   // ===========================================================================
-  const [panInput, setPanInput] = useState('ABCDE1234F')
+  const [panInput, setPanInput] = useState(() => (showDemoControls ? 'ABCDE1234F' : ''))
   const [panError, setPanError] = useState('')
   const [panData, setPanData] = useState(null)
   const [panLoading, setPanLoading] = useState(false)
@@ -128,8 +150,11 @@ export default function MoneyManagementTab({ netFarmProfit }) {
   }
 
   useEffect(() => {
-    fetchPanLoans('ABCDE1234F')
-  }, [])
+    if (showDemoControls) {
+      setPanInput((prev) => prev || 'ABCDE1234F')
+      fetchPanLoans('ABCDE1234F')
+    }
+  }, [showDemoControls])
 
   const handleCheckLoansSubmit = (e) => {
     e.preventDefault()
@@ -492,9 +517,11 @@ export default function MoneyManagementTab({ netFarmProfit }) {
                 <h2 className="text-sm sm:text-base font-bold text-gray-900">
                   {t('wealth_sec_b_title')}
                 </h2>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                  {t('wealth_demo_bureau_badge')}
-                </span>
+                {showDemoControls && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                    {t('wealth_demo_bureau_badge')}
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -521,7 +548,7 @@ export default function MoneyManagementTab({ netFarmProfit }) {
             <input
               type="text"
               maxLength={10}
-              placeholder="ABCDE1234F"
+              placeholder={showDemoControls ? 'ABCDE1234F' : 'Enter 10-char PAN'}
               value={panInput}
               onChange={(e) => {
                 setPanError('')

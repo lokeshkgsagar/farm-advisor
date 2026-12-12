@@ -24,6 +24,7 @@ import {
 import MoneyManagementTab from '../components/MoneyManagementTab'
 import RateReviewModal from '../components/RateReviewModal'
 import SuccessRateBadge from '../components/SuccessRateBadge'
+import { buildLocalizedVoicePrompt } from '../utils/formatters'
 
 const LANG_BCP47 = {
   kn: 'kn-IN',
@@ -596,7 +597,7 @@ export default function FinancePage({ onAskVoice }) {
   }
 
   return (
-    <div className="px-4 py-4 space-y-5 max-w-4xl mx-auto">
+    <div className="px-4 py-4 pb-24 space-y-5 max-w-4xl mx-auto">
       {/* Header */}
       <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -820,7 +821,9 @@ export default function FinancePage({ onAskVoice }) {
                 </div>
 
                 <div className="bg-gradient-to-br from-emerald-600 to-green-700 text-white p-3 rounded-2xl shadow-xs">
-                  <span className="text-[10px] uppercase font-bold text-emerald-100">Net Farm Profit</span>
+                  <span className="text-[10px] uppercase font-bold text-emerald-100 leading-tight block">
+                    Net Farm Operating Profit (Pre-Household)
+                  </span>
                   <div className="text-sm sm:text-base font-bold mt-0.5">
                     ₹{balanceSheetData.net_farm_profit.toLocaleString()}
                   </div>
@@ -873,9 +876,9 @@ export default function FinancePage({ onAskVoice }) {
                   Crop Wise Performance Breakdown
                 </h3>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs sm:text-sm">
+                  <table className="w-full min-w-[600px] text-left text-xs sm:text-sm">
                     <thead>
-                      <tr className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-200">
+                      <tr className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-200 whitespace-nowrap">
                         <th className="py-2.5 px-3">Crop Name</th>
                         <th className="py-2.5 px-3 text-right">Total Production Cost</th>
                         <th className="py-2.5 px-3 text-right">Mandi Sales Revenue</th>
@@ -886,7 +889,7 @@ export default function FinancePage({ onAskVoice }) {
                     </thead>
                     <tbody className="divide-y divide-gray-100">
                       {balanceSheetData.crop_summary.map((c, i) => (
-                        <tr key={i} className="hover:bg-emerald-50/40 transition-colors">
+                        <tr key={i} className="hover:bg-emerald-50/40 transition-colors whitespace-nowrap">
                           <td className="py-2.5 px-3 font-bold text-gray-800">{c.crop}</td>
                           <td className="py-2.5 px-3 text-right text-gray-600">₹{c.cost.toLocaleString()}</td>
                           <td className="py-2.5 px-3 text-right text-gray-800 font-semibold">₹{c.revenue.toLocaleString()}</td>
@@ -946,8 +949,8 @@ export default function FinancePage({ onAskVoice }) {
                 </div>
 
                 <div className="overflow-x-auto max-h-96">
-                  <table className="w-full text-left text-xs">
-                    <thead className="sticky top-0 bg-gray-50 border-b border-gray-200 text-gray-600 font-semibold z-10">
+                  <table className="w-full min-w-[640px] text-left text-xs">
+                    <thead className="sticky top-0 bg-gray-50 border-b border-gray-200 text-gray-600 font-semibold z-10 whitespace-nowrap">
                       <tr>
                         <th className="py-2.5 px-3">Date</th>
                         <th className="py-2.5 px-3">Crop / Area</th>
@@ -1200,7 +1203,7 @@ export default function FinancePage({ onAskVoice }) {
                         <button
                           onClick={() =>
                             triggerVoiceWithPrompt(
-                              `${alt.crop_name} ಬೆಳೆಯ ಕೃಷಿ ವೆಚ್ಚ, ನಿರೀಕ್ಷಿತ ಲಾಭ ಮತ್ತು ನೀರಾವರಿ ಪದ್ಧತಿ ತಿಳಿಸಿ`,
+                              buildLocalizedVoicePrompt('crop_profit', { cropName: alt.crop_name }, lang),
                               {
                                 source: 'crop_profit_engine',
                                 crop_name: alt.crop_name,
@@ -1213,7 +1216,7 @@ export default function FinancePage({ onAskVoice }) {
                           }
                           className="text-emerald-700 font-semibold hover:underline flex items-center gap-1"
                         >
-                          Ask Voice Advisor <ArrowRight className="w-3.5 h-3.5" />
+                          {t('ask_voice_advisor', 'Ask Voice Advisor')} <ArrowRight className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
@@ -1282,10 +1285,14 @@ export default function FinancePage({ onAskVoice }) {
                       </div>
 
                       <button
-                        onClick={() => triggerVoiceWithPrompt(`${pillar.title} ಬಗ್ಗೆ ಮತ್ತು ಅರ್ಜಿ ಸಲ್ಲಿಸುವ ವಿಧಾನವನ್ನು ನನ್ನ ಭಾಷೆಯಲ್ಲಿ ತಿಳಿಸಿ`)}
+                        onClick={() =>
+                          triggerVoiceWithPrompt(
+                            buildLocalizedVoicePrompt('credit_pillar', { title: pillar.title }, lang)
+                          )
+                        }
                         className="self-start sm:self-center px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs"
                       >
-                        Ask Voice Advisor
+                        {t('ask_voice_advisor', 'Ask Voice Advisor')}
                       </button>
                     </div>
 
@@ -1387,7 +1394,10 @@ export default function FinancePage({ onAskVoice }) {
           MODULE 5: MONEY MANAGEMENT & FUTURE INVESTING
          ========================================================================= */}
       {activeSubTab === 'wealth' && (
-        <MoneyManagementTab netFarmProfit={balanceSheetData?.net_farm_profit} />
+        <MoneyManagementTab
+          netFarmProfit={balanceSheetData?.net_farm_profit}
+          householdLivingExpenses={balanceSheetData?.household_living_expenses}
+        />
       )}
 
       {/* =========================================================================

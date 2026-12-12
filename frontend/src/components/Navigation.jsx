@@ -363,7 +363,7 @@ export default function Navigation({
       </header>
 
       {/* Main content */}
-      <main className="flex-1 w-full min-w-0 overflow-y-auto overflow-x-hidden pb-20">
+      <main className="flex-1 w-full min-w-0 overflow-y-auto overflow-x-hidden pb-24 sm:pb-20">
         {children}
       </main>
 

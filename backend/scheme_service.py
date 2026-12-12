@@ -227,6 +227,24 @@ def get_farmer_eligible_schemes(
             if (s.state or "All India") in ("All India", resolved_state)
         ]
 
+    # Deduplicate repeated entries (e.g. legacy rows with same scheme_code or title), keeping latest deadline/id
+    deduped_by_key: Dict[str, models.Notification] = {}
+    for s in schemes:
+        key = (
+            f"code:{(s.scheme_code or '').strip().lower()}"
+            if (s.scheme_code and s.scheme_code.strip())
+            else f"title:{(s.title or '').strip().lower()}"
+        )
+        prev = deduped_by_key.get(key)
+        if prev is None:
+            deduped_by_key[key] = s
+        else:
+            prev_key = ((prev.application_end_date or ""), prev.id or 0)
+            cur_key = ((s.application_end_date or ""), s.id or 0)
+            if cur_key > prev_key:
+                deduped_by_key[key] = s
+    schemes = list(deduped_by_key.values())
+
     lookup_ids = {effective_farmer_id}
     if farmer_row and farmer_row.user_id:
         lookup_ids.add(farmer_row.user_id)
@@ -280,7 +298,12 @@ def resolve_scheme(db: Session, scheme_id: str) -> Optional[models.Notification]
         found = db.query(models.Notification).filter(models.Notification.id == int(cleaned)).first()
         if found:
             return found
-    return db.query(models.Notification).filter(models.Notification.scheme_code == cleaned).first()
+    return (
+        db.query(models.Notification)
+        .filter(models.Notification.scheme_code == cleaned)
+        .order_by(models.Notification.application_end_date.desc(), models.Notification.id.desc())
+        .first()
+    )
 
 
 def toggle_scheme_checklist(

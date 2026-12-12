@@ -15,7 +15,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+import config
 from database import get_db, utc_now
+from eligibility_engine import compute_window_status_detail
+from routers.auth import get_optional_current_user
 from scheme_service import (
     get_farmer_eligible_schemes,
     resolve_scheme,
@@ -664,15 +667,40 @@ def get_schemes(
     else:
         filtered = cached_items
 
+    # Deduplicate and compute live IST expiry/status dynamically
+    seen_ids = set()
+    seen_titles = set()
+    live_schemes: List[Dict[str, Any]] = []
+    for item in filtered:
+        item_id = str(item.get("id") or "").strip()
+        item_title = str(item.get("title") or "").strip().lower()
+        if (item_id and item_id in seen_ids) or (item_title and item_title in seen_titles):
+            continue
+        if item_id:
+            seen_ids.add(item_id)
+        if item_title:
+            seen_titles.add(item_title)
+        copy_item = dict(item)
+        deadline_str = copy_item.get("deadline") or copy_item.get("application_end_date")
+        if deadline_str:
+            badge, _days_to_start, days_left, is_expired = compute_window_status_detail(
+                copy_item.get("application_start_date"),
+                deadline_str,
+            )
+            copy_item["days_left"] = days_left
+            copy_item["is_expired"] = is_expired
+            copy_item["status_badge"] = badge
+        live_schemes.append(copy_item)
+
     return {
         "state": resolved_state,
         "district": district,
         "location_name": location_name,
         "language": language,
         "subtitle": LOCALIZED_SUBTITLES.get(lang, LOCALIZED_SUBTITLES["en"]),
-        "total": len(filtered),
-        "unread_count": len(filtered),
-        "schemes": filtered,
+        "total": len(live_schemes),
+        "unread_count": len(live_schemes),
+        "schemes": live_schemes,
     }
 
 
@@ -751,11 +779,18 @@ class CowInsuranceReminderRequest(BaseModel):
 def send_cow_insurance_test_reminder(
     payload: CowInsuranceReminderRequest,
     db: Session = Depends(get_db),
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_current_user),
 ):
     """
     Dispatch a single-line GSM-7 SMS reminder for cow insurance subsidy /
     12-digit Pashu Aadhaar renewal using the configured SMS_PROVIDER.
     """
+    if not config.is_demo_controls_enabled():
+        if not current_user or current_user.get("role") != "admin":
+            raise HTTPException(
+                status_code=403,
+                detail="Demo controls are disabled; admin privileges required.",
+            )
     import models
     from routers import dairy as dairy_router
 
@@ -814,7 +849,7 @@ def send_cow_insurance_test_reminder(
         short_title = "KMF Cattle+Yashaswini"
 
     tag_part = f" Tag:{payload.ear_tag_id.strip()}" if payload.ear_tag_id and payload.ear_tag_id.strip() else ""
-    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+    frontend_url = config.get_frontend_base_url()
     msg = (
         f"FarmAdvisor Alert: {short_title} renewal due {deadline}{tag_part} "
         f"(50-85% subsidy). Call 1962 or view {frontend_url}/dairy"

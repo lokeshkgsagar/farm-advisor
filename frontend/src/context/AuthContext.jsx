@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import {
   API_BASE_URL,
   authApi,
+  configApi,
   AUTH_TOKEN_STORAGE_KEY,
   AUTH_USER_STORAGE_KEY,
   setOnUnauthorizedHandler,
@@ -58,6 +59,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => readStoredUser())
   const [isVerifying, setIsVerifying] = useState(() => Boolean(readStoredToken()))
   const [sessionNotice, setSessionNotice] = useState('')
+  const [enableDemoControls, setEnableDemoControls] = useState(false)
 
   const persistSession = useCallback((nextToken, nextUser) => {
     setToken(nextToken || null)
@@ -120,6 +122,22 @@ export function AuthProvider({ children }) {
     }
   }, []) // Run once on startup to validate persisted token
 
+  useEffect(() => {
+    let active = true
+    configApi
+      .getConfig()
+      .then((res) => {
+        if (!active) return
+        setEnableDemoControls(Boolean(res.data?.enable_demo_controls))
+      })
+      .catch(() => {
+        if (active) setEnableDemoControls(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
   const login = useCallback(
     async (payload) => {
       const res = await authApi.login(payload)
@@ -176,6 +194,8 @@ export function AuthProvider({ children }) {
   const role = user?.role || null
   const portalRole = BACKEND_TO_PORTAL_ROLE[role] || 'farmer'
   const isAuthenticated = Boolean(token && user)
+  const isAdmin = role === 'admin'
+  const showDemoControls = Boolean(enableDemoControls || isAdmin)
 
   return (
     <AuthContext.Provider
@@ -186,6 +206,8 @@ export function AuthProvider({ children }) {
         portalRole,
         isAuthenticated,
         isVerifying,
+        enableDemoControls,
+        showDemoControls,
         sessionNotice,
         clearSessionNotice: () => setSessionNotice(''),
         login,

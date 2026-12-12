@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel
 
 from database import get_db, utc_now
+from eligibility_engine import compute_window_status_detail
 import models
 from routers.auth import get_current_user
 
@@ -50,6 +51,19 @@ def get_notifications(
         q = q.filter(models.Notification.category == category)
 
     notifications = q.order_by(models.Notification.id.desc()).all()
+
+    # Deduplicate by scheme_code or normalized title, keeping latest deadline/id
+    deduped_map: Dict[str, models.Notification] = {}
+    for n in notifications:
+        key = (
+            f"code:{(n.scheme_code or '').strip().lower()}"
+            if (n.scheme_code and n.scheme_code.strip())
+            else f"title:{(n.title or '').strip().lower()}"
+        )
+        prev = deduped_map.get(key)
+        if prev is None or ((n.application_end_date or ""), n.id or 0) > ((prev.application_end_date or ""), prev.id or 0):
+            deduped_map[key] = n
+    notifications = list(deduped_map.values())
 
     result = []
     for n in notifications:
@@ -93,8 +107,14 @@ def get_notifications(
         total_docs = len(checklist)
         doc_progress_pct = int((completed_count / total_docs * 100)) if total_docs > 0 else 0
 
+        status_badge, days_to_start, days_left, is_expired = compute_window_status_detail(
+            getattr(n, "application_start_date", None),
+            getattr(n, "application_end_date", None),
+        )
+
         result.append({
             "id": n.id,
+            "scheme_code": n.scheme_code,
             "category": n.category,
             "title": n.title,
             "title_kannada": n.title_kannada,
@@ -103,6 +123,12 @@ def get_notifications(
             "benefit_amount": n.benefit_amount,
             "deadline_date": n.deadline_date,
             "deadline_timestamp": n.deadline_timestamp,
+            "application_start_date": n.application_start_date,
+            "application_end_date": n.application_end_date,
+            "status_badge": status_badge,
+            "is_expired": is_expired,
+            "days_to_start": days_to_start,
+            "days_left": days_left,
             "urgency": n.urgency,
             "authority": n.authority,
             "portal_url": n.portal_url,

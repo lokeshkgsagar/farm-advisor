@@ -240,6 +240,8 @@ export default function WeatherPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {weatherData.advisories?.map((adv, idx) => {
                 const colorTheme = ADVISORY_COLORS[adv.badge_color] || ADVISORY_COLORS.blue
+                const displayTitle = adv.title_localized || adv.title || adv.title_kannada
+                const displayAction = adv.action_localized || adv.action || adv.action_kannada
                 return (
                   <div
                     key={idx}
@@ -256,24 +258,13 @@ export default function WeatherPage() {
                       </div>
 
                       <h3 className={`text-sm font-bold ${colorTheme.text} leading-snug`}>
-                        {adv.title}
+                        {displayTitle}
                       </h3>
-                      {(adv.title_localized || adv.title_kannada) && (
-                        <p className="text-xs font-semibold text-emerald-950/80 mt-0.5">
-                          {adv.title_localized || adv.title_kannada}
-                        </p>
-                      )}
 
                       <p className="text-xs text-gray-700 mt-2 leading-relaxed">
-                        {adv.action}
+                        {displayAction}
                       </p>
                     </div>
-
-                    {(adv.action_localized || adv.action_kannada) && (
-                      <div className="mt-3 pt-2 border-t border-black/5 text-[11px] text-gray-600 italic">
-                        🌾 {adv.action_localized || adv.action_kannada}
-                      </div>
-                    )}
                   </div>
                 )
               })}
@@ -299,8 +290,14 @@ export default function WeatherPage() {
                   ) : null}
                 </h2>
                 <p className="text-sm text-sky-100 mt-0.5">
-                  {weatherData.current?.weather_desc}
-                  {(weatherData.current?.weather_localized || weatherData.current?.weather_kannada) ? ` · ${weatherData.current.weather_localized || weatherData.current.weather_kannada}` : ''}
+                  {(() => {
+                    const baseDesc = weatherData.current?.weather_desc
+                    const locDesc = weatherData.current?.weather_localized || weatherData.current?.weather_kannada
+                    if (locDesc && locDesc !== baseDesc) {
+                      return `${baseDesc} · ${locDesc}`
+                    }
+                    return baseDesc
+                  })()}
                 </p>
               </div>
 

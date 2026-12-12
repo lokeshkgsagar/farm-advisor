@@ -1477,10 +1477,10 @@ export default function VoiceAssistant({ initialQuery = null, initialTrigger = n
             WebkitUserSelect: 'none',
             userSelect: 'none',
           }}
-          className="fixed bottom-20 right-4 z-30 w-14 h-14 rounded-full bg-green-600 hover:bg-green-500 text-white shadow-lg shadow-green-900/40 flex items-center justify-center transition-transform hover:scale-105 active:scale-95 select-none"
+          className="fixed bottom-[4.75rem] right-3 sm:bottom-20 sm:right-4 z-30 w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-green-600 hover:bg-green-500 text-white shadow-lg shadow-green-900/40 flex items-center justify-center transition-transform hover:scale-105 active:scale-95 select-none"
           aria-label="Open voice assistant"
         >
-          <Mic className="w-6 h-6" />
+          <Mic className="w-5 h-5 sm:w-6 sm:h-6" />
         </button>
       )}
 

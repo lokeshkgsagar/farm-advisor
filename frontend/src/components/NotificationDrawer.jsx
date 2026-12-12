@@ -19,10 +19,11 @@ const DRAWER_I18N = {
     insurance: 'Insurance',
     cowInsurance: 'Cow & Livestock Insurance',
     drought: 'Drought/Relief',
+    closed: 'Closed',
     sendTestReminder: 'Send Test Renewal SMS',
     sendingReminder: 'Sending Alert...',
     cowAlertBannerTitle: 'Active Cow Insurance Subsidy & 12-Digit Pashu Aadhaar Renewal Alerts',
-    cowAlertBannerDesc: '50%-85% NLM & KMF cattle insurance subsidy active. Trigger a test renewal SMS reminder below.',
+    cowAlertBannerDesc: '50%-85% NLM & KMF cattle insurance subsidy active for tagged dairy cattle.',
     loading: 'Loading official notifications…',
     empty: 'No active alerts for this category',
     benefit: 'EST. YOUR BENEFIT',
@@ -371,7 +372,7 @@ export default function NotificationDrawer({
 }) {
   const { location } = useLocation()
   const { lang, language } = useI18n()
-  const { user } = useAuth()
+  const { user, showDemoControls } = useAuth()
   const effectiveFarmerId = farmerId || user?.linked_entity_id || (user?.id != null ? String(user.id) : '') || ''
 
   const state = location?.state || 'Karnataka'
@@ -426,7 +427,12 @@ export default function NotificationDrawer({
     }
 
     schemesApi.getEligibleSchemes(
-      { user_id: effectiveFarmerId, state, category: activeCategory, language: langParam },
+      {
+        user_id: effectiveFarmerId,
+        state,
+        category: activeCategory === 'closed' ? 'all' : activeCategory,
+        language: langParam,
+      },
       controller.signal
     )
       .then(res => {
@@ -438,7 +444,8 @@ export default function NotificationDrawer({
             ...res.data.profile,
           })
         }
-        const eligibleUnread = list.filter(item => item.is_eligible && !readIds[item.id]).length
+        const activeList = list.filter(item => !item.is_expired && item.status_badge !== 'Closed')
+        const eligibleUnread = activeList.filter(item => item.is_eligible && !readIds[item.id]).length
         if (onUnreadCountChange) onUnreadCountChange(eligibleUnread)
         setLoading(false)
       })
@@ -451,14 +458,21 @@ export default function NotificationDrawer({
 
   const effectiveProfile = farmerProfile?.exists ? farmerProfile : (loadedProfile || farmerProfile)
 
+  const visibleSchemes = useMemo(() => {
+    if (activeCategory === 'closed') {
+      return schemes.filter(s => Boolean(s.is_expired) || s.status_badge === 'Closed')
+    }
+    return schemes.filter(s => !s.is_expired && s.status_badge !== 'Closed')
+  }, [schemes, activeCategory])
+
   const eligibleSchemes = useMemo(
-    () => schemes.filter(s => s.is_eligible),
-    [schemes]
+    () => visibleSchemes.filter(s => s.is_eligible),
+    [visibleSchemes]
   )
 
   const ineligibleSchemes = useMemo(
-    () => schemes.filter(s => !s.is_eligible),
-    [schemes]
+    () => visibleSchemes.filter(s => !s.is_eligible),
+    [visibleSchemes]
   )
 
   const unreadCount = useMemo(
@@ -617,20 +631,30 @@ export default function NotificationDrawer({
           <div className="flex items-center gap-1.5">
             {item.status_badge && (
               <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                item.status_badge === 'Closing Soon'
+                item.is_expired || item.status_badge === 'Closed'
+                  ? 'bg-gray-100 text-gray-700 border-gray-300'
+                  : item.status_badge === 'Closing Soon'
                   ? 'bg-rose-100 text-rose-800 border-rose-200'
                   : item.status_badge === 'Upcoming'
                   ? 'bg-indigo-100 text-indigo-800 border-indigo-200'
                   : 'bg-emerald-100 text-emerald-800 border-emerald-200'
               }`}>
-                {item.status_badge}
+                {item.is_expired ? 'Closed' : item.status_badge}
               </span>
             )}
 
-            <div className="flex items-center gap-1 text-[11px] font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
-              <Clock className="w-3 h-3 text-rose-600" />
+            <div className={`flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
+              item.is_expired || item.status_badge === 'Closed'
+                ? 'text-gray-600 bg-gray-100 border-gray-200'
+                : 'text-rose-700 bg-rose-50 border-rose-200'
+            }`}>
+              <Clock className={`w-3 h-3 ${
+                item.is_expired || item.status_badge === 'Closed' ? 'text-gray-500' : 'text-rose-600'
+              }`} />
               <span>
-                {item.status_badge === 'Upcoming' && item.days_to_start > 0
+                {item.is_expired || item.status_badge === 'Closed'
+                  ? (labels.closed || 'Closed')
+                  : item.status_badge === 'Upcoming' && item.days_to_start > 0
                   ? `${labels.opensIn} ${item.days_to_start} ${labels.days}`
                   : `${item.days_left} ${labels.daysLeft}`}
               </span>
@@ -709,16 +733,18 @@ export default function NotificationDrawer({
             <span className="text-[11px] font-semibold text-amber-900">
               Renewal Alert · {item.application_end_date || item.deadline}
             </span>
-            <button
-              type="button"
-              disabled={sendingReminderCode === (item.scheme_code || 'central-pashu-aadhaar-renewal')}
-              onClick={(e) => handleSendCowInsuranceReminder(item.scheme_code || 'central-pashu-aadhaar-renewal', e)}
-              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold disabled:opacity-50"
-            >
-              {sendingReminderCode === (item.scheme_code || 'central-pashu-aadhaar-renewal')
-                ? (labels.sendingReminder || 'Sending...')
-                : (labels.sendTestReminder || 'Send Test Renewal SMS')}
-            </button>
+            {showDemoControls && (
+              <button
+                type="button"
+                disabled={sendingReminderCode === (item.scheme_code || 'central-pashu-aadhaar-renewal')}
+                onClick={(e) => handleSendCowInsuranceReminder(item.scheme_code || 'central-pashu-aadhaar-renewal', e)}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold disabled:opacity-50"
+              >
+                {sendingReminderCode === (item.scheme_code || 'central-pashu-aadhaar-renewal')
+                  ? (labels.sendingReminder || 'Sending...')
+                  : (labels.sendTestReminder || 'Send Test Renewal SMS')}
+              </button>
+            )}
           </div>
         )}
 
@@ -879,6 +905,7 @@ export default function NotificationDrawer({
             { id: 'subsidies', label: labels.subsidies },
             { id: 'insurance', label: labels.insurance },
             { id: 'drought', label: labels.drought },
+            { id: 'closed', label: labels.closed || 'Closed' },
           ].map(tab => (
             <button
               key={tab.id}
@@ -912,51 +939,55 @@ export default function NotificationDrawer({
                 {labels.cowAlertBannerTitle || 'Active Cow Insurance Subsidy & 12-Digit Pashu Aadhaar Renewal Alerts'}
               </h3>
               <p className="text-[11px] text-gray-700 leading-relaxed">
-                {labels.cowAlertBannerDesc || '50%-85% NLM & KMF cattle insurance subsidy active. Trigger a test renewal SMS reminder below.'}
+                {labels.cowAlertBannerDesc || '50%-85% NLM & KMF cattle insurance subsidy active for tagged dairy cattle.'}
               </p>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="tel"
-                  placeholder="Phone (+91... optional)"
-                  value={reminderPhone}
-                  onChange={(e) => setReminderPhone(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-lg border border-orange-200 bg-white text-[11px]"
-                />
-                <input
-                  type="text"
-                  placeholder="12-digit Pashu Tag (optional)"
-                  value={reminderEarTag}
-                  onChange={(e) => setReminderEarTag(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-lg border border-orange-200 bg-white text-[11px]"
-                />
-              </div>
-              <button
-                type="button"
-                disabled={sendingReminderCode !== null}
-                onClick={() => handleSendCowInsuranceReminder('central-pashu-aadhaar-renewal')}
-                className="w-full py-1.5 px-3 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold disabled:opacity-50"
-              >
-                {sendingReminderCode ? (labels.sendingReminder || 'Sending Alert...') : (labels.sendTestReminder || 'Send Test Renewal SMS')}
-              </button>
-              {reminderResult && (
-                <div
-                  className={`text-[11px] p-2 rounded-lg border ${
-                    reminderResult.ok
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                      : 'bg-red-50 border-red-200 text-red-800'
-                  }`}
-                >
-                  {reminderResult.ok ? (
-                    <>
-                      <div className="font-bold">
-                        SMS {reminderResult.sms?.status} to {reminderResult.sms?.recipient_phone} ({reminderResult.sms?.char_count}/160 chars)
-                      </div>
-                      <div className="font-mono text-[10px] mt-0.5 break-all">{reminderResult.sms?.message_text}</div>
-                    </>
-                  ) : (
-                    reminderResult.error
+              {showDemoControls && (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="tel"
+                      placeholder="Phone (+91... optional)"
+                      value={reminderPhone}
+                      onChange={(e) => setReminderPhone(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-lg border border-orange-200 bg-white text-[11px]"
+                    />
+                    <input
+                      type="text"
+                      placeholder="12-digit Pashu Tag (optional)"
+                      value={reminderEarTag}
+                      onChange={(e) => setReminderEarTag(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-lg border border-orange-200 bg-white text-[11px]"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={sendingReminderCode !== null}
+                    onClick={() => handleSendCowInsuranceReminder('central-pashu-aadhaar-renewal')}
+                    className="w-full py-1.5 px-3 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold disabled:opacity-50"
+                  >
+                    {sendingReminderCode ? (labels.sendingReminder || 'Sending Alert...') : (labels.sendTestReminder || 'Send Test Renewal SMS')}
+                  </button>
+                  {reminderResult && (
+                    <div
+                      className={`text-[11px] p-2 rounded-lg border ${
+                        reminderResult.ok
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          : 'bg-red-50 border-red-200 text-red-800'
+                      }`}
+                    >
+                      {reminderResult.ok ? (
+                        <>
+                          <div className="font-bold">
+                            SMS {reminderResult.sms?.status} to {reminderResult.sms?.recipient_phone} ({reminderResult.sms?.char_count}/160 chars)
+                          </div>
+                          <div className="font-mono text-[10px] mt-0.5 break-all">{reminderResult.sms?.message_text}</div>
+                        </>
+                      ) : (
+                        reminderResult.error
+                      )}
+                    </div>
                   )}
-                </div>
+                </>
               )}
             </div>
           )}
@@ -1007,7 +1038,7 @@ export default function NotificationDrawer({
               <div className="w-6 h-6 border-3 border-emerald-600 border-t-transparent rounded-full animate-spin" />
               <p className="text-xs">{labels.loading}</p>
             </div>
-          ) : schemes.length === 0 ? (
+          ) : visibleSchemes.length === 0 ? (
             <div className="text-center py-16 text-gray-400 space-y-2">
               <Bell className="w-8 h-8 text-gray-300 mx-auto" />
               <p className="text-sm font-semibold text-gray-600">{labels.empty}</p>

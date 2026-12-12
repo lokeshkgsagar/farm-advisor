@@ -275,6 +275,13 @@ class ScanRecord(Base):
 
 class Notification(Base):
     __tablename__ = "notifications"
+    __table_args__ = (
+        UniqueConstraint(
+            "scheme_code",
+            "application_end_date",
+            name="uq_notifications_scheme_code_deadline",
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     category = Column(String(150), nullable=False, index=True) 

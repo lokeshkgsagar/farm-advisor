@@ -334,7 +334,7 @@ export default function BusinessPortalPage({ portalRole = 'shop_owner' }) {
       : null
 
   return (
-    <div className="px-4 py-4 space-y-5 max-w-5xl mx-auto">
+    <div className="px-4 py-4 pb-24 space-y-5 max-w-5xl mx-auto">
       {/* Portal Header */}
       <div className={`rounded-2xl border p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
         isShop

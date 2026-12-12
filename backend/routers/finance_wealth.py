@@ -4,7 +4,7 @@ Provides:
 - Surplus allocation & rural/agri business idea matching
 - PAN-based loan tracking with masking, demo seeding & debt-avalanche action plan
 - Real loan creation & closure endpoints
-- Goal-based investment planner across FD, MF, Insurance & PPF/KVP/SGB
+- Goal-based investment planner across FD, MF, Insurance, PPF/NSC/SSY & Gold ETFs
 - Pure math returns calculator for FD, SIP, and Lumpsum
 """
 import json
@@ -199,8 +199,15 @@ COMMITMENT_GUIDANCE_MAP = {
     "marriage": {
         "label": "Family Marriage Fund",
         "horizon": "5 - 10 years",
-        "recommended_instruments": ["Sovereign Gold Bonds (SGB)", "Kisan Vikas Patra (KVP)", "Post Office Time Deposit"],
-        "reason": "SGB tracks gold prices while paying 2.5% extra annual interest with zero making charges, while KVP/Post Office FD locks in guaranteed cash for wedding expenses.",
+        "recommended_instruments": [
+            "Gold ETFs / Gold Mutual Fund SIPs",
+            "PPF / NSC / SSY (Sovereign-Backed Fixed Returns)",
+            "Kisan Vikas Patra (KVP) / Post Office Time Deposit",
+        ],
+        "reason": (
+            "Gold ETFs / Gold Mutual Fund SIPs track gold prices with high liquidity and zero making charges, "
+            "while PPF/NSC/SSY and KVP/Post Office FD provide sovereign-backed fixed returns for wedding expenses."
+        ),
     },
     "land_tractor": {
         "label": "Land Expansion / Tractor & Machinery Purchase",
@@ -802,7 +809,7 @@ def generate_investment_plan(
     """
     Generate a tailored wealth-allocation plan across Bank/Post Office FD,
     Mutual Funds (SIP/Index/Hybrid), Insurance (PMJJBY, PMSBY, Term & Health),
-    and PPF/KVP/SGB aligned with risk profile and life commitments.
+    and PPF/NSC/SSY + Gold ETFs aligned with risk profile and life commitments.
     """
     uid = current_user["id"]
     risk_key = req.risk_profile.strip().lower()
@@ -867,15 +874,16 @@ def generate_investment_plan(
         },
         {
             "key": "ppf_kvp_sgb",
-            "category": "PPF/KVP/SGB",
+            "category": "PPF / NSC / SSY & Gold ETFs",
             "pct": weights["ppf_kvp_sgb"],
-            "expected_return_note": "7.1% – 10.5% p.a. (Sovereign Backed)",
+            "expected_return_note": "7.1% – 10.5% p.a. (Sovereign Fixed + Gold ETFs)",
             "instruments": [
-                "Public Provident Fund (PPF — 7.1% EEE tax-free compounding)",
-                "Kisan Vikas Patra (KVP — doubles corpus with govt guarantee)",
-                "Sovereign Gold Bonds (SGB — gold price growth + 2.5% annual interest)",
+                "Public Provident Fund (PPF — 7.1% EEE tax-free sovereign-backed compounding)",
+                "National Savings Certificate (NSC) & Sukanya Samriddhi Yojana (SSY) for sovereign-backed fixed returns",
+                "Gold ETFs / Gold Mutual Fund SIPs (liquid gold exposure with zero making charges)",
+                "Kisan Vikas Patra (KVP — sovereign-backed fixed corpus growth)",
             ],
-            "rationale": "Sovereign-backed long-term safety ideal for marriage gold planning, children's education, and retirement.",
+            "rationale": "Combines sovereign-backed fixed returns (PPF/NSC/SSY) with liquid Gold ETFs / Gold Mutual Fund SIPs for marriage gold planning, children's education, and retirement.",
         },
         {
             "key": "mutual_funds",

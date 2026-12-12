@@ -42,7 +42,7 @@ def alerts_test_env(monkeypatch):
 
     seed_db = TestingSessionLocal()
     try:
-        seed_data.seed_notifications(seed_db)
+        seed_data.seed_notifications(seed_db, reference_now=datetime(2026, 12, 15, 9, 0, 0))
         seed_db.add(
             models.Commodity(
                 name="Paddy (Fine)",

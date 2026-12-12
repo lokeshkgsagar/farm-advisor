@@ -38,6 +38,7 @@ import { useAuth } from '../context/AuthContext'
 import { BeneficiaryMemberCard, PassbookTable } from '../components/DairyPassbookComponents'
 import MilkYieldCertificateModal from '../components/MilkYieldCertificateModal'
 import VoiceSearchInput from '../components/VoiceSearchInput'
+import { buildLocalizedVoicePrompt } from '../utils/formatters'
 
 const CATTLE_BREED_OPTIONS = [
   'Hallikar',
@@ -255,6 +256,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
   const [cattleMinPrice, setCattleMinPrice] = useState('')
   const [cattleMaxPrice, setCattleMaxPrice] = useState('')
   const [cattleSortBy, setCattleSortBy] = useState('newest')
+  const [showAllIndiaCattle, setShowAllIndiaCattle] = useState(false)
   const [isCattleModalOpen, setIsCattleModalOpen] = useState(false)
   const [cattleSaving, setCattleSaving] = useState(false)
   const [cattleError, setCattleError] = useState('')
@@ -379,6 +381,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
       state: activeState,
       district: activeDistrict,
       location_name: activeLocationName,
+      include_all_india: showAllIndiaCattle,
       breed: cattleBreedFilter === 'All' ? null : cattleBreedFilter,
       min_price: cattleMinPrice,
       max_price: cattleMaxPrice,
@@ -395,7 +398,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
     if (activeSubTab === 'cattle') {
       fetchCattle()
     }
-  }, [activeSubTab, activeState, activeDistrict, activeLocationName, cattleBreedFilter, cattleMinPrice, cattleMaxPrice, cattleSortBy])
+  }, [activeSubTab, activeState, activeDistrict, activeLocationName, showAllIndiaCattle, cattleBreedFilter, cattleMinPrice, cattleMaxPrice, cattleSortBy])
 
   const handleCreateDoctor = (e) => {
     e.preventDefault()
@@ -491,7 +494,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
   }
 
   return (
-    <div className="px-4 py-4 space-y-5 max-w-4xl mx-auto">
+    <div className="px-4 py-4 pb-24 space-y-5 max-w-4xl mx-auto">
       {/* Header */}
       <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -806,8 +809,8 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                             {r.slab_name || `${r.milk_type} Standard`}
                           </span>
                         </td>
-                        <td className="py-3 px-3 text-right text-gray-600">
-                          {r.base_fat_pct}% / {r.base_snf_pct}%
+                        <td className="py-3 px-3 text-right text-gray-600 whitespace-nowrap">
+                          {Number(r.base_fat_pct).toFixed(1)}% / {Number(r.base_snf_pct).toFixed(1)}%
                         </td>
                         <td className="py-3 px-3 text-right text-gray-700">
                           ₹{r.base_rate_per_litre.toFixed(2)}
@@ -1054,10 +1057,10 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                     <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
                       <span className="text-gray-500">Resistance: <strong className="text-gray-700">{b.disease_resistance}</strong></span>
                       <button
-                        onClick={() => triggerVoiceWithPrompt(`${b.breed_name} ಹಸು/ಎಮ್ಮೆ ಸಾಕಣೆ ಬಗ್ಗೆ ಮತ್ತು ರೋಗ ತಡೆಗಟ್ಟುವಿಕೆ ತಿಳಿಸಿ`)}
+                        onClick={() => triggerVoiceWithPrompt(buildLocalizedVoicePrompt('breed', { breedName: b.breed_name }, lang))}
                         className="text-amber-700 font-semibold hover:underline flex items-center gap-1"
                       >
-                        Ask Voice Advisor <Volume2 className="w-3.5 h-3.5" />
+                        {t('ask_voice_advisor', 'Ask Voice Advisor')} <Volume2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
@@ -1177,10 +1180,10 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                   <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
                     <span className="text-gray-400">Target: {plan.target_yield_litres > 0 ? `${plan.target_yield_litres}L Milk/day` : 'Fertility Preparation'}</span>
                     <button
-                      onClick={() => triggerVoiceWithPrompt(`${plan.animal_type} ${plan.stage} ಹಂತದ ಮೇವಿನ ವೇಳಾಪಟ್ಟಿ ಮತ್ತು ಖನಿಜ ಮಿಶ್ರಣ ಮಾಹಿತಿ ನೀಡಿ`)}
+                      onClick={() => triggerVoiceWithPrompt(buildLocalizedVoicePrompt('feed', { animalType: plan.animal_type, stage: plan.stage }, lang))}
                       className="text-emerald-700 font-semibold hover:underline flex items-center gap-1"
                     >
-                      Ask Voice Assistant <Volume2 className="w-3.5 h-3.5" />
+                      {t('ask_voice_advisor', 'Ask Voice Advisor')} <Volume2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
@@ -1273,10 +1276,10 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                   <div className="pt-2 border-t border-gray-100 flex items-center justify-between text-xs">
                     <span className="text-gray-400 text-[11px]">KAHBI / BAIF semen straws recommended</span>
                     <button
-                      onClick={() => triggerVoiceWithPrompt(`${guide.dam_breed} ಹಸುವಿಗೆ ${guide.recommended_sire} ತಳಿಯ ವೀರ್ಯದ ಲಾಭಗಳು ಮತ್ತು ಎಚ್ಚರಿಕೆಗಳನ್ನು ತಿಳಿಸಿ`)}
+                      onClick={() => triggerVoiceWithPrompt(buildLocalizedVoicePrompt('sire', { damBreed: guide.dam_breed, recommendedSire: guide.recommended_sire }, lang))}
                       className="text-purple-700 font-semibold hover:underline flex items-center gap-1"
                     >
-                      Ask Voice Assistant <Volume2 className="w-3.5 h-3.5" />
+                      {t('ask_voice_advisor', 'Ask Voice Advisor')} <Volume2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
@@ -1420,7 +1423,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                           </div>
 
                           <button
-                            onClick={() => triggerVoiceWithPrompt(d.recommended_query)}
+                            onClick={() => triggerVoiceWithPrompt(buildLocalizedVoicePrompt('disease', { recommendedQuery: d.recommended_query, condition: d.suspected_condition }, lang))}
                             className="self-start sm:self-center px-3.5 py-2 bg-gradient-to-r from-rose-600 to-red-600 text-white rounded-xl text-xs font-bold shadow-sm hover:from-rose-700 hover:to-red-700 flex items-center gap-2 transition-all"
                           >
                             <Volume2 className="w-4 h-4" />
@@ -1455,10 +1458,10 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                         {/* Voice prompt preview pill */}
                         <div className="bg-gray-50 rounded-xl p-2.5 text-xs text-gray-600 flex items-center justify-between gap-3">
                           <span className="truncate">
-                            <strong>Suggested Query:</strong> "{d.recommended_query}"
+                            <strong>Suggested Query:</strong> "{buildLocalizedVoicePrompt('disease', { recommendedQuery: d.recommended_query, condition: d.suspected_condition }, lang)}"
                           </span>
                           <button
-                            onClick={() => triggerVoiceWithPrompt(d.recommended_query)}
+                            onClick={() => triggerVoiceWithPrompt(buildLocalizedVoicePrompt('disease', { recommendedQuery: d.recommended_query, condition: d.suspected_condition }, lang))}
                             className="text-rose-600 font-bold hover:underline whitespace-nowrap"
                           >
                             Ask Now →
@@ -1614,13 +1617,32 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                 {t('cattle_market_desc')}
               </p>
             </div>
-            <button
-              onClick={() => setIsCattleModalOpen(true)}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition-colors shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{t('sell_cattle').replace(/^\+\s*/, '')}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-testid="toggle-all-india-cattle"
+                onClick={() => setShowAllIndiaCattle((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  showAllIndiaCattle
+                    ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
+                    : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+                }`}
+              >
+                <span>{showAllIndiaCattle ? 'Showing All India' : `Show All India`}</span>
+                <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                  showAllIndiaCattle ? 'bg-amber-800/60 text-amber-100' : 'bg-white text-amber-700 border border-amber-200'
+                }`}>
+                  {showAllIndiaCattle ? 'Pan-India' : activeState}
+                </span>
+              </button>
+              <button
+                onClick={() => setIsCattleModalOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition-colors shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{t('sell_cattle').replace(/^\+\s*/, '')}</span>
+              </button>
+            </div>
           </div>
 
           {/* Filters & Sort Controls */}

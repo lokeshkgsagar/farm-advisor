@@ -113,7 +113,7 @@ export default function LivestockPetsPage() {
   }
 
   return (
-    <div className="px-4 py-4 space-y-4 max-w-4xl mx-auto">
+    <div className="px-4 py-4 pb-24 space-y-4 max-w-4xl mx-auto">
       {/* Header Card */}
       <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">

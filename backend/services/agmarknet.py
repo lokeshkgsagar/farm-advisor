@@ -22,8 +22,15 @@ import re
 import socket
 import statistics
 import threading
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
+
+try:
+    from zoneinfo import ZoneInfo
+
+    IST_TZ = ZoneInfo("Asia/Kolkata")
+except Exception:
+    IST_TZ = timezone(timedelta(hours=5, minutes=30))
 
 import httpx
 from sqlalchemy import case, insert, text, tuple_, update
@@ -121,6 +128,65 @@ INVALID_VARIETY_TOKENS = {
 
 def _slugify(text: Optional[str]) -> str:
     return re.sub(r"[^a-z0-9]+", "-", str(text or "").strip().lower()).strip("-")
+
+
+def format_ordinal(value: float | int) -> str:
+    """Format an integer/float rank as a proper English ordinal (1st, 2nd, 3rd, 11th-13th, 92nd)."""
+    n = int(round(float(value)))
+    if 11 <= (n % 100) <= 13:
+        suffix = "th"
+    else:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def get_ist_today() -> date:
+    """Return the current calendar date in Asia/Kolkata (IST)."""
+    return datetime.now(IST_TZ).date()
+
+
+def compute_staleness_meta(
+    latest_rate_date: Optional[date],
+    today_ist: Optional[date] = None,
+) -> Dict[str, Any]:
+    """Compute data_age_days = (today_ist - latest_rate_date).days, is_stale (> 7 days), and warning string."""
+    if latest_rate_date is None:
+        return {
+            "latest_rate_date": None,
+            "data_age_days": None,
+            "is_stale": False,
+            "stale_warning": None,
+        }
+    ref_today = today_ist or get_ist_today()
+    age_days = (ref_today - latest_rate_date).days
+    is_stale = age_days > 7
+    stale_warning = (
+        f"Stale market data: latest recorded rate is from {latest_rate_date.strftime('%d %b %Y')} "
+        f"({age_days} days old). Forecast horizons below are anchored to "
+        f"{latest_rate_date.strftime('%d %b %Y')} and may not reflect current market conditions."
+        if is_stale
+        else None
+    )
+    return {
+        "latest_rate_date": latest_rate_date.isoformat(),
+        "data_age_days": age_days,
+        "is_stale": is_stale,
+        "stale_warning": stale_warning,
+    }
+
+
+def _classify_percentile_advisory(pct_rank: float) -> Tuple[str, str]:
+    """
+    Gate Hold vs. Sell advisory strictly by historical percentile:
+    - >= 70: Favorable to Sell Now ('sell')
+    - 40 <= p < 70: Neutral / Hold ('stagger_sell')
+    - < 40: Wait / Unfavorable to Sell ('hold')
+    """
+    if pct_rank >= 70.0:
+        return "sell", "Favorable to Sell Now"
+    if pct_rank >= 40.0:
+        return "stagger_sell", "Neutral / Hold"
+    return "hold", "Wait / Unfavorable to Sell"
 
 
 def clean_crop_display_name(name: Optional[str]) -> str:
@@ -1250,10 +1316,22 @@ def _update_ticker_and_cache(
         # Use latest arrival_date observations for ticker/mandi snapshot
         max_date = max(e["arrival_date"] for e in entries)
         latest_entries = [e for e in entries if e["arrival_date"] == max_date]
-        avg_modal = round(sum(e["modal"] for e in latest_entries) / len(latest_entries), 1)
-        min_rate = round(min(e["min"] for e in latest_entries), 1)
-        max_rate = round(max(e["max"] for e in latest_entries), 1)
-        top_rep = max(latest_entries, key=lambda x: x["modal"])
+        # Prevent cross-variety mixing (e.g. Rashi vs. Sippegotu) from skewing ticker averages/spreads
+        distinct_vars = {e.get("variety") for e in latest_entries if e.get("variety")}
+        snapshot_entries = latest_entries
+        if len(distinct_vars) >= 2 and len(latest_entries) >= 2:
+            med_modal = float(statistics.median([e["modal"] for e in latest_entries if e["modal"] > 0]))
+            if med_modal > 0:
+                clustered = [
+                    e for e in latest_entries
+                    if 0.6 * med_modal <= e["modal"] <= 1.6 * med_modal
+                ]
+                if clustered:
+                    snapshot_entries = clustered
+        avg_modal = round(sum(e["modal"] for e in snapshot_entries) / len(snapshot_entries), 1)
+        min_rate = round(min(e["min"] for e in snapshot_entries), 1)
+        max_rate = round(max(e["max"] for e in snapshot_entries), 1)
+        top_rep = max(snapshot_entries, key=lambda x: x["modal"])
 
         cat_entry = find_catalog_entry(canonical)
         norm_cat = normalize_category(cat_entry.get("category") if cat_entry else None, canonical)
@@ -1965,6 +2043,7 @@ def _compute_momentum_15d(
             "pct_change_15d": None,
             "high_15d": None,
             "low_15d": None,
+            "spread_15d": None,
             "high_30d": None,
             "low_30d": None,
             "range_position_pct": None,
@@ -1982,6 +2061,7 @@ def _compute_momentum_15d(
     modals_30d = [float(p["modal_price_inr"]) for p in daily_30d]
     high_15d = round(max(modals_15d), 1)
     low_15d = round(min(modals_15d), 1)
+    spread_15d = round(high_15d - low_15d, 1)
     high_30d = round(max(modals_30d), 1)
     low_30d = round(min(modals_30d), 1)
 
@@ -2031,6 +2111,7 @@ def _compute_momentum_15d(
         "pct_change_15d": pct_change_15d,
         "high_15d": high_15d,
         "low_15d": low_15d,
+        "spread_15d": spread_15d,
         "high_30d": high_30d,
         "low_30d": low_30d,
         "range_position_pct": range_pos,
@@ -2209,9 +2290,36 @@ def get_market_price_history_series(
     else:
         rows = all_rows
 
+    # Prevent cross-variety mixing (e.g. Rashi ~52k vs. Sippegotu ~14k) from inflating
+    # default spreads/15D High-Low when no specific variety filter is active.
+    stats_rows = rows
+    if (not selected_variety or variety_fallback_used) and rows:
+        var_modals: Dict[str, List[float]] = {}
+        var_latest: Dict[str, date] = {}
+        for r in rows:
+            nv = normalize_variety(canonical, getattr(r, "variety", None))
+            if nv:
+                var_modals.setdefault(nv, []).append(price_map[id(r)][1])
+                if nv not in var_latest or r.arrival_date > var_latest[nv]:
+                    var_latest[nv] = r.arrival_date
+        if len(var_modals) >= 2:
+            var_medians = {k: float(statistics.median(v)) for k, v in var_modals.items() if v}
+            if var_medians and min(var_medians.values()) > 0 and (max(var_medians.values()) / min(var_medians.values())) > 1.5:
+                dom_var = max(
+                    var_medians.keys(),
+                    key=lambda k: (len(var_modals[k]), var_latest[k], var_medians[k]),
+                )
+                dom_med = var_medians[dom_var]
+                clustered_rows = [
+                    r for r in rows
+                    if (0.6 * dom_med) <= price_map[id(r)][1] <= (1.6 * dom_med)
+                ]
+                if clustered_rows:
+                    stats_rows = clustered_rows
+
     # Group real observations by arrival_date
     by_date: Dict[date, List[models.MarketPriceHistory]] = {}
-    for r in rows:
+    for r in stats_rows:
         by_date.setdefault(r.arrival_date, []).append(r)
 
     sorted_dates = sorted(by_date.keys())
@@ -2320,6 +2428,15 @@ def get_market_price_history_series(
                 if prev_b is None or (b.source == LIVE_SOURCE_DB_VALUE and prev_b.source != LIVE_SOURCE_DB_VALUE):
                     per_var[v_key] = b
             chosen_m = list(per_var.values())
+            if not selected_variety and len(chosen_m) >= 2:
+                m_modals = [price_map[id(x)][1] for x in chosen_m]
+                m_med = float(statistics.median(m_modals)) if m_modals else 0.0
+                if m_med > 0 and max(m_modals) / max(1.0, min(m_modals)) > 1.5:
+                    top_item = max(chosen_m, key=lambda x: price_map[id(x)][1])
+                    top_p = price_map[id(top_item)][1]
+                    clustered_m = [x for x in chosen_m if (0.6 * top_p) <= price_map[id(x)][1] <= (1.6 * top_p)]
+                    if clustered_m:
+                        chosen_m = clustered_m
             avg_m = round(sum(price_map[id(x)][1] for x in chosen_m) / len(chosen_m), 1)
             min_m = round(min(price_map[id(x)][0] for x in chosen_m), 1)
             max_m = round(max(price_map[id(x)][2] for x in chosen_m), 1)
@@ -2419,6 +2536,9 @@ def get_market_price_history_series(
         anchor_min = float(history[-1]["min_price_inr"])
         anchor_max = float(history[-1]["max_price_inr"])
 
+    staleness = compute_staleness_meta(sorted_dates[-1] if sorted_dates else None)
+    unified_modals = [float(pt["modal_price_inr"]) for pt in history] if len(history) >= 2 else None
+
     price_forecast = compute_commodity_price_forecast(
         commodity_name=canonical,
         state=state,
@@ -2427,6 +2547,7 @@ def get_market_price_history_series(
         live_max_price=anchor_max,
         latest_date_str=latest_recorded_date,
         monthly_history=monthly_history,
+        modal_series=unified_modals,
         unit=unit_val,
         cat_entry=cat_entry,
         variety=selected_variety,
@@ -2445,6 +2566,10 @@ def get_market_price_history_series(
         "last_synced_at": effective_synced_at.isoformat() if effective_synced_at else None,
         "first_recorded_date": first_recorded_date,
         "latest_recorded_date": latest_recorded_date,
+        "latest_rate_date": staleness["latest_rate_date"],
+        "data_age_days": staleness["data_age_days"],
+        "is_stale": staleness["is_stale"],
+        "stale_warning": staleness["stale_warning"],
         "recorded_dates_count": recorded_dates_count,
         "tracking_notice": tracking_notice,
         "latest_mandi_rates": latest_mandi_rates,
@@ -2516,6 +2641,24 @@ def get_mandi_price_history(
             variety_fallback_used = True
     else:
         rows = all_rows
+        # When no variety filter is requested at a multi-variety mandi, avoid interleaving
+        # disparate varieties (e.g. Rashi vs Sippegotu) in 15D High/Low calculations.
+        var_buckets: Dict[str, List[models.MarketPriceHistory]] = {}
+        for r in all_rows:
+            nv = normalize_variety(canonical, getattr(r, "variety", None))
+            if nv:
+                var_buckets.setdefault(nv, []).append(r)
+        if len(var_buckets) >= 2:
+            var_meds = {
+                k: float(statistics.median([price_map[id(x)][1] for x in v]))
+                for k, v in var_buckets.items()
+            }
+            if min(var_meds.values()) > 0 and (max(var_meds.values()) / min(var_meds.values())) > 1.5:
+                dom_var = max(
+                    var_buckets.keys(),
+                    key=lambda k: (len(var_buckets[k]), var_buckets[k][-1].arrival_date, var_meds[k]),
+                )
+                rows = var_buckets[dom_var]
 
     # Deduplicate by arrival_date (live source preferred)
     by_date: Dict[date, models.MarketPriceHistory] = {}
@@ -2551,6 +2694,7 @@ def get_mandi_price_history(
     resolved_market = rows[-1].market_name if rows else target_mkt
     resolved_district = normalize_district(rows[-1].district, fallback="") if rows else ""
     mandi_momentum = _compute_momentum_15d(series[-30:], unit=unit_val)
+    staleness = compute_staleness_meta(sorted_dates[-1] if sorted_dates else None)
 
     return {
         "commodity": canonical,
@@ -2563,6 +2707,10 @@ def get_mandi_price_history(
         "count": len(series),
         "first_date": series[0]["arrival_date"] if series else None,
         "latest_date": series[-1]["arrival_date"] if series else None,
+        "latest_rate_date": staleness["latest_rate_date"],
+        "data_age_days": staleness["data_age_days"],
+        "is_stale": staleness["is_stale"],
+        "stale_warning": staleness["stale_warning"],
         "latest_modal_inr": series[-1]["modal_price_inr"] if series else None,
         "momentum_15d": mandi_momentum,
         "history": series,
@@ -2721,9 +2869,25 @@ def _compute_historical_percentile(
     live_modal: float,
     model_entry: Dict[str, Any],
     monthly_history: Optional[Sequence[Dict[str, Any]]] = None,
+    modal_series: Optional[Sequence[float]] = None,
 ) -> Optional[float]:
     if live_modal <= 0:
         return None
+
+    clean_series = [float(v) for v in (modal_series or []) if v is not None and float(v) > 0]
+    if clean_series:
+        below_or_eq = sum(1 for v in clean_series if v <= live_modal)
+        return round((below_or_eq / len(clean_series)) * 100.0, 1)
+
+    modals = [
+        float(m["modal_price_inr"])
+        for m in (monthly_history or [])
+        if m.get("modal_price_inr") is not None and float(m["modal_price_inr"]) > 0
+    ]
+    if len(modals) >= 2:
+        below_or_eq = sum(1 for v in modals if v <= live_modal)
+        return round((below_or_eq / len(modals)) * 100.0, 1)
+
     hist_stats = model_entry.get("historical_stats") or {}
     quantiles = hist_stats.get("quantiles") or {}
     pts: List[Tuple[float, float]] = []
@@ -2748,11 +2912,6 @@ def _compute_historical_percentile(
                 frac = (live_modal - v0) / (v1 - v0)
                 return round(p0 + frac * (p1 - p0), 1)
 
-    modals = [
-        float(m["modal_price_inr"])
-        for m in (monthly_history or [])
-        if m.get("modal_price_inr") is not None and float(m["modal_price_inr"]) > 0
-    ]
     if modals:
         below_or_eq = sum(1 for v in modals if v <= live_modal)
         return round((below_or_eq / len(modals)) * 100.0, 1)
@@ -2823,6 +2982,7 @@ def _build_horizon_projection(
     expected_return: float,
     model_mape_pct: float,
     band_multiplier: float,
+    is_stale: bool = False,
 ) -> Dict[str, Any]:
     target_dt = anchor_date + timedelta(days=horizon_days)
     pct_move = round(expected_return * 100.0, 1)
@@ -2832,10 +2992,18 @@ def _build_horizon_projection(
     low_inr = round(max(1.0, predicted_modal * (1.0 - band_pct / 100.0)), 1)
     high_inr = round(predicted_modal * (1.0 + band_pct / 100.0), 1)
     confidence_pct = round(max(0.0, min(99.9, 100.0 - mape_val)), 1)
+    horizon_label = (
+        f"+{horizon_days}d from {anchor_date.strftime('%d %b %Y')} ({target_dt.strftime('%d %b %Y')})"
+        if is_stale
+        else f"{horizon_days}-Day Forecast ({target_dt.strftime('%d %b %Y')})"
+    )
     return {
         "horizon_days": horizon_days,
+        "anchor_date": anchor_date.isoformat(),
         "target_date": target_dt.isoformat(),
         "target_month": MONTH_NAMES[target_dt.month - 1],
+        "horizon_label": horizon_label,
+        "is_stale": is_stale,
         "predicted_modal_inr": predicted_modal,
         "low_inr": low_inr,
         "high_inr": high_inr,
@@ -2869,6 +3037,7 @@ def _build_hold_sell_advisory(
     language: str,
     unit: str,
     cat_entry: Optional[Dict[str, Any]],
+    staleness: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     norm_lang = language_config.normalize_language_code(language, default="en-IN")
     short_lang = to_short_lang(norm_lang, default="en")
@@ -2884,24 +3053,18 @@ def _build_hold_sell_advisory(
     pred_30 = float(forecast_30d["predicted_modal_inr"])
     conf_pct = float(forecast_30d["confidence_pct"])
     pct_rank = historical_percentile if historical_percentile is not None else 50.0
+    pct_ordinal = format_ordinal(pct_rank)
     perishability = _classify_perishability(canonical, cat_entry)
     cur_month_name = MONTH_NAMES[anchor_date.month - 1]
     next_month_name = MONTH_NAMES[(anchor_date.month % 12)]
     upcoming_peak = next_month_name in seasonal_peak_months
 
-    if pct_rank >= 75.0 and chg_30 <= 1.5:
-        action = "sell"
-    elif chg_30 <= -2.5:
-        action = "sell"
-    elif chg_30 >= 3.0 or (chg_90 >= 5.0 and chg_30 >= 1.5) or (pct_rank <= 35.0 and chg_30 > 0.5):
-        action = "stagger_sell" if perishability == "perishable" and chg_30 < 6.0 else "hold"
-    else:
-        action = "stagger_sell"
+    action, label_en = _classify_percentile_advisory(pct_rank)
 
     labels_en = {
         "sell": "Favorable to Sell Now",
-        "hold": "Hold if Storable",
-        "stagger_sell": "Sell Gradually / Stagger Lots",
+        "stagger_sell": "Neutral / Hold",
+        "hold": "Wait / Unfavorable to Sell",
     }
     labels_kn = {
         "sell": "ಮಾರಾಟಕ್ಕೆ ಉತ್ತಮ ಸಮಯ",
@@ -2914,11 +3077,16 @@ def _build_hold_sell_advisory(
         "stagger_sell": "चरणों में बिक्री करें",
     }
 
+    stale_meta = staleness or {}
+    is_stale = bool(stale_meta.get("is_stale"))
+    stale_warning = stale_meta.get("stale_warning")
+
     peak_str = ", ".join(seasonal_peak_months) if seasonal_peak_months else cur_month_name
+    rate_prefix = f"Latest recorded rate ({anchor_date.strftime('%d %b %Y')})" if is_stale else "Live rate"
     if action == "sell":
         rationale_en = (
-            f"Live rate ₹{anchor_modal:,.0f}/{loc_unit} stands at the {pct_rank:.0f}th historical percentile "
-            f"(2021–2026) with a 30-day projection of {chg_30:+.1f}% (₹{pred_30:,.0f}). "
+            f"{rate_prefix} ₹{anchor_modal:,.0f}/{loc_unit} stands at the {pct_ordinal} historical percentile "
+            f"with a 30-day projection of {chg_30:+.1f}% (₹{pred_30:,.0f}) anchored to {anchor_date.strftime('%d %b %Y')}. "
             f"Locking in current APMC bids is favorable."
         )
     elif action == "hold":
@@ -2929,37 +3097,47 @@ def _build_hold_sell_advisory(
         )
         peak_note = f" Upcoming peak window ({peak_str}) supports upside." if (upcoming_peak or seasonal_peak_months) else ""
         rationale_en = (
-            f"30-day forecast projects {chg_30:+.1f}% to ₹{pred_30:,.0f}/{loc_unit} "
-            f"(90-day: {chg_90:+.1f}%) from the {pct_rank:.0f}th historical percentile.{peak_note}{storage_note}"
+            f"{rate_prefix} ₹{anchor_modal:,.0f}/{loc_unit} sits at the {pct_ordinal} historical percentile "
+            f"(below the 40th percentile threshold — unfavorable to sell now). "
+            f"30-day projection from {anchor_date.strftime('%d %b %Y')}: {chg_30:+.1f}% to ₹{pred_30:,.0f}/{loc_unit}.{peak_note}{storage_note}"
         )
     else:
         rationale_en = (
-            f"Live rate ₹{anchor_modal:,.0f}/{loc_unit} is at the {pct_rank:.0f}th historical percentile "
-            f"with a moderate 30-day projection ({chg_30:+.1f}% -> ₹{pred_30:,.0f}). "
-            f"Sell part now at top APMCs and target {peak_str} for remaining stock."
+            f"{rate_prefix} ₹{anchor_modal:,.0f}/{loc_unit} is at the {pct_ordinal} historical percentile "
+            f"(neutral mid-range, 40th–69th percentile) with a 30-day projection ({chg_30:+.1f}% -> ₹{pred_30:,.0f}) "
+            f"anchored to {anchor_date.strftime('%d %b %Y')}. Hold or stagger sales toward {peak_str}."
         )
+
+    if is_stale and stale_warning:
+        rationale_en = f"{stale_warning} {rationale_en}"
 
     if norm_lang == "kn-IN":
         action_label = labels_kn[action]
         rationale_loc = (
-            f"{loc_name} ಪ್ರಸ್ತುತ ದರ ₹{anchor_modal:,.0f}/{loc_unit} (ಐತಿಹಾಸಿಕ {pct_rank:.0f}% ಮಟ್ಟ). "
-            f"30 ದಿನಗಳ ಮುನ್ಸೂಚನೆ: {chg_30:+.1f}% (₹{pred_30:,.0f}). ಉತ್ತಮ ಮಾರಾಟ ತಿಂಗಳುಗಳು: {peak_str}."
+            f"{loc_name} ದರ ₹{anchor_modal:,.0f}/{loc_unit} (ಐತಿಹಾಸಿಕ {pct_rank:.0f}% ಮಟ್ಟ). "
+            f"30 ದಿನಗಳ ಮುನ್ಸೂಚನೆ ({anchor_date.strftime('%d %b %Y')} ಆಧಾರಿತ): {chg_30:+.1f}% (₹{pred_30:,.0f}). ಉತ್ತಮ ಮಾರಾಟ ತಿಂಗಳುಗಳು: {peak_str}."
         )
+        if is_stale and stale_warning:
+            rationale_loc = f"{stale_warning} {rationale_loc}"
     elif norm_lang == "hi-IN":
         action_label = labels_hi[action]
         rationale_loc = (
-            f"{loc_name} का वर्तमान भाव ₹{anchor_modal:,.0f}/{loc_unit} (ऐतिहासिक {pct_rank:.0f}वां पर्सेंटाइल) है। "
-            f"30-दिन का अनुमान: {chg_30:+.1f}% (₹{pred_30:,.0f})। प्रमुख बिक्री माह: {peak_str}।"
+            f"{loc_name} का भाव ₹{anchor_modal:,.0f}/{loc_unit} (ऐतिहासिक {pct_rank:.0f}वां पर्सेंटाइल) है। "
+            f"30-दिन का अनुमान ({anchor_date.strftime('%d %b %Y')} आधारित): {chg_30:+.1f}% (₹{pred_30:,.0f})। प्रमुख बिक्री माह: {peak_str}।"
         )
+        if is_stale and stale_warning:
+            rationale_loc = f"{stale_warning} {rationale_loc}"
     else:
-        action_label = labels_en[action]
+        action_label = label_en or labels_en[action]
         rationale_loc = rationale_en
 
     reasons = [
-        f"30-day model projection: ₹{pred_30:,.0f}/{loc_unit} ({chg_30:+.1f}%, confidence {conf_pct:.1f}%)",
-        f"Current price sits at the {pct_rank:.0f}th percentile of 2021–2026 history",
+        f"30-day model projection ({forecast_30d.get('horizon_label', f'+30d from {anchor_date.isoformat()}')}): ₹{pred_30:,.0f}/{loc_unit} ({chg_30:+.1f}%, confidence {conf_pct:.1f}%)",
+        f"Current price sits at the {pct_ordinal} percentile of historical range",
         f"Best historical selling months: {peak_str}" + (f" (lowest typically in {', '.join(seasonal_trough_months)})" if seasonal_trough_months else ""),
     ]
+    if is_stale and stale_warning:
+        reasons.insert(0, stale_warning)
 
     return {
         "action": action,
@@ -2973,8 +3151,12 @@ def _build_hold_sell_advisory(
         "expected_30d_change_pct": round(chg_30, 1),
         "expected_90d_change_pct": round(chg_90, 1),
         "historical_percentile": round(pct_rank, 1),
+        "historical_percentile_ordinal": pct_ordinal,
         "perishability": perishability,
         "storage_feasibility": loc_storage,
+        "is_stale": is_stale,
+        "data_age_days": stale_meta.get("data_age_days"),
+        "stale_warning": stale_warning,
     }
 
 
@@ -2986,6 +3168,9 @@ def compute_commodity_price_forecast(
     live_max_price: Optional[float] = None,
     latest_date_str: Optional[str] = None,
     monthly_history: Optional[List[Dict[str, Any]]] = None,
+    modal_series: Optional[Sequence[float]] = None,
+    historical_percentile_override: Optional[float] = None,
+    today_ist: Optional[date] = None,
     language: str = "en-IN",
     unit: str = "quintal",
     cat_entry: Optional[Dict[str, Any]] = None,
@@ -3014,6 +3199,10 @@ def compute_commodity_price_forecast(
         "model_variety": None,
         "anchored_from_parent_variety": None,
         "is_parent_variety_fallback": False,
+        "latest_rate_date": None,
+        "data_age_days": None,
+        "is_stale": False,
+        "stale_warning": None,
         "forecast_15d": None,
         "forecast_30d": None,
         "forecast_90d": None,
@@ -3040,7 +3229,10 @@ def compute_commodity_price_forecast(
         return empty_res
 
     anchor_modal = round(float(live_modal_price), 1)
-    anchor_date = parse_arrival_date(latest_date_str) or utc_now().date()
+    parsed_latest = parse_arrival_date(latest_date_str)
+    anchor_date = parsed_latest or get_ist_today()
+    staleness = compute_staleness_meta(parsed_latest, today_ist=today_ist)
+    is_stale = bool(staleness["is_stale"])
 
     # When anchoring a sub-grade (e.g. Rashi Old, Kalvara) onto a parent variety model
     # (e.g. Rashi, Chali), align feature scale onto the parent model's price level so
@@ -3132,6 +3324,7 @@ def compute_commodity_price_forecast(
         expected_return=ret_15,
         model_mape_pct=mape_15,
         band_multiplier=0.75,
+        is_stale=is_stale,
     )
     forecast_30d = _build_horizon_projection(
         anchor_modal=anchor_modal,
@@ -3140,6 +3333,7 @@ def compute_commodity_price_forecast(
         expected_return=ret_30,
         model_mape_pct=mape_30,
         band_multiplier=1.0,
+        is_stale=is_stale,
     )
     forecast_90d = _build_horizon_projection(
         anchor_modal=anchor_modal,
@@ -3148,11 +3342,21 @@ def compute_commodity_price_forecast(
         expected_return=ret_90,
         model_mape_pct=mape_90,
         band_multiplier=1.35,
+        is_stale=is_stale,
     )
 
     peak_months = list(model_entry.get("peak_months") or [])
     trough_months = list(model_entry.get("trough_months") or [])
-    if is_parent_fallback and len(monthly_history or []) >= 6:
+    if historical_percentile_override is not None:
+        hist_pct = round(float(historical_percentile_override), 1)
+    elif modal_series:
+        hist_pct = _compute_historical_percentile(
+            live_modal=anchor_modal,
+            model_entry=model_entry,
+            monthly_history=monthly_history,
+            modal_series=modal_series,
+        )
+    elif is_parent_fallback and len(monthly_history or []) >= 2:
         modals = [
             float(m["modal_price_inr"])
             for m in (monthly_history or [])
@@ -3179,6 +3383,7 @@ def compute_commodity_price_forecast(
         language=language,
         unit=unit,
         cat_entry=cat_entry,
+        staleness=staleness,
     )
 
     projection_series = [
@@ -3224,6 +3429,10 @@ def compute_commodity_price_forecast(
         "is_parent_variety_fallback": is_parent_fallback,
         "anchor_modal_inr": anchor_modal,
         "anchor_date": anchor_date.isoformat(),
+        "latest_rate_date": staleness["latest_rate_date"],
+        "data_age_days": staleness["data_age_days"],
+        "is_stale": is_stale,
+        "stale_warning": staleness["stale_warning"],
         "months_trained": int(model_entry.get("months_count") or 0),
         "trained_window": (
             f"{model_entry.get('first_month')} to {model_entry.get('latest_month')}"
@@ -3508,6 +3717,7 @@ def get_mandi_variety_analytics(
     variety: Optional[str] = None,
     state: str = "Karnataka",
     language: str = "en-IN",
+    today_ist: Optional[date] = None,
 ) -> Dict[str, Any]:
     """
     Level 3 endpoint helper: return analytics strictly scoped to (commodity, market_name, variety):
@@ -3602,7 +3812,16 @@ def get_mandi_variety_analytics(
             "unit_localized": loc_unit,
             "has_data": False,
             "latest_date": None,
+            "latest_rate_date": None,
+            "data_age_days": None,
+            "is_stale": False,
+            "stale_warning": None,
             "latest_rates": None,
+            "momentum_15d": _compute_momentum_15d([], unit=unit_val),
+            "high_15d": None,
+            "low_15d": None,
+            "spread_15d": None,
+            "min_max_spread": None,
             "series_1y": [],
             "series_6y": [],
             "monthly_history_6y": [],
@@ -3676,6 +3895,17 @@ def get_mandi_variety_analytics(
 
     # Past 15 and 30 days history (chronological, up to latest 30 observations)
     history_30d = [_to_daily_point(r, p) for r, p in deduped[-30:]]
+    momentum_15d = _compute_momentum_15d(history_30d, unit=unit_val)
+    staleness = compute_staleness_meta(latest_date_obj, today_ist=today_ist)
+
+    # Single unified source for historical percentile: this (commodity, market, variety) modal price series
+    modals_6y = [p[1] for _, p in rows_6y]
+    all_scoped_modals = modals_6y if modals_6y else [p[1] for _, p in deduped]
+    if all_scoped_modals:
+        below_or_eq = sum(1 for v in all_scoped_modals if v <= latest_prices[1])
+        local_pct: Optional[float] = round((below_or_eq / len(all_scoped_modals)) * 100.0, 1)
+    else:
+        local_pct = None
 
     price_forecast = compute_commodity_price_forecast(
         commodity_name=canonical,
@@ -3685,13 +3915,16 @@ def get_mandi_variety_analytics(
         live_max_price=latest_prices[2],
         latest_date_str=latest_date_obj.isoformat(),
         monthly_history=monthly_history_6y,
+        modal_series=all_scoped_modals,
+        historical_percentile_override=local_pct,
+        today_ist=today_ist,
         language=norm_lang,
         unit=unit_val,
         cat_entry=cat_entry,
         variety=selected_variety,
     )
 
-    # Refine peak/trough months & percentile strictly from this mandi+variety's own history when sufficient
+    # Refine peak/trough months strictly from this mandi+variety's own history when sufficient
     local_peaks, local_troughs = _compute_local_seasonal_peaks_and_troughs(monthly_history_6y)
     cat_seasonal = (cat_entry or {}).get("seasonal") or {}
     cat_peaks = [MONTH_NAMES[m - 1] for m in (cat_seasonal.get("peak_months") or []) if 1 <= m <= 12]
@@ -3700,13 +3933,6 @@ def get_mandi_variety_analytics(
     peak_months = local_peaks or (price_forecast.get("seasonal_peak_months") or []) or cat_peaks
     trough_months = local_troughs or (price_forecast.get("seasonal_trough_months") or []) or cat_troughs
 
-    modals_6y = [p[1] for _, p in rows_6y]
-    if len(modals_6y) >= 5:
-        below_or_eq = sum(1 for v in modals_6y if v <= latest_prices[1])
-        local_pct = round((below_or_eq / len(modals_6y)) * 100.0, 1)
-    else:
-        local_pct = price_forecast.get("historical_percentile")
-
     if price_forecast.get("available"):
         price_forecast["seasonal_peak_months"] = peak_months
         price_forecast["seasonal_trough_months"] = trough_months
@@ -3714,6 +3940,7 @@ def get_mandi_variety_analytics(
             price_forecast["historical_percentile"] = local_pct
             if isinstance(price_forecast.get("hold_sell_advisory"), dict):
                 price_forecast["hold_sell_advisory"]["historical_percentile"] = local_pct
+                price_forecast["hold_sell_advisory"]["historical_percentile_ordinal"] = format_ordinal(local_pct)
                 price_forecast["hold_sell_advisory"]["best_selling_months"] = peak_months
                 price_forecast["hold_sell_advisory"]["seasonal_trough_months"] = trough_months
 
@@ -3745,24 +3972,17 @@ def get_mandi_variety_analytics(
 
     advisory_obj = price_forecast.get("hold_sell_advisory") or {}
     pct_val = local_pct if local_pct is not None else 50.0
+    pct_ordinal = format_ordinal(pct_val)
     f30_data = price_forecast.get("forecast_30d") or {}
     f30_chg = f30_data.get("expected_change_pct")
     f30_pred = f30_data.get("predicted_modal_inr")
-    perishability = _classify_perishability(canonical, cat_entry)
     clean_crop = clean_crop_display_name(canonical)
 
-    if advisory_obj.get("action"):
+    if advisory_obj.get("action") and advisory_obj.get("action_label"):
         rec_action = advisory_obj["action"]
         rec_label = advisory_obj["action_label"]
-    elif pct_val >= 72.0:
-        rec_action = "sell"
-        rec_label = "Favorable to Sell Now"
-    elif pct_val <= 35.0:
-        rec_action = "stagger_sell" if perishability == "perishable" else "hold"
-        rec_label = "Sell Gradually / Watch" if perishability == "perishable" else "Hold if Storable"
     else:
-        rec_action = "stagger_sell"
-        rec_label = "Sell Gradually / Stagger Lots"
+        rec_action, rec_label = _classify_percentile_advisory(pct_val)
 
     var_label = selected_variety or "General"
     peak_str = ", ".join(peak_months) if peak_months else "Seasonal Peak"
@@ -3772,32 +3992,32 @@ def get_mandi_variety_analytics(
     if rec_action == "sell":
         summary_text = (
             f"{clean_crop} ({var_label}) at {resolved_market} is trading at ₹{cur_modal:,.0f}/{loc_unit} "
-            f"({pct_val:.0f}th percentile of its historical range). "
+            f"({pct_ordinal} percentile of its historical range). "
             f"With peak selling months typically in {peak_str} and off-peak lows in {trough_str}, "
             f"current rates offer a strong window to sell graded stock."
         )
     elif rec_action == "hold":
-        storage_hint = (
-            "Use cool/ventilated storage as shelf life is limited"
-            if perishability == "perishable"
-            else "If properly dried/cured and storable, holding toward peak months"
-        )
         summary_text = (
             f"{clean_crop} ({var_label}) at {resolved_market} is currently at ₹{cur_modal:,.0f}/{loc_unit} "
-            f"({pct_val:.0f}th percentile — near off-peak levels of {trough_str}). "
-            f"{storage_hint} ({peak_str}) can capture stronger auction bids."
+            f"({pct_ordinal} percentile — below the 40th percentile threshold near off-peak levels of {trough_str}). "
+            f"Wait or hold storable lots toward peak months ({peak_str}) to capture stronger auction bids."
         )
     else:
         summary_text = (
             f"{clean_crop} ({var_label}) at {resolved_market} is trading at ₹{cur_modal:,.0f}/{loc_unit} "
-            f"({pct_val:.0f}th percentile). Consider selling 40–50% now to cover immediate cash needs "
-            f"and staggering remaining lots toward peak months ({peak_str}), avoiding off-peak dips ({trough_str})."
+            f"({pct_ordinal} percentile — neutral mid-range). Hold or stagger sales toward peak months ({peak_str}), "
+            f"avoiding off-peak dips ({trough_str})."
         )
 
     if f30_pred is not None and f30_chg is not None:
-        summary_text += f" 30-day model outlook: ₹{f30_pred:,.0f}/{loc_unit} ({f30_chg:+.1f}%)."
+        horizon_desc = f"30-day outlook (from {latest_date_obj.strftime('%d %b %Y')})" if staleness["is_stale"] else "30-day model outlook"
+        summary_text += f" {horizon_desc}: ₹{f30_pred:,.0f}/{loc_unit} ({f30_chg:+.1f}%)."
+    if staleness["is_stale"] and staleness["stale_warning"]:
+        summary_text = f"{staleness['stale_warning']} {summary_text}"
 
     bullets: List[str] = []
+    if staleness["is_stale"] and staleness["stale_warning"]:
+        bullets.append(staleness["stale_warning"])
     if one_year_stats["low_inr"] is not None and one_year_stats["high_inr"] is not None:
         bullets.append(
             f"1-Year Range ({one_year_stats['observations']} days): ₹{one_year_stats['low_inr']:,.0f} – "
@@ -3809,7 +4029,7 @@ def get_mandi_variety_analytics(
             f"₹{six_year_stats['high_inr']:,.0f}/{loc_unit} (avg ₹{six_year_stats['avg_inr']:,.0f})."
         )
     bullets.append(f"Peak Selling Months: {peak_str} · Off-Peak Months: {trough_str}.")
-    bullets.append(f"Current Price Percentile: {pct_val:.0f}th percentile in {resolved_market} ({var_label}).")
+    bullets.append(f"Current Price Percentile: {pct_ordinal} percentile in {resolved_market} ({var_label}).")
 
     advice_suggestion = {
         "recommendation": rec_action,
@@ -3818,10 +4038,16 @@ def get_mandi_variety_analytics(
         "peak_selling_months": peak_months,
         "off_peak_months": trough_months,
         "current_price_percentile": local_pct,
+        "current_price_percentile_ordinal": pct_ordinal,
+        "is_stale": staleness["is_stale"],
+        "data_age_days": staleness["data_age_days"],
+        "stale_warning": staleness["stale_warning"],
         "one_year_stats": one_year_stats,
         "six_year_stats": six_year_stats,
         "bullets": bullets,
     }
+
+    variety_spread = round(latest_prices[2] - latest_prices[0], 1)
 
     return {
         "commodity": canonical,
@@ -3837,6 +4063,10 @@ def get_mandi_variety_analytics(
         "unit_localized": loc_unit,
         "has_data": True,
         "latest_date": latest_date_obj.isoformat(),
+        "latest_rate_date": staleness["latest_rate_date"],
+        "data_age_days": staleness["data_age_days"],
+        "is_stale": staleness["is_stale"],
+        "stale_warning": staleness["stale_warning"],
         "latest_rates": {
             "arrival_date": latest_date_obj.isoformat(),
             "display_date": latest_date_obj.strftime("%d %b %Y"),
@@ -3845,6 +4075,11 @@ def get_mandi_variety_analytics(
             "max_price": latest_prices[2],
             "source": deduped[-1][0].source,
         },
+        "momentum_15d": momentum_15d,
+        "high_15d": momentum_15d.get("high_15d"),
+        "low_15d": momentum_15d.get("low_15d"),
+        "spread_15d": momentum_15d.get("spread_15d"),
+        "min_max_spread": variety_spread,
         "series_1y": series_1y,
         "series_6y": series_6y,
         "monthly_history_6y": monthly_history_6y,

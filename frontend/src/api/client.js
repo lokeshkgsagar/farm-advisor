@@ -46,6 +46,10 @@ api.interceptors.response.use(
   }
 )
 
+export const configApi = {
+  getConfig: () => api.get('/config'),
+}
+
 export const authApi = {
   requestOtp: (data) => api.post('/auth/request-otp', data),
   login: (data) => api.post('/auth/login', data),
@@ -318,7 +322,15 @@ export const dairyApi = {
       signal,
     }),
   getCattleMarket: (loc = {}, signal) =>
-    api.get('/dairy/cattle-market', { params: loc, signal }),
+    api.get('/dairy/cattle-market', {
+      params: {
+        state: loc?.state || undefined,
+        district: loc?.district || undefined,
+        location_name: loc?.location_name || undefined,
+        include_all_india: loc?.include_all_india ? true : false,
+      },
+      signal,
+    }),
   getDoctors: (doctorType, search, signal) =>
     api.get('/dairy/doctors', {
       params: {
@@ -328,9 +340,13 @@ export const dairyApi = {
       signal,
     }),
   createDoctor: (data) => api.post('/dairy/doctors', data),
-  getCattle: ({ breed, animal_type, min_price, max_price, sort_by } = {}, signal) =>
+  getCattle: ({ state, district, location_name, include_all_india = false, breed, animal_type, min_price, max_price, sort_by } = {}, signal) =>
     api.get('/dairy/cattle', {
       params: {
+        state: state || undefined,
+        district: district || undefined,
+        location_name: location_name || undefined,
+        include_all_india: Boolean(include_all_india),
         breed: breed || undefined,
         animal_type: animal_type || undefined,
         min_price: min_price !== '' && min_price != null ? min_price : undefined,

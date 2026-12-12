@@ -48,10 +48,10 @@ def isolated_client(monkeypatch):
 
     models.Base.metadata.create_all(bind=test_engine)
 
-    # Seed schemes/notifications into the isolated in-memory DB
+    # Seed schemes/notifications into the isolated in-memory DB using a deterministic reference timestamp
     seed_db = TestingSessionLocal()
     try:
-        seed_data.seed_notifications(seed_db)
+        seed_data.seed_notifications(seed_db, reference_now=datetime(2026, 12, 15, 9, 0, 0))
     finally:
         seed_db.close()
 

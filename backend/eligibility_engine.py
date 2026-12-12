@@ -4,8 +4,24 @@ Pure functions for land area conversion (acres + guntas -> hectares),
 farmer category classification, application window status badges,
 subsidy/benefit estimation, and scheme eligibility evaluation.
 """
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
+
+try:
+    from zoneinfo import ZoneInfo
+
+    IST_TZ = ZoneInfo("Asia/Kolkata")
+except Exception:
+    IST_TZ = timezone(timedelta(hours=5, minutes=30))
+
+_STD_DATE = date
+
+
+def get_current_ist_date() -> date:
+    """Return current IST date, respecting test monkeypatches on eligibility_engine.date."""
+    if date is not _STD_DATE:
+        return date.today()
+    return datetime.now(IST_TZ).date()
 
 ACRE_TO_HECTARE = 0.404686
 GUNTAS_PER_ACRE = 40.0
@@ -44,16 +60,16 @@ def classify_farmer_category(land_hectares: float) -> str:
     return "large"
 
 
-def compute_window_status(
+def compute_window_status_detail(
     start_date_str: Optional[str],
     end_date_str: Optional[str],
     today: Optional[date] = None,
-) -> Tuple[str, int, int]:
+) -> Tuple[str, int, int, bool]:
     """
-    Compute (status_badge, days_to_start, days_left) from YYYY-MM-DD dates.
-    status_badge is one of: "Upcoming", "Open Now", "Closing Soon".
+    Compute (status_badge, days_to_start, days_left, is_expired) from YYYY-MM-DD dates in IST.
+    status_badge is one of: "Closed", "Upcoming", "Open Now", "Closing Soon".
     """
-    ref = today or date.today()
+    ref = today or get_current_ist_date()
     start_dt = ref
     end_dt = ref
 
@@ -69,14 +85,32 @@ def compute_window_status(
         except ValueError:
             end_dt = ref
 
+    if ref > end_dt:
+        return "Closed", 0, 0, True
+
     if ref < start_dt:
         days_to_start = (start_dt - ref).days
         days_left = max(0, (end_dt - ref).days)
-        return "Upcoming", days_to_start, days_left
+        return "Upcoming", days_to_start, days_left, False
 
     days_to_start = 0
     days_left = max(0, (end_dt - ref).days)
     status_badge = "Closing Soon" if days_left <= 7 else "Open Now"
+    return status_badge, days_to_start, days_left, False
+
+
+def compute_window_status(
+    start_date_str: Optional[str],
+    end_date_str: Optional[str],
+    today: Optional[date] = None,
+) -> Tuple[str, int, int]:
+    """
+    Compute (status_badge, days_to_start, days_left) from YYYY-MM-DD dates.
+    status_badge is one of: "Closed", "Upcoming", "Open Now", "Closing Soon".
+    """
+    status_badge, days_to_start, days_left, _is_expired = compute_window_status_detail(
+        start_date_str, end_date_str, today=today
+    )
     return status_badge, days_to_start, days_left
 
 
@@ -174,7 +208,7 @@ def evaluate_scheme_eligibility(
     is_eligible = len(reasons) == 0
     ineligibility_reason = "; ".join(reasons) if reasons else None
 
-    status_badge, days_to_start, days_left = compute_window_status(
+    status_badge, days_to_start, days_left, is_expired = compute_window_status_detail(
         getattr(scheme, "application_start_date", None),
         getattr(scheme, "application_end_date", None),
         today=today,
@@ -221,6 +255,7 @@ def evaluate_scheme_eligibility(
         "is_eligible": is_eligible,
         "ineligibility_reason": ineligibility_reason,
         "status_badge": status_badge,
+        "is_expired": is_expired,
         "days_to_start": days_to_start,
         "days_left": days_left,
         "application_start_date": getattr(scheme, "application_start_date", None),

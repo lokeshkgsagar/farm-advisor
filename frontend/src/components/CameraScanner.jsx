@@ -826,7 +826,7 @@ function readRecentScans() {
   }
 }
 
-function saveRecentScanToStorage(scanResponse) {
+function saveRecentScanToStorage(scanResponse, targetLang = 'en') {
   try {
     if (typeof window === 'undefined' || !scanResponse || typeof scanResponse !== 'object') return []
     const scanObj = scanResponse.analysis || scanResponse.result || {}
@@ -836,6 +836,7 @@ function saveRecentScanToStorage(scanResponse) {
     const entry = {
       id: `scan-${Date.now()}`,
       scannedAt: new Date().toISOString(),
+      language: targetLang,
       mode: scanResponse.mode || 'crop',
       modeName: scanObj.mode_name || scanResponse.mode || 'Scan',
       subject:
@@ -1406,6 +1407,7 @@ export default function CameraScanner({ onConsultAgronomist = null, onBrowseShop
     fd.append('image', uploadFile, uploadFile?.name || 'scan.jpg')
     fd.append('mode', mode)
     fd.append('language', bcpLang)
+    fd.append('strict_language', 'true')
     if (question.trim()) fd.append('question', question.trim())
     if (location?.lat != null) fd.append('lat', String(location.lat))
     if (location?.lon != null) fd.append('lon', String(location.lon))
@@ -1414,7 +1416,7 @@ export default function CameraScanner({ onConsultAgronomist = null, onBrowseShop
     try {
       const r = await scanApi.scan(fd)
       setResult(r.data)
-      setRecentScans(saveRecentScanToStorage(r.data))
+      setRecentScans(saveRecentScanToStorage(r.data, shortLang))
     } catch (err) {
       setError(err.response?.data?.detail || 'Live Gemini scan failed. Please try again.')
     } finally {
@@ -1517,7 +1519,9 @@ export default function CameraScanner({ onConsultAgronomist = null, onBrowseShop
         <div className="flex items-center gap-2 min-w-0">
           <Camera className="w-5 h-5 text-white shrink-0" />
           <div className="min-w-0">
-            <h2 className="text-white font-bold text-sm truncate">Smart Crop Scanner</h2>
+            <h2 className="text-white font-bold text-sm truncate">
+              {t('scanner_title', 'Smart Crop Scanner')}
+            </h2>
             <p className="text-green-200 text-xs truncate">
               {SCANNER_SUBTITLES[shortLang] || SCANNER_SUBTITLES.en}
             </p>
@@ -1532,13 +1536,16 @@ export default function CameraScanner({ onConsultAgronomist = null, onBrowseShop
       <div className="p-4 space-y-4">
         {/* Mode selector */}
         <div>
-          <p className="text-xs font-semibold text-gray-500 mb-2 uppercase tracking-wide">Select Scan Mode</p>
+          <p className="text-xs font-semibold text-gray-500 mb-2 uppercase tracking-wide">
+            {shortLang === 'en' ? 'Select Scan Mode' : (t('scanner_sub', 'Select Scan Mode'))}
+          </p>
           <div className="grid grid-cols-2 gap-2 sm:gap-3">
             {MODES.map(m => {
               const c = COLOR_MAP[m.color]
               const Icon = m.icon
               const isActive = mode === m.id
-              const modeSub = m.subtitles?.[shortLang] || m.subtitles?.en || m.description
+              const localizedTitle = shortLang === 'en' ? m.name : (m.subtitles?.[shortLang] || m.name)
+              const localizedSub = shortLang === 'en' ? m.description : (m.subtitles?.[shortLang] || m.description)
               return (
                 <button
                   key={m.id}
@@ -1551,8 +1558,10 @@ export default function CameraScanner({ onConsultAgronomist = null, onBrowseShop
                 >
                   <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : ''}`} />
                   <div className="min-w-0">
-                    <p className={`text-xs font-bold truncate ${isActive ? 'text-white' : ''}`}>{m.name}</p>
-                    <p className={`text-[10px] leading-tight truncate ${isActive ? 'text-white/80' : 'opacity-70'}`}>{modeSub}</p>
+                    <p className={`text-xs font-bold truncate ${isActive ? 'text-white' : ''}`}>{localizedTitle}</p>
+                    {shortLang === 'en' && (
+                      <p className={`text-[10px] leading-tight truncate ${isActive ? 'text-white/80' : 'opacity-70'}`}>{localizedSub}</p>
+                    )}
                   </div>
                 </button>
               )
@@ -1730,7 +1739,7 @@ export default function CameraScanner({ onConsultAgronomist = null, onBrowseShop
             <div className="flex items-center gap-2 flex-wrap">
               <CheckCircle className={`w-4 h-4 ${colors.text} shrink-0`} />
               <span className={`text-xs font-bold uppercase tracking-wide ${colors.text} min-w-0 flex-1 leading-snug`}>
-                {(shortLang === 'en' ? (result.analysis?.mode_name || activeMode.name) : activeModeLabel)} – {t('scan_live_analysis', 'Live Gemini Analysis')}
+                {(shortLang === 'en' ? activeMode.name : activeModeLabel)} – {t('scan_live_analysis', 'Live Gemini Analysis')}
               </span>
               <span className="text-[11px] text-gray-500 shrink-0">{result.file_size_kb} KB</span>
               <ListenButton

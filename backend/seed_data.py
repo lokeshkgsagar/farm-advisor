@@ -16,6 +16,7 @@ import os
 import random
 import json
 from datetime import datetime, timedelta
+from typing import Optional
 
 sys.path.append(os.path.dirname(__file__))
 
@@ -989,7 +990,8 @@ def _get_seeded_primary_farmer_user_id(db):
     return int(row[0]) if row else None
 
 
-def seed_notifications(db):
+def seed_notifications(db, reference_now: Optional[datetime] = None):
+    now_ref = reference_now or utc_now()
     primary_user_id = _get_seeded_primary_farmer_user_id(db)
     STANDARD_DOCS = [
         {"key": "aadhaar", "name": "Farmer Aadhaar Card", "name_kannada": "ರೈತರ ಆಧಾರ್ ಕಾರ್ಡ್"},
@@ -1480,8 +1482,8 @@ def seed_notifications(db):
             "summary": "Urgent renewal & Bharat Pashudhan 12-digit ear-tag verification alert. Un-tagged cattle or lapsed policies forfeit subsidized claim payouts. Book free Panchayat vet tagging & renew policy before deadline.",
             "summary_kannada": "12-ಅಂಕಿಯ ಪಶು ಆಧಾರ್ ಟ್ಯಾಗ್ ಪರಿಶೀಲನೆ ಮತ್ತು ವಿಮೆ ನವೀಕರಣದ ತುರ್ತು ಸೂಚನೆ. ತಪ್ಪದೆ ನವೀಕರಿಸಿ.",
             "benefit_amount": "Free 12-Digit Ear-Tag + 50%–85% Renewal Subsidy Continuity",
-            "deadline_date": (utc_now() + timedelta(days=4)).strftime("%d %b %Y"),
-            "deadline_timestamp": (utc_now() + timedelta(days=4)).strftime("%Y-%m-%dT23:59:59"),
+            "deadline_date": (now_ref + timedelta(days=4)).strftime("%d %b %Y"),
+            "deadline_timestamp": (now_ref + timedelta(days=4)).strftime("%Y-%m-%dT23:59:59"),
             "urgency": "Urgent",
             "authority": "Bharat Pashudhan (NDDB / INAPH) & Local Veterinary Dispensary",
             "portal_url": "https://bharatpashudhan.nddb.coop/",
@@ -1499,8 +1501,8 @@ def seed_notifications(db):
             "benefit_per_hectare": None,
             "max_subsidy_hectares": 2.0,
             "subsidy_slabs": {"general": 70, "sc": 85, "st": 85, "max_grant_inr": 60000},
-            "application_start_date": (utc_now() - timedelta(days=10)).strftime("%Y-%m-%d"),
-            "application_end_date": (utc_now() + timedelta(days=4)).strftime("%Y-%m-%d"),
+            "application_start_date": (now_ref - timedelta(days=10)).strftime("%Y-%m-%d"),
+            "application_end_date": (now_ref + timedelta(days=4)).strftime("%Y-%m-%d"),
             "required_documents": [
                 "12-Digit Pashu Aadhaar (Bharat Pashudhan Tag)",
                 "Previous Cattle Insurance Policy",
@@ -1513,11 +1515,8 @@ def seed_notifications(db):
 
     existing_rows = db.query(models.Notification).all()
 
-    def _find_existing(item):
+    def _find_all_matching(item):
         code = item["scheme_code"]
-        for row in existing_rows:
-            if row.scheme_code == code:
-                return row
         keyword_map = {
             "central-icar-fellowship": "icar",
             "ka-pm-kusum": "kusum",
@@ -1534,14 +1533,55 @@ def seed_notifications(db):
             "central-pashu-aadhaar-renewal": "pashu aadhaar",
         }
         kw = keyword_map.get(code, "")
-        if kw:
-            for row in existing_rows:
-                if kw in (row.title or "").lower():
-                    return row
-        return None
+        title_low = (item.get("title") or "").strip().lower()
+        matches = []
+        for row in existing_rows:
+            if row.scheme_code == code:
+                matches.append(row)
+            elif kw and kw in (row.title or "").lower():
+                matches.append(row)
+            elif title_low and (row.title or "").strip().lower() == title_low:
+                matches.append(row)
+        return matches
 
     for notif in notifications_data:
-        existing = _find_existing(notif)
+        matches = _find_all_matching(notif)
+        existing = None
+        if matches:
+            matches.sort(
+                key=lambda r: ((r.application_end_date or ""), r.id or 0),
+                reverse=True,
+            )
+            existing = matches[0]
+            for dup in matches[1:]:
+                # Repoint checklists/progress safely if needed, then remove duplicate row
+                for chk in db.query(models.FarmerSchemeChecklist).filter(
+                    models.FarmerSchemeChecklist.scheme_id == dup.id
+                ).all():
+                    conflict = db.query(models.FarmerSchemeChecklist).filter(
+                        models.FarmerSchemeChecklist.farmer_id == chk.farmer_id,
+                        models.FarmerSchemeChecklist.scheme_id == existing.id,
+                    ).first()
+                    if conflict:
+                        db.delete(chk)
+                    else:
+                        chk.scheme_id = existing.id
+                for prog in db.query(models.NotificationChecklistProgress).filter(
+                    models.NotificationChecklistProgress.notification_id == dup.id
+                ).all():
+                    conflict = db.query(models.NotificationChecklistProgress).filter(
+                        models.NotificationChecklistProgress.notification_id == existing.id,
+                        models.NotificationChecklistProgress.user_id == prog.user_id,
+                        models.NotificationChecklistProgress.doc_key == prog.doc_key,
+                    ).first()
+                    if conflict:
+                        db.delete(prog)
+                    else:
+                        prog.notification_id = existing.id
+                if dup in existing_rows:
+                    existing_rows.remove(dup)
+                db.delete(dup)
+            db.flush()
         if existing is not None:
             # Preserve existing user read state while updating scheme & eligibility metadata
             for field in (

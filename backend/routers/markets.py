@@ -585,9 +585,22 @@ def get_commodity_analytics(
 
     if latest_mandis:
         exact_mandis = [m for m in latest_mandis if not m.get("is_variety_fallback")] or latest_mandis
-        state_avg_modal = round(sum(m["modal_price"] for m in exact_mandis) / len(exact_mandis), 1)
-        state_min_price = round(min(m["min_price"] for m in exact_mandis), 1)
-        state_max_price = round(max(m["max_price"] for m in exact_mandis), 1)
+        # Avoid cross-variety spread inflation (e.g. Rashi ~52k vs Sippegotu ~14k across mandis) when no variety filter is set
+        spread_mandis = exact_mandis
+        if not history_bundle.get("selected_variety") and len(exact_mandis) >= 2:
+            m_modals = sorted(m["modal_price"] for m in exact_mandis if m.get("modal_price"))
+            if m_modals:
+                med_m = m_modals[len(m_modals) // 2]
+                if med_m > 0 and max(m_modals) / max(1.0, min(m_modals)) > 1.5:
+                    clustered = [
+                        m for m in exact_mandis
+                        if (0.6 * med_m) <= m["modal_price"] <= (1.6 * med_m)
+                    ]
+                    if clustered:
+                        spread_mandis = clustered
+        state_avg_modal = round(sum(m["modal_price"] for m in spread_mandis) / len(spread_mandis), 1)
+        state_min_price = round(min(m["min_price"] for m in spread_mandis), 1)
+        state_max_price = round(max(m["max_price"] for m in spread_mandis), 1)
         min_max_spread = round(state_max_price - state_min_price, 1)
 
         top_m = exact_mandis[0]  # Already sorted by modal_price descending
@@ -676,6 +689,11 @@ def get_commodity_analytics(
         cat_entry=cat_entry,
     )
 
+    unified_modals = (
+        [float(pt["modal_price_inr"]) for pt in recorded_history]
+        if len(recorded_history) >= 2
+        else None
+    )
     price_forecast = agmarknet.compute_commodity_price_forecast(
         commodity_name=active_crop_name,
         state=canonical_state,
@@ -684,6 +702,7 @@ def get_commodity_analytics(
         live_max_price=state_max_price,
         latest_date_str=history_bundle.get("latest_recorded_date"),
         monthly_history=monthly_history,
+        modal_series=unified_modals,
         language=norm_lang,
         unit=commodity_dict.get("unit") or "quintal",
         cat_entry=cat_entry,
@@ -714,6 +733,10 @@ def get_commodity_analytics(
         "monthly_history": monthly_history,
         "first_recorded_date": history_bundle.get("first_recorded_date"),
         "latest_recorded_date": history_bundle.get("latest_recorded_date"),
+        "latest_rate_date": history_bundle.get("latest_rate_date"),
+        "data_age_days": history_bundle.get("data_age_days"),
+        "is_stale": bool(history_bundle.get("is_stale")),
+        "stale_warning": history_bundle.get("stale_warning"),
         "recorded_dates_count": history_bundle.get("recorded_dates_count", 0),
         "tracking_notice": history_bundle.get("tracking_notice"),
         "selling_advisory": selling_advisory,

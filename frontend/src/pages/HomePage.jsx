@@ -2,6 +2,7 @@ import React, { Suspense, lazy } from 'react'
 import { Sprout, ArrowRight, MessageSquare } from 'lucide-react'
 import { useI18n } from '../context/I18nContext'
 import { useLocationContext, getDisplayLocationName } from '../context/LocationContext'
+import { getDynamicSeasonHeader } from '../utils/formatters'
 
 const CameraScanner = lazy(() => import('../components/CameraScanner'))
 
@@ -56,7 +57,7 @@ export default function HomePage({ onNavigate }) {
         <div className="min-w-0">
           <p className="text-xs text-emerald-700 font-medium">{greeting} · {activeLocLabel}</p>
           <h1 className="text-lg sm:text-xl font-bold text-gray-800 truncate">{t('app_title')}</h1>
-          <p className="text-xs text-gray-500">November 2026 · Rabi Season 2026–27</p>
+          <p className="text-xs text-gray-500">{getDynamicSeasonHeader(lang)}</p>
         </div>
         <button
           onClick={() => onNavigate && onNavigate('whatsapp')}
@@ -92,8 +93,8 @@ export default function HomePage({ onNavigate }) {
         </Suspense>
       </div>
 
-      {/* Spacer for bottom nav */}
-      <div className="h-4" />
+      {/* Spacer for bottom nav & FAB */}
+      <div className="h-20 sm:h-6" />
     </div>
   )
 }

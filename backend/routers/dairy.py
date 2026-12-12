@@ -19,15 +19,50 @@ import os
 import re
 from typing import Optional, List, Dict, Any, Union
 import httpx
-from fastapi import APIRouter, Body, Depends, Query, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Body, Depends, Header, Query, HTTPException, UploadFile, File, Form
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+import config
 from database import get_db, engine
 import models
 import language_config
-from routers.auth import require_amcs_operator_or_api_key, require_role
+from routers.auth import (
+    _bearer_scheme,
+    get_current_user,
+    require_amcs_operator_or_api_key,
+    require_role,
+)
+
+try:
+    from zoneinfo import ZoneInfo
+
+    IST_TZ = ZoneInfo("Asia/Kolkata")
+except Exception:
+    IST_TZ = timezone(timedelta(hours=5, minutes=30))
+
+
+def _now_ist() -> datetime:
+    return datetime.now(IST_TZ)
+
+
+def _ist_month_bounds(ref_dt: Optional[datetime] = None) -> tuple[str, str, str, str]:
+    """Return (current_month, today_str, month_start_str, next_month_start_str) in Asia/Kolkata."""
+    now_ist = ref_dt or _now_ist()
+    d = now_ist.date()
+    month_start = d.replace(day=1)
+    if month_start.month == 12:
+        next_month = month_start.replace(year=month_start.year + 1, month=1, day=1)
+    else:
+        next_month = month_start.replace(month=month_start.month + 1, day=1)
+    return (
+        month_start.strftime("%Y-%m"),
+        d.isoformat(),
+        month_start.isoformat(),
+        next_month.isoformat(),
+    )
 
 router = APIRouter(prefix="/api/dairy", tags=["dairy"])
 
@@ -72,6 +107,16 @@ CITY_STATE_LOOKUP = {
     "mangalore": "Karnataka", "tumakuru": "Karnataka", "mandya": "Karnataka",
     "chikkamagaluru": "Karnataka", "ballari": "Karnataka", "bellary": "Karnataka",
     "raichur": "Karnataka", "kolar": "Karnataka", "udupi": "Karnataka",
+    "uttara kannada": "Karnataka", "sirsi": "Karnataka", "bagalkote": "Karnataka",
+    "bagalkot": "Karnataka", "tiptur": "Karnataka", "channarayapatna": "Karnataka",
+    "gokak": "Karnataka", "maddur": "Karnataka", "nanjangud": "Karnataka",
+    "devanahalli": "Karnataka", "dakshina kannada": "Karnataka",
+    "chikkaballapura": "Karnataka", "chikkaballapur": "Karnataka",
+    "haveri": "Karnataka", "gadag": "Karnataka", "koppal": "Karnataka",
+    "chitradurga": "Karnataka", "bidar": "Karnataka", "vijayapura": "Karnataka",
+    "yadgir": "Karnataka", "chamarajanagar": "Karnataka", "ramanagara": "Karnataka",
+    "kodagu": "Karnataka", "bengaluru rural": "Karnataka", "bengaluru urban": "Karnataka",
+    "sagara": "Karnataka",
     # Telangana
     "hyderabad": "Telangana", "secunderabad": "Telangana", "rangareddy": "Telangana",
     "warangal": "Telangana", "karimnagar": "Telangana", "nalgonda": "Telangana",
@@ -850,6 +895,18 @@ def get_dairy_advisory(
     return result
 
 
+def _sanitize_procurement_rate_row(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Ensure base_snf_pct never renders as Fat% (e.g. 3.5%/3.5%) on Cow or Buffalo slabs."""
+    mtype = str(row.get("milk_type") or "").lower()
+    fat = float(row.get("base_fat_pct") or 0.0)
+    snf = float(row.get("base_snf_pct") or 0.0)
+    if "cow" in mtype and (snf < 6.0 or (fat > 0 and abs(snf - fat) < 0.1)):
+        row["base_snf_pct"] = 8.5
+    elif "buffalo" in mtype and (snf < 6.0 or (fat > 0 and abs(snf - fat) < 0.1)):
+        row["base_snf_pct"] = 9.0
+    return row
+
+
 @router.get("/procurement-rates")
 @router.get("/milk-rates")
 def get_procurement_rates(
@@ -869,7 +926,7 @@ def get_procurement_rates(
     norm_lg = _norm_lang(language)
     cached = _cache_get(f"rates:{milk_type or 'all'}", norm_st, norm_lg)
     if cached:
-        return cached
+        return [_sanitize_procurement_rate_row(dict(item)) for item in cached]
 
     profile = STATE_DAIRY_PROFILES.get(norm_st, DEFAULT_STATE_PROFILE)
     res = []
@@ -880,7 +937,7 @@ def get_procurement_rates(
             if milk_type and milk_type.lower() not in r["milk_type"].lower():
                 continue
             total_rate = round(r["rate_per_litre"] + r["govt_incentive"], 2)
-            res.append({
+            res.append(_sanitize_procurement_rate_row({
                 "id": 1000 + idx,
                 "dairy_name": r["dairy_name"],
                 "brand_logo": None,
@@ -894,7 +951,7 @@ def get_procurement_rates(
                 "govt_incentive": r["govt_incentive"],
                 "total_effective_rate": total_rate,
                 "notes": r["notes"],
-            })
+            }))
     else:
         # Fallback to database rates
         q = db.query(models.DairyProcurementRate)
@@ -903,7 +960,7 @@ def get_procurement_rates(
         rates = q.all()
         for r in rates:
             total_rate = round(r.rate_per_litre + r.govt_incentive, 2)
-            res.append({
+            res.append(_sanitize_procurement_rate_row({
                 "id": r.id,
                 "dairy_name": r.dairy_name,
                 "brand_logo": r.brand_logo,
@@ -917,7 +974,7 @@ def get_procurement_rates(
                 "govt_incentive": r.govt_incentive,
                 "total_effective_rate": total_rate,
                 "notes": r.notes,
-            })
+            }))
 
     _cache_set(f"rates:{milk_type or 'all'}", norm_st, norm_lg, res)
     return res
@@ -1221,22 +1278,72 @@ def get_disease_advisor(
     return res
 
 
+def _filter_cattle_listings_by_state(
+    listings: List[models.CattleListing],
+    norm_st: str,
+    district: str = "",
+    location_name: str = "",
+) -> List[models.CattleListing]:
+    """Filter cattle listings strictly to norm_st (by state name or state cities/districts) and prioritize district."""
+    state_cities = [
+        city for city, st in CITY_STATE_LOOKUP.items() if st == norm_st
+    ]
+    loc_terms = [norm_st.lower()] + state_cities
+    patterns = [re.compile(rf"(?<![a-z]){re.escape(term)}(?![a-z])") for term in loc_terms]
+
+    def _matches_state(item: models.CattleListing) -> bool:
+        loc = (item.location or "").lower()
+        return any(pat.search(loc) for pat in patterns)
+
+    filtered = [item for item in listings if _matches_state(item)]
+    focus_terms = [t.strip().lower() for t in (district, location_name) if t and t.strip()]
+    if focus_terms:
+        filtered.sort(
+            key=lambda item: not any(ft in (item.location or "").lower() for ft in focus_terms)
+        )
+    return filtered
+
+
 @router.get("/cattle-market")
 def get_cattle_market_info(
-    state: str = Query("Karnataka", description="Target state"),
+    state: Optional[str] = Query("Karnataka", description="Target state"),
+    district: Optional[str] = Query("", description="Target district"),
+    location_name: Optional[str] = Query("", description="Location name"),
+    include_all_india: bool = Query(False, description="Include out-of-state cattle listings across all of India"),
     language: str = Query("en-IN", description="Language code"),
+    db: Session = Depends(get_db),
 ):
     """
-    Returns state-specific cattle market information, major mandis, and trading guidelines.
+    Returns state-specific cattle market information, major mandis, trading guidelines,
+    and state-scoped cattle marketplace listings (unless include_all_india=True).
     """
-    norm_st = _resolve_state(state)
+    _ensure_multi_state_cattle(db)
+    norm_st = _resolve_state(state, district or "", location_name or "")
     profile = STATE_DAIRY_PROFILES.get(norm_st, DEFAULT_STATE_PROFILE)
+
+    all_listings = db.query(models.CattleListing).order_by(
+        models.CattleListing.created_at.desc(),
+        models.CattleListing.id.desc(),
+    ).all()
+    if include_all_india:
+        scoped_listings = all_listings
+    else:
+        scoped_listings = _filter_cattle_listings_by_state(
+            all_listings,
+            norm_st=norm_st,
+            district=district or "",
+            location_name=location_name or "",
+        )
+
     return {
         "state": norm_st,
+        "include_all_india": include_all_india,
         "cooperative_name": profile.get("cooperative_name"),
         "cattle_market_note": profile.get("cattle_market_note"),
         "recommended_breeds": profile.get("recommended_breeds", []),
         "helpline": "1962 (Pashu Sanjeevini Pan-India)",
+        "listings_count": len(scoped_listings),
+        "listings": [CattleListingOut.model_validate(item).model_dump() for item in scoped_listings],
     }
 
 
@@ -1377,9 +1484,10 @@ def _ensure_multi_state_cattle(db: Session) -> None:
 
 @router.get("/cattle", response_model=List[CattleListingOut])
 def get_cattle_listings(
-    state: Optional[str] = Query(None, description="Target state"),
+    state: Optional[str] = Query(None, description="Target state (defaults to Karnataka)"),
     district: Optional[str] = Query("", description="Target district"),
     location_name: Optional[str] = Query("", description="Location name"),
+    include_all_india: bool = Query(False, description="Include out-of-state cattle listings across all of India"),
     breed: Optional[str] = Query(None, description="Filter by breed"),
     animal_type: Optional[str] = Query(None, description="Cow, Buffalo, Heifer, or Calf"),
     min_price: Optional[float] = Query(None, ge=0),
@@ -1387,7 +1495,7 @@ def get_cattle_listings(
     sort_by: Optional[str] = Query(None, description="price_asc, price_desc, milk_desc, or newest"),
     db: Session = Depends(get_db),
 ):
-    """Return state-aware cattle marketplace listings with optional breed/price filtering and sorting."""
+    """Return state-aware cattle marketplace listings (defaults to user's selected state unless include_all_india=True)."""
     _ensure_multi_state_cattle(db)
     q = db.query(models.CattleListing)
 
@@ -1414,27 +1522,16 @@ def get_cattle_listings(
 
     listings = q.all()
 
-    if state or (location_name and location_name.strip()):
-        norm_st = _resolve_state(state, district or "", location_name or "")
-        state_cities = [
-            city for city, st in CITY_STATE_LOOKUP.items() if st == norm_st
-        ]
-        loc_terms = [norm_st.lower()] + state_cities
+    if include_all_india:
+        return listings
 
-        def _matches_state(item) -> bool:
-            loc = (item.location or "").lower()
-            return any(term in loc for term in loc_terms)
-
-        filtered = [item for item in listings if _matches_state(item)]
-        # Prioritize matching district / location_name first
-        focus_terms = [t.strip().lower() for t in (district, location_name) if t and t.strip()]
-        if focus_terms:
-            filtered.sort(
-                key=lambda item: not any(ft in (item.location or "").lower() for ft in focus_terms)
-            )
-        return filtered
-
-    return listings
+    norm_st = _resolve_state(state, district or "", location_name or "")
+    return _filter_cattle_listings_by_state(
+        listings,
+        norm_st=norm_st,
+        district=district or "",
+        location_name=location_name or "",
+    )
 
 
 @router.post("/cattle", response_model=CattleListingOut, status_code=201)
@@ -1799,8 +1896,8 @@ def _compute_rate_from_chart(
 
 
 def _get_frontend_url() -> str:
-    """Resolve the deployed frontend base URL from FRONTEND_URL with localhost fallback."""
-    return (os.getenv("FRONTEND_URL") or "http://localhost:5173").strip().rstrip("/")
+    """Resolve the deployed frontend base URL from FRONTEND_BASE_URL / FRONTEND_URL."""
+    return config.get_frontend_base_url()
 
 
 def _format_correction_dairy_sms(
@@ -2055,7 +2152,7 @@ def _record_dairy_pour_and_send_sms(payload: DairyCollectionSyncRequest, db: Ses
     Records the daily pour in `dairy_collection_logs` and dispatches ONLY a single-line SMS.
     Does NOT send any WhatsApp message or Sarvam AI voice note.
     """
-    c_date = (payload.collection_date or datetime.now().strftime("%Y-%m-%d")).strip()
+    c_date = (payload.collection_date or _now_ist().strftime("%Y-%m-%d")).strip()
     shift = (payload.shift or "AM").strip().upper()
     if shift not in ("AM", "PM"):
         shift = "AM"
@@ -2120,10 +2217,16 @@ def _record_dairy_pour_and_send_sms(payload: DairyCollectionSyncRequest, db: Ses
     db.refresh(entry)
 
     month_prefix = c_date[:7]
-    month_logs = db.query(models.DairyCollectionLog).filter(
-        models.DairyCollectionLog.collection_date.like(f"{month_prefix}%")
-    ).all()
-    month_total = round(sum(l.total_amount for l in month_logs), 2)
+    month_total_val = (
+        db.query(func.coalesce(func.sum(models.DairyCollectionLog.total_amount), 0.0))
+        .filter(
+            or_(models.DairyCollectionLog.is_locked == True, models.DairyCollectionLog.is_locked.is_(None)),
+            func.upper(func.trim(models.DairyCollectionLog.farmer_id)) == resolved_farmer_id.strip().upper(),
+            func.substr(func.trim(models.DairyCollectionLog.collection_date), 1, 7) == month_prefix,
+        )
+        .scalar()
+    )
+    month_total = round(float(month_total_val or 0.0), 2)
 
     message_text = _format_single_line_dairy_sms(
         collection_date=c_date,
@@ -2268,7 +2371,7 @@ def get_member_monthly_history(
     and monthly totals (total_litres_month, total_amount_month).
     """
     _ensure_multi_member_sample_pours(db)
-    target_month = (month or datetime.now().strftime("%Y-%m")).strip()
+    target_month = (month or _now_ist().strftime("%Y-%m")).strip()
     if not re.match(r"^\d{4}-\d{2}$", target_month):
         raise HTTPException(status_code=422, detail="month must be in YYYY-MM format")
 
@@ -2346,7 +2449,7 @@ def _process_amcs_entries(entries: List[AmcsSyncEntry], db: Session) -> Dict[str
         if fat_val is None or snf_val is None:
             raise HTTPException(status_code=422, detail=f"fat and snf are required for farmer {item.farmer_id}")
 
-        c_date = (item.collection_date or datetime.now().strftime("%Y-%m-%d")).strip()
+        c_date = (item.collection_date or _now_ist().strftime("%Y-%m-%d")).strip()
         shift = (item.shift or "AM").strip().upper()
         if shift not in ("AM", "PM"):
             shift = "AM"
@@ -2481,11 +2584,64 @@ def _process_amcs_entries(entries: List[AmcsSyncEntry], db: Session) -> Dict[str
     }
 
 
+def _require_amcs_sync_or_demo_admin(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
+    x_amcs_api_key: Optional[str] = Header(None, alias="X-AMCS-API-Key"),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """
+    Allow hardware AMCS bridge via valid X-AMCS-API-Key or admin JWT unconditionally.
+    When ENABLE_DEMO_CONTROLS is False, non-admin users (including farmer/amcs_operator)
+    receive HTTP 403 on the simulated AMCS operator confirm endpoint.
+    """
+    import hmac as _hmac
+
+    if x_amcs_api_key is not None:
+        provided = x_amcs_api_key.strip()
+        if provided and _hmac.compare_digest(provided, config.AMCS_API_KEY):
+            return {
+                "id": 0,
+                "role": "amcs_operator",
+                "full_name": "AMCS Local Bridge",
+                "linked_entity_id": "DCS-KA-101",
+                "auth_type": "api_key",
+            }
+        raise HTTPException(status_code=401, detail="Invalid X-AMCS-API-Key header")
+
+    if not credentials or credentials.scheme.lower() != "bearer" or not credentials.credentials:
+        if not config.is_demo_controls_enabled():
+            raise HTTPException(
+                status_code=403,
+                detail="Demo/simulation controls are disabled; admin privileges required.",
+            )
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required. Please log in.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    current_user = get_current_user(credentials=credentials, db=db)
+    role = current_user.get("role")
+    if role == "admin":
+        return current_user
+    if not config.is_demo_controls_enabled():
+        raise HTTPException(
+            status_code=403,
+            detail="Demo/simulation controls are disabled; admin privileges required.",
+        )
+    if role != "amcs_operator":
+        raise HTTPException(
+            status_code=403,
+            detail="Only authenticated Milk Collection Center (amcs_operator) or admin accounts can perform this action.",
+        )
+    return current_user
+
+
 @router.post("/amcs-sync", status_code=201)
 def sync_amcs_collection(
     payload: Union[AmcsBatchSyncRequest, List[AmcsSyncEntry], AmcsSyncEntry],
     db: Session = Depends(get_db),
-    _operator: Dict[str, Any] = Depends(require_amcs_operator_or_api_key),
+    _operator: Dict[str, Any] = Depends(_require_amcs_sync_or_demo_admin),
 ):
     """
     AMCS computer / collection center operator sync endpoint.
@@ -2644,7 +2800,7 @@ def _ensure_multi_member_sample_pours(db: Session) -> None:
     if len(existing_fids) > 1:
         return
 
-    today = datetime.now()
+    today = _now_ist()
     today_str = today.strftime("%Y-%m-%d")
     yesterday = today - timedelta(days=1)
     yesterday_str = (
@@ -2818,7 +2974,18 @@ def _build_pours_payload(
         q = q.filter(func.upper(models.DairyCollectionLog.shift) == shift.strip().upper())
     if mine_only or (farmer_id and farmer_id.strip()):
         target_fid = (farmer_id.strip() if farmer_id and farmer_id.strip() else default_fid).upper()
-        q = q.filter(func.upper(models.DairyCollectionLog.farmer_id) == target_fid)
+        if target_fid == default_fid.strip().upper():
+            member_filter = or_(
+                func.upper(func.trim(models.DairyCollectionLog.farmer_id)) == target_fid,
+                models.DairyCollectionLog.farmer_id.is_(None),
+                func.trim(models.DairyCollectionLog.farmer_id) == "",
+                func.trim(models.DairyCollectionLog.farmer_id) == "-",
+            )
+        else:
+            member_filter = func.upper(func.trim(models.DairyCollectionLog.farmer_id)) == target_fid
+        q = q.filter(member_filter)
+    else:
+        member_filter = None
 
     logs = q.order_by(
         models.DairyCollectionLog.collection_date.desc(),
@@ -2838,22 +3005,32 @@ def _build_pours_payload(
         if item.get("farmer_id") and item["farmer_id"].strip() != "-"
     })
 
-    current_month = datetime.now().strftime("%Y-%m")
-    today_str = datetime.now().strftime("%Y-%m-%d")
-    mtd_logs = [l for l in logs if (l.collection_date or "").startswith(current_month)]
-    mtd_total = round(sum(l.total_amount for l in mtd_logs), 2)
-    mtd_litres = round(sum(l.litres for l in mtd_logs), 2)
+    current_month, today_str, month_start_str, next_month_start_str = _ist_month_bounds()
+    norm_date_expr = func.substr(func.trim(models.DairyCollectionLog.collection_date), 1, 10)
+    mtd_query = db.query(
+        func.coalesce(func.sum(models.DairyCollectionLog.total_amount), 0.0),
+        func.coalesce(func.sum(models.DairyCollectionLog.litres), 0.0),
+    ).filter(
+        or_(models.DairyCollectionLog.is_locked == True, models.DairyCollectionLog.is_locked.is_(None)),
+        norm_date_expr >= month_start_str,
+        norm_date_expr < next_month_start_str,
+    )
+    if member_filter is not None:
+        mtd_query = mtd_query.filter(member_filter)
+    mtd_row = mtd_query.first()
+    mtd_total = round(float((mtd_row[0] if mtd_row else 0.0) or 0.0), 2)
+    mtd_litres = round(float((mtd_row[1] if mtd_row else 0.0) or 0.0), 2)
     unsettled_logs = [l for l in logs if not l.settled_to_finance]
     unsettled_total = round(sum(l.total_amount for l in unsettled_logs), 2)
     unsettled_litres = round(sum(l.litres for l in unsettled_logs), 2)
 
     today_am_logs = [
         l for l in logs
-        if l.collection_date == today_str and (l.shift or "").strip().upper() == "AM"
+        if (l.collection_date or "").strip()[:10] == today_str and (l.shift or "").strip().upper() == "AM"
     ]
     today_pm_logs = [
         l for l in logs
-        if l.collection_date == today_str and (l.shift or "").strip().upper() == "PM"
+        if (l.collection_date or "").strip()[:10] == today_str and (l.shift or "").strip().upper() == "PM"
     ]
 
     return {
@@ -3082,7 +3259,7 @@ def issue_milk_yield_certificate(
             detail=f"No confirmed locked milk pours found for {member.farmer_id}. Confirm AMCS pours first.",
         )
 
-    today = datetime.now()
+    today = _now_ist()
     today_str = today.strftime("%Y-%m-%d")
     window_start_str = (today - timedelta(days=payload.period_days - 1)).strftime("%Y-%m-%d")
     window_pours = [
