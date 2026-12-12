@@ -4,6 +4,7 @@ Supports:
 - Seller inventory CRUD (/api/shop/inventory) for agri_shop & service_provider
 - Public farmer offer search (/api/catalog/search-offers) with strict Monthly Pass priority ranking
 """
+import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -381,4 +382,138 @@ def search_catalog_offers(
     return {
         "total": len(offers),
         "offers": offers,
+    }
+
+
+def _format_whatsapp_digits(phone: Optional[str]) -> Optional[str]:
+    digits = re.sub(r"\D", "", str(phone or ""))
+    if not digits:
+        return None
+    if len(digits) == 10:
+        return f"91{digits}"
+    return digits
+
+
+@router.get("/shops/match-for-scan")
+def match_shops_for_scan(
+    district: Optional[str] = Query(None, description="Farmer district (e.g., Hassan, Shivamogga)"),
+    recommended_input: Optional[str] = Query(None, description="Recommended treatment / molecule / input"),
+    query: Optional[str] = Query(None, description="Search query alias for recommended_input"),
+    crop: Optional[str] = Query(None, description="Optional crop name"),
+    limit: int = Query(10, ge=1, le=50),
+    db: Session = Depends(get_db),
+):
+    """
+    Match nearby verified Agri-Shops that stock treatments/inputs recommended by a Vision Scan or Voice Advisor.
+    Returns price, stock status, phone, and WhatsApp contact details.
+    """
+    search_text = (recommended_input or query or "").strip()
+    norm_district = (
+        demand_intelligence.normalize_district_name(district)
+        if district and district.strip().lower() not in ("", "all")
+        else None
+    )
+    canonical_crop = demand_intelligence.canonicalize_crop_name(crop) if crop and crop.strip() else None
+
+    # Extract meaningful search tokens from recommended_input / query (and canonical molecule if mapped)
+    mol_canon, inferred_cat = demand_intelligence.extract_recommended_molecule_or_product(
+        [search_text] if search_text else [],
+        fallback_text=search_text,
+    )
+    token_source = " ".join(p for p in (search_text, mol_canon or "") if p)
+    raw_tokens = [
+        tok for tok in demand_intelligence._tokenize_terms(token_source)
+        if tok not in demand_intelligence._GENERIC_INPUT_TOKENS and not tok.isdigit()
+    ]
+    # Also include generic tokens if no specific molecule token was extracted
+    if not raw_tokens and search_text:
+        raw_tokens = list(demand_intelligence._tokenize_terms(search_text))
+
+    # Build district match patterns (district + its known taluks)
+    district_terms: List[str] = []
+    if norm_district:
+        district_terms.append(norm_district.lower())
+        for taluk_key, (_t_name, d_name) in demand_intelligence.TALUK_TO_DISTRICT.items():
+            if d_name.lower() == norm_district.lower():
+                district_terms.append(taluk_key.lower())
+
+    rows = (
+        db.query(models.ShopInventoryItem, models.User)
+        .join(models.User, models.ShopInventoryItem.seller_user_id == models.User.id)
+        .filter(
+            models.User.role.in_(("agri_shop", "service_provider")),
+            models.User.is_verified == True,  # noqa: E712
+        )
+        .all()
+    )
+
+    now = utc_now()
+    scored: List[tuple] = []
+    for item, seller in rows:
+        seller_loc = (seller.village_or_city or "").lower()
+        seller_dist_norm = demand_intelligence.normalize_district_name(seller.village_or_city) or ""
+        if norm_district:
+            matches_dist = (
+                seller_dist_norm.lower() == norm_district.lower()
+                or any(dt in seller_loc for dt in district_terms)
+            )
+            if not matches_dist:
+                continue
+
+        item_blob = f"{item.item_name or ''} {item.brand_or_model or ''} {item.category or ''}".lower()
+        item_tokens = demand_intelligence._tokenize_terms(item_blob)
+
+        token_hits = 0
+        if raw_tokens:
+            token_hits = sum(1 for tok in raw_tokens if tok in item_tokens or tok in item_blob)
+            cat_match = bool(inferred_cat and (item.category or "").lower() == inferred_cat.lower())
+            if token_hits == 0 and not cat_match:
+                continue
+        elif inferred_cat and (item.category or "").lower() != inferred_cat.lower():
+            continue
+
+        stock = max(0, int(item.available_stock or 0))
+        out_of_stock = bool(item.is_out_of_stock or stock <= 0)
+        monthly_pass = is_monthly_pass_active(seller, now=now)
+        priority_tier = 0 if (not out_of_stock and monthly_pass) else (1 if not out_of_stock else 2)
+
+        wa_digits = _format_whatsapp_digits(seller.phone_number)
+        wa_url = f"https://wa.me/{wa_digits}" if wa_digits else None
+
+        match_entry = {
+            "shop_id": seller.id,
+            "shop_name": seller.full_name,
+            "seller_role": seller.role,
+            "linked_entity_id": seller.linked_entity_id,
+            "district": seller_dist_norm or seller.village_or_city or "Karnataka",
+            "location": seller.village_or_city,
+            "verified": bool(seller.is_verified),
+            "item_id": item.id,
+            "item_name": item.item_name,
+            "brand_or_model": item.brand_or_model,
+            "category": item.category,
+            "unit": item.unit,
+            "price_inr": float(item.selling_price_inr),
+            "selling_price_inr": float(item.selling_price_inr),
+            "mrp_inr": float(item.mrp_inr) if item.mrp_inr is not None else None,
+            "available_stock": stock,
+            "stock_status": "out_of_stock" if out_of_stock else "in_stock",
+            "in_stock": not out_of_stock,
+            "phone": seller.phone_number,
+            "phone_number": seller.phone_number,
+            "whatsapp_number": wa_digits or seller.phone_number,
+            "whatsapp_url": wa_url,
+            "is_monthly_pass": monthly_pass,
+        }
+        scored.append((priority_tier, -token_hits, float(item.selling_price_inr or 0.0), -stock, item.id, match_entry))
+
+    scored.sort(key=lambda e: (e[0], e[1], e[2], e[3], e[4]))
+    shops = [e[5] for e in scored[:limit]]
+
+    return {
+        "district": norm_district or "All Districts",
+        "recommended_input": search_text or None,
+        "crop": canonical_crop,
+        "total": len(shops),
+        "shops": shops,
     }

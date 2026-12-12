@@ -82,6 +82,44 @@ def _fetch_agmarknet_prices(commodity_name: str, state: str = "Karnataka", db: O
                 pass
 
 
+class SyncDailyRequest(BaseModel):
+    state: Optional[str] = "Karnataka"
+    limit: int = 500
+    records: Optional[List[Dict[str, Any]]] = None
+
+
+@router.post("/sync-daily")
+def sync_daily_agmarknet(
+    payload: Optional[SyncDailyRequest] = Body(default=None),
+    state: Optional[str] = Query("Karnataka", description="Indian state name"),
+    limit: int = Query(500, ge=1, le=1000),
+    x_cron_secret: Optional[str] = Header(default=None, alias="X-Cron-Secret"),
+    authorization: Optional[str] = Header(default=None, alias="Authorization"),
+    cron_secret: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    """
+    Secured daily cron trigger for Agmarknet 2.0 delta ingestion.
+    Protected by CRON_SECRET via X-Cron-Secret header, Authorization: Bearer token, or cron_secret query param.
+    """
+    from routers import alerts as alerts_router
+
+    alerts_router._verify_cron_secret(
+        x_cron_secret=x_cron_secret,
+        authorization=authorization,
+        cron_secret_query=cron_secret,
+    )
+    req = payload or SyncDailyRequest()
+    target_state = resolve_state(state=req.state or state or "Karnataka")
+    eff_limit = max(1, min(int(req.limit or limit or 500), 1000))
+    return agmarknet.sync_daily_delta(
+        db=db,
+        state=target_state,
+        limit=eff_limit,
+        records=req.records,
+    )
+
+
 @router.post("/sync-live")
 def sync_live_agmarknet(
     state: Optional[str] = Query("Karnataka", description="Indian state name"),

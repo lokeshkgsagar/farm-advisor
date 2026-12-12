@@ -844,6 +844,46 @@ def _map_whatsapp_template_language(language_code: Optional[str]) -> str:
     return raw
 
 
+def _sanitize_meta_template_param(raw_val: Optional[str], max_len: int = 120, fallback: str = "N/A") -> str:
+    """
+    Sanitize a Meta WhatsApp template body parameter so it never triggers #132000 / #132018 rejections:
+    - No newlines, carriage returns, or tabs
+    - No 4+ consecutive spaces (collapse all whitespace runs to single space)
+    - No URLs
+    - Non-empty and bounded to max_len
+    """
+    txt = str(raw_val or "")
+    txt = re.sub(r"https?://\S+", "", txt)
+    txt = re.sub(r"[\r\n\t]+", " ", txt)
+    txt = re.sub(r"\s{2,}", " ", txt).strip()
+    if not txt:
+        return fallback
+    return txt[:max_len].strip() or fallback
+
+
+def _is_farmer_profile_completed(
+    farmer: Optional[models.UserLocation],
+    wa_session: Optional[models.WhatsAppUserSession],
+) -> bool:
+    """
+    Return True when the farmer has a completed RTC/landholding profile
+    (either via WhatsApp onboarding COMPLETED/completed or via Web /api/profile/land[holding]).
+    """
+    sess_state = (wa_session.onboarding_state or "").strip().upper() if wa_session else ""
+    loc_step = (farmer.whatsapp_onboarding_step or "").strip().lower() if farmer else ""
+
+    if sess_state in ("AWAITING_LOCATION", "AWAITING_LANDHOLDING", "AWAITING_CROPS"):
+        return False
+    if loc_step.startswith("awaiting_"):
+        return False
+    if sess_state == "COMPLETED" or loc_step == "completed":
+        return True
+    if farmer is not None and not loc_step:
+        # Web-created profile via /api/profile/land or /api/profile/landholding
+        return True
+    return False
+
+
 def _build_whatsapp_alert_payload(
     recipient_phone: str,
     scheme_dict: Dict[str, Any],
@@ -887,10 +927,10 @@ def _build_whatsapp_alert_payload(
                 {
                     "type": "body",
                     "parameters": [
-                        {"type": "text", "text": title[:120]},
-                        {"type": "text", "text": alert_reason},
-                        {"type": "text", "text": deadline},
-                        {"type": "text", "text": pending_text[:200]},
+                        {"type": "text", "text": _sanitize_meta_template_param(title, 120, "Government Scheme")},
+                        {"type": "text", "text": _sanitize_meta_template_param(alert_reason, 60, "Closing Soon")},
+                        {"type": "text", "text": _sanitize_meta_template_param(deadline, 40, "Soon")},
+                        {"type": "text", "text": _sanitize_meta_template_param(pending_text, 200, "Aadhaar Card")},
                     ],
                 }
             ],
@@ -1292,6 +1332,8 @@ async def dispatch_whatsapp_alerts(
         phone = rec["phone"]
         farmer: Optional[models.UserLocation] = rec["farmer"]
         wa_session: Optional[models.WhatsAppUserSession] = rec["wa_session"]
+        if not _is_farmer_profile_completed(farmer, wa_session):
+            continue
         wa_state: Optional[models.WhatsAppUserState] = rec.get("wa_state") or (
             db.query(models.WhatsAppUserState)
             .filter(models.WhatsAppUserState.phone_number == phone)

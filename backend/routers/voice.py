@@ -2201,6 +2201,7 @@ async def voice_query(
                 lat=lat,
                 lon=lon,
                 location_name=(res.get("location") or {}).get("location_name") or location_name,
+                district=district,
                 user_id=user_id,
             )
         return res
@@ -2242,6 +2243,7 @@ async def text_query(req: TextQueryRequest, background_tasks: BackgroundTasks):
                 lat=req.lat,
                 lon=req.lon,
                 location_name=(res.get("location") or {}).get("location_name") or req.location_name,
+                district=req.district,
                 user_id=req.user_id,
             )
         return res
@@ -2283,6 +2285,7 @@ async def voice_query_alt(req: TextQueryRequest, background_tasks: BackgroundTas
                 lat=req.lat,
                 lon=req.lon,
                 location_name=(res.get("location") or {}).get("location_name") or req.location_name,
+                district=req.district,
                 user_id=req.user_id,
             )
         return res

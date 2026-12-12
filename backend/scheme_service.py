@@ -13,15 +13,37 @@ from sqlalchemy.orm.attributes import flag_modified
 from database import utc_now
 import models
 from eligibility_engine import (
+    ALL_OWNERSHIP_TYPES,
+    GUNTAS_PER_ACRE,
     VALID_OWNERSHIP_TYPES,
     VALID_SOCIAL_CATEGORIES,
     classify_farmer_category,
     compute_land_hectares,
+    derive_landholding_farmer_category,
     evaluate_scheme_eligibility,
 )
 
 
+def _compute_total_acres(rec: models.UserLocation) -> float:
+    acres = float(rec.land_acres or 0.0)
+    guntas = float(rec.land_guntas or 0.0)
+    return round(max(0.0, acres + guntas / GUNTAS_PER_ACRE), 4)
+
+
+def _to_landholding_ownership(raw_val: Optional[str]) -> str:
+    val = (raw_val or "sole_owner").strip().lower()
+    if val in ("sole_owner", "joint_holder", "tenant", "sharecropper"):
+        return val
+    if val == "joint_family":
+        return "joint_holder"
+    if val in ("lease_tenant", "landless"):
+        return "tenant"
+    return "sole_owner"
+
+
 def serialize_farmer_profile(rec: models.UserLocation) -> Dict[str, Any]:
+    total_acres = _compute_total_acres(rec)
+    raw_own = rec.rtc_ownership_type or "landless"
     return {
         "id": rec.id,
         "user_id": rec.user_id,
@@ -29,16 +51,28 @@ def serialize_farmer_profile(rec: models.UserLocation) -> Dict[str, Any]:
         "latitude": rec.latitude,
         "longitude": rec.longitude,
         "district": rec.district,
+        "taluk": rec.taluk,
+        "hobli": rec.hobli,
+        "village": rec.village,
         "state": rec.state,
         "location_name": rec.location_name,
         "language_code": rec.language_code,
         "language": rec.language_code,
-        "rtc_ownership_type": rec.rtc_ownership_type or "landless",
+        "rtc_ownership_type": raw_own,
+        "ownership_type": _to_landholding_ownership(raw_own),
+        "survey_number": rec.survey_number,
+        "hissa_number": rec.hissa_number,
         "land_acres": float(rec.land_acres or 0.0),
         "land_guntas": float(rec.land_guntas or 0.0),
+        "total_acres": total_acres,
         "land_hectares": float(rec.land_hectares or 0.0),
         "farmer_category": rec.farmer_category or "landless",
-        "has_fruits_id": bool(rec.has_fruits_id),
+        "landholding_farmer_category": derive_landholding_farmer_category(total_acres),
+        "irrigation_type": rec.irrigation_type,
+        "soil_type": rec.soil_type,
+        "has_fruits_id": bool(rec.has_fruits_id or rec.fruits_fid),
+        "fruits_fid": rec.fruits_fid,
+        "primary_crops": list(rec.primary_crops or []),
         "social_category": rec.social_category or "general",
         "whatsapp_onboarding_step": rec.whatsapp_onboarding_step,
         "updated_at": rec.updated_at.isoformat() if rec.updated_at else None,
@@ -94,6 +128,15 @@ def upsert_farmer_land_profile(
     whatsapp_onboarding_step: Optional[str] = None,
     state: Optional[str] = None,
     district: Optional[str] = None,
+    taluk: Optional[str] = None,
+    hobli: Optional[str] = None,
+    village: Optional[str] = None,
+    survey_number: Optional[str] = None,
+    hissa_number: Optional[str] = None,
+    irrigation_type: Optional[str] = None,
+    soil_type: Optional[str] = None,
+    fruits_fid: Optional[str] = None,
+    primary_crops: Optional[List[str]] = None,
     location_name: Optional[str] = None,
     latitude: Optional[float] = None,
     longitude: Optional[float] = None,
@@ -102,9 +145,9 @@ def upsert_farmer_land_profile(
 ) -> Dict[str, Any]:
     """Upsert farmer landholding & RTC profile, auto-computing hectares & farmer category."""
     ownership = (rtc_ownership_type or "").strip().lower()
-    if ownership not in VALID_OWNERSHIP_TYPES:
+    if ownership not in ALL_OWNERSHIP_TYPES:
         raise ValueError(
-            f"Invalid rtc_ownership_type '{rtc_ownership_type}'. Must be one of {VALID_OWNERSHIP_TYPES}."
+            f"Invalid rtc_ownership_type '{rtc_ownership_type}'. Must be one of {ALL_OWNERSHIP_TYPES}."
         )
 
     eff_social = (social_category or "general").strip().lower()
@@ -123,14 +166,36 @@ def upsert_farmer_land_profile(
     hectares = compute_land_hectares(acres, guntas)
     farmer_cat = classify_farmer_category(hectares)
 
+    clean_fid = fruits_fid.strip() if isinstance(fruits_fid, str) and fruits_fid.strip() else None
+    eff_has_fid = has_fruits_id if has_fruits_id is not None else (True if clean_fid else None)
+
     rec = find_farmer_profile(db, user_id=effective_id, phone_number=phone_number)
     if rec:
         if phone_number:
             rec.phone_number = phone_number.strip()
         if state:
             rec.state = state.strip()
-        if district:
-            rec.district = district.strip()
+        if district is not None:
+            rec.district = district.strip() or None
+        if taluk is not None:
+            rec.taluk = taluk.strip() or None
+        if hobli is not None:
+            rec.hobli = hobli.strip() or None
+        if village is not None:
+            rec.village = village.strip() or None
+        if survey_number is not None:
+            rec.survey_number = survey_number.strip() or None
+        if hissa_number is not None:
+            rec.hissa_number = hissa_number.strip() or None
+        if irrigation_type is not None:
+            rec.irrigation_type = irrigation_type.strip() or None
+        if soil_type is not None:
+            rec.soil_type = soil_type.strip() or None
+        if fruits_fid is not None:
+            rec.fruits_fid = clean_fid
+        if primary_crops is not None:
+            rec.primary_crops = list(primary_crops)
+            flag_modified(rec, "primary_crops")
         if location_name:
             rec.location_name = location_name.strip()
         if latitude is not None:
@@ -146,8 +211,8 @@ def upsert_farmer_land_profile(
         rec.land_guntas = guntas
         rec.land_hectares = hectares
         rec.farmer_category = farmer_cat
-        if has_fruits_id is not None:
-            rec.has_fruits_id = bool(has_fruits_id)
+        if eff_has_fid is not None:
+            rec.has_fruits_id = bool(eff_has_fid)
         if social_category is not None:
             rec.social_category = eff_social
         elif not rec.social_category:
@@ -163,6 +228,15 @@ def upsert_farmer_land_profile(
             longitude=float(longitude) if longitude is not None else 0.0,
             state=state.strip() if state else "Karnataka",
             district=district.strip() if district else None,
+            taluk=taluk.strip() if taluk else None,
+            hobli=hobli.strip() if hobli else None,
+            village=village.strip() if village else None,
+            survey_number=survey_number.strip() if survey_number else None,
+            hissa_number=hissa_number.strip() if hissa_number else None,
+            irrigation_type=irrigation_type.strip() if irrigation_type else None,
+            soil_type=soil_type.strip() if soil_type else None,
+            fruits_fid=clean_fid,
+            primary_crops=list(primary_crops) if primary_crops is not None else None,
             location_name=location_name.strip() if location_name else None,
             language_code=language_code,
             awaiting_language_choice=bool(awaiting_language_choice) if awaiting_language_choice is not None else False,
@@ -171,7 +245,7 @@ def upsert_farmer_land_profile(
             land_guntas=guntas,
             land_hectares=hectares,
             farmer_category=farmer_cat,
-            has_fruits_id=bool(has_fruits_id) if has_fruits_id is not None else False,
+            has_fruits_id=bool(eff_has_fid) if eff_has_fid is not None else False,
             social_category=eff_social,
             whatsapp_onboarding_step=whatsapp_onboarding_step,
             updated_at=utc_now(),
@@ -198,19 +272,56 @@ def get_farmer_eligible_schemes(
     if farmer_row:
         farmer_profile = serialize_farmer_profile(farmer_row)
     else:
-        farmer_profile = {
-            "user_id": effective_farmer_id,
-            "phone_number": phone_number,
-            "state": state or "Karnataka",
-            "rtc_ownership_type": "landless",
-            "land_acres": 0.0,
-            "land_guntas": 0.0,
-            "land_hectares": 0.0,
-            "farmer_category": "landless",
-            "has_fruits_id": False,
-            "social_category": "general",
-            "whatsapp_onboarding_step": None,
-        }
+        wa_session = None
+        if phone_number or effective_farmer_id:
+            wa_lookup = (phone_number or effective_farmer_id).strip()
+            wa_session = (
+                db.query(models.WhatsAppUserSession)
+                .filter(models.WhatsAppUserSession.phone_number == wa_lookup)
+                .first()
+            )
+        if wa_session and (wa_session.total_acres is not None or wa_session.ownership_type):
+            sess_acres = float(wa_session.total_acres or 0.0)
+            sess_ha = compute_land_hectares(sess_acres, 0.0)
+            sess_own = wa_session.ownership_type or "sole_owner"
+            farmer_profile = {
+                "user_id": effective_farmer_id,
+                "phone_number": wa_session.phone_number,
+                "state": state or "Karnataka",
+                "district": wa_session.district,
+                "village": wa_session.village,
+                "rtc_ownership_type": sess_own,
+                "ownership_type": _to_landholding_ownership(sess_own),
+                "land_acres": sess_acres,
+                "land_guntas": 0.0,
+                "total_acres": sess_acres,
+                "land_hectares": sess_ha,
+                "farmer_category": classify_farmer_category(sess_ha),
+                "landholding_farmer_category": derive_landholding_farmer_category(sess_acres),
+                "primary_crops": list(wa_session.primary_crops or []),
+                "has_fruits_id": False,
+                "social_category": "general",
+                "whatsapp_onboarding_step": (
+                    "completed" if wa_session.onboarding_state == "COMPLETED" else None
+                ),
+            }
+        else:
+            farmer_profile = {
+                "user_id": effective_farmer_id,
+                "phone_number": phone_number,
+                "state": state or "Karnataka",
+                "rtc_ownership_type": "landless",
+                "ownership_type": "tenant",
+                "land_acres": 0.0,
+                "land_guntas": 0.0,
+                "total_acres": 0.0,
+                "land_hectares": 0.0,
+                "farmer_category": "landless",
+                "landholding_farmer_category": "Marginal",
+                "has_fruits_id": False,
+                "social_category": "general",
+                "whatsapp_onboarding_step": None,
+            }
 
     q = db.query(models.Notification)
     cat_norm = (category or "all").lower().strip()

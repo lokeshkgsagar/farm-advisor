@@ -18,7 +18,7 @@ import logging
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 import database
@@ -244,6 +244,9 @@ DISTRICT_ALIASES: Dict[str, str] = {
     "uttara kannada": "Uttara Kannada",
     "chikkamagaluru": "Chikkamagaluru",
     "chikmagalur": "Chikkamagaluru",
+    "chickmagalur": "Chikkamagaluru",
+    "sagar": "Shivamogga",
+    "sagara": "Shivamogga",
     "kodagu": "Kodagu",
     "coorg": "Kodagu",
     "kolar": "Kolar",
@@ -291,6 +294,23 @@ def normalize_district_name(raw_district: Optional[str]) -> Optional[str]:
     cleaned = raw_district.replace(" District", "").replace(" district", "").strip()
     if not cleaned:
         return None
+    state_names = {
+        "karnataka", "maharashtra", "tamil nadu", "telangana",
+        "andhra pradesh", "kerala", "india",
+    }
+    if "," in cleaned:
+        parts = [p.strip() for p in cleaned.split(",") if p.strip()]
+        non_state = [p for p in parts if p.lower() not in state_names]
+        for p in non_state:
+            low_p = p.lower()
+            if low_p in DISTRICT_ALIASES:
+                return DISTRICT_ALIASES[low_p]
+        for p in non_state:
+            low_p = p.lower()
+            if low_p in TALUK_TO_DISTRICT:
+                return TALUK_TO_DISTRICT[low_p][1]
+        if non_state:
+            cleaned = non_state[-1]
     low = cleaned.lower()
     if low in DISTRICT_ALIASES:
         return DISTRICT_ALIASES[low]
@@ -915,7 +935,13 @@ def get_demand_radar(
     lookback_start = min(window_start, prior_30d_start)
     query = db.query(models.AgriDemandSignal).filter(models.AgriDemandSignal.created_at >= lookback_start)
     if norm_district:
-        query = query.filter(func.lower(models.AgriDemandSignal.district) == norm_district.lower())
+        dist_low = norm_district.lower()
+        query = query.filter(
+            or_(
+                func.lower(models.AgriDemandSignal.district) == dist_low,
+                func.lower(models.AgriDemandSignal.district).like(f"{dist_low},%"),
+            )
+        )
     if clean_taluk:
         query = query.filter(func.lower(models.AgriDemandSignal.taluk) == clean_taluk.lower())
 
@@ -969,11 +995,12 @@ def get_demand_radar(
         in_trailing_7d = created >= trailing_7d_start
         in_prior_30d = prior_30d_start <= created < trailing_7d_start
 
-        dist_label = row.district or norm_district or "All Districts"
+        norm_row_dist = normalize_district_name(row.district) if row.district else None
+        dist_label = norm_row_dist or norm_district or "All Districts"
         if in_window:
             total_window_signals += 1
-            if row.district:
-                available_districts[row.district] += 1
+            if norm_row_dist:
+                available_districts[norm_row_dist] += 1
 
         # 1. Outbreak / Crop Issue Cluster bucket
         if row.detected_issue_or_topic:
@@ -1142,9 +1169,12 @@ def get_demand_radar(
     )
 
     total_privacy = _apply_privacy_count(total_window_signals)
-    surging_outbreaks_count = sum(1 for o in top_crop_outbreaks if o["is_surging"])
-    restock_count = sum(1 for r in stock_recommendations if r["stock_status"] != "in_stock")
-    in_stock_high_demand_count = sum(1 for r in stock_recommendations if r["stock_status"] == "in_stock")
+    rising_outbreaks_7d = [o for o in top_crop_outbreaks if o["is_surging"]]
+    restock_recommended = [r for r in stock_recommendations if r["stock_status"] != "in_stock"]
+    in_stock_high_demand = [r for r in stock_recommendations if r["stock_status"] == "in_stock"]
+    surging_outbreaks_count = len(rising_outbreaks_7d)
+    restock_count = len(restock_recommended)
+    in_stock_high_demand_count = len(in_stock_high_demand)
 
     return {
         "district": norm_district or "All Districts",
@@ -1164,6 +1194,9 @@ def get_demand_radar(
         },
         "available_districts": [d for d, _ in available_districts.most_common(20)],
         "top_crop_outbreaks": top_crop_outbreaks[:15],
+        "rising_outbreaks_7d": rising_outbreaks_7d[:15],
         "top_searched_inputs": top_searched_inputs[:15],
         "stock_recommendations": stock_recommendations,
+        "restock_recommended": restock_recommended,
+        "in_stock_high_demand": in_stock_high_demand,
     }

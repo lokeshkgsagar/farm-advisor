@@ -722,17 +722,31 @@ def get_eligible_schemes(
     category: str = Query("all", description="all, training/fellowships, subsidies, insurance, relief/drought"),
     language: str = Query("en-IN"),
     db: Session = Depends(get_db),
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_current_user),
 ):
     """
-    Evaluate all schemes in SQLite against the farmer's RTC & landholding profile,
+    Evaluate all schemes in SQLite/PostgreSQL against the farmer's RTC & landholding profile,
     returning eligibility flags, ineligibility reasons, capped benefit estimates,
     application window status badges, and persisted document checklists.
     """
-    effective_farmer_id = (user_id or farmer_id or phone_number or "default_farmer").strip()
+    auth_fallback_id = ""
+    auth_phone = None
+    if current_user and current_user.get("role") == "farmer":
+        auth_fallback_id = (
+            (current_user.get("linked_entity_id") or "").strip()
+            or (current_user.get("phone_number") or "").strip()
+            or str(current_user.get("id") or "").strip()
+        )
+        auth_phone = (current_user.get("phone_number") or "").strip() or None
+
+    effective_farmer_id = (
+        user_id or farmer_id or phone_number or auth_fallback_id or "default_farmer"
+    ).strip()
+    eff_phone = phone_number or (auth_phone if not (user_id or farmer_id) else None)
     result = get_farmer_eligible_schemes(
         db=db,
         user_id=effective_farmer_id,
-        phone_number=phone_number,
+        phone_number=eff_phone,
         state=state,
         category=category,
     )

@@ -554,7 +554,18 @@ GREETING_TRIGGERS = {
     "hi", "hello", "namaskara", "namaste", "reset", "update profile",
     "start", "hey", "ನಮಸ್ಕಾರ", "नमस्ते",
 }
-PROFILE_ONBOARDING_TRIGGERS = {"profile", "land", "schemes", "scheme", "rtc", "my profile", "my schemes"}
+PROFILE_ONBOARDING_TRIGGERS = {
+    "profile", "land", "schemes", "scheme", "rtc", "register",
+    "my profile", "my schemes", "ಯೋಜನೆ", "ಪ್ರೊಫೈಲ್", "ಪಹಣಿ",
+}
+RTC_3STEP_TRIGGERS = {
+    "profile", "rtc", "schemes", "register",
+    "my profile", "ಯೋಜನೆ", "ಪ್ರೊಫೈಲ್", "ಪಹಣಿ",
+}
+RTC_3STEP_RESTART_TRIGGERS = {
+    "profile", "rtc", "register", "update profile", "my profile",
+    "ಪ್ರೊಫೈಲ್", "ಪಹಣಿ",
+}
 
 STATE_TO_LANGUAGE = dict(language_config.STATE_DEFAULT_LANGUAGE)
 
@@ -1282,10 +1293,15 @@ def _update_whatsapp_user_session(
     *,
     language_code: Optional[str] = None,
     district: Optional[str] = None,
+    village: Optional[str] = None,
+    onboarding_state: Optional[str] = None,
+    total_acres: Optional[float] = None,
+    ownership_type: Optional[str] = None,
+    primary_crops: Optional[List[str]] = None,
     last_scan_mode: Optional[str] = None,
     last_scan_summary: Optional[str] = None,
 ) -> None:
-    """Persist language, district, or scan summary updates on WhatsAppUserSession."""
+    """Persist language, district, onboarding state, RTC fields, or scan summary updates on WhatsAppUserSession."""
     norm_phone = str(phone_number)[:32]
     db = database.SessionLocal()
     try:
@@ -1299,6 +1315,7 @@ def _update_whatsapp_user_session(
                 phone_number=norm_phone,
                 language_code=(language_code or "kn").strip()[:16] or "kn",
                 district=district.strip()[:100] if isinstance(district, str) and district.strip() else None,
+                onboarding_state=onboarding_state or "IDLE",
             )
             db.add(row)
 
@@ -1311,6 +1328,18 @@ def _update_whatsapp_user_session(
             row.language_code = language_code.strip()[:16]
         if isinstance(district, str) and district.strip():
             row.district = district.strip()[:100]
+        if village is not None:
+            row.village = village.strip()[:150] if isinstance(village, str) and village.strip() else None
+        if onboarding_state is not None:
+            row.onboarding_state = onboarding_state[:32]
+        if total_acres is not None:
+            row.total_acres = float(total_acres)
+        if ownership_type is not None:
+            row.ownership_type = ownership_type[:50]
+        if primary_crops is not None:
+            from sqlalchemy.orm.attributes import flag_modified
+            row.primary_crops = list(primary_crops)
+            flag_modified(row, "primary_crops")
         if last_scan_summary is not None:
             row.last_scan_mode = (last_scan_mode or "crop")[:32]
             row.last_scan_summary = last_scan_summary
@@ -1742,6 +1771,13 @@ async def _handle_fruits_id_step(
         )
     finally:
         db.close()
+
+    _update_whatsapp_user_session(
+        from_number,
+        onboarding_state="COMPLETED",
+        total_acres=float(profile.get("total_acres") or 0.0),
+        ownership_type=profile.get("ownership_type") or profile.get("rtc_ownership_type"),
+    )
 
     reply_text = _format_onboarding_schemes_summary(profile, eligible_result)
     voice_summary = _format_onboarding_schemes_voice_summary(
@@ -2720,6 +2756,544 @@ async def _handle_rtc_image_in_land_extent_step(
     return res
 
 
+KANNADA_DISTRICT_MAP: Dict[str, str] = {
+    "ಹಾಸನ": "Hassan",
+    "ಶಿವಮೊಗ್ಗ": "Shivamogga",
+    "ಮೈಸೂರು": "Mysuru",
+    "ಬೆಳಗಾವಿ": "Belagavi",
+    "ಕಲಬುರಗಿ": "Kalaburagi",
+    "ಬಳ್ಳಾರಿ": "Ballari",
+    "ತುಮಕೂರು": "Tumakuru",
+    "ಚಿಕ್ಕಮಗಳೂರು": "Chikkamagaluru",
+    "ಮಂಡ್ಯ": "Mandya",
+    "ದಾವಣಗೆರೆ": "Davanagere",
+    "ಧಾರವಾಡ": "Dharwad",
+    "ಹುಬ್ಬಳ್ಳಿ": "Dharwad",
+    "ಬೆಂಗಳೂರು": "Bengaluru Urban",
+    "ಕೊಡಗು": "Kodagu",
+    "ಉಡುಪಿ": "Udupi",
+    "ಕೋಲಾರ": "Kolar",
+    "ಸಾಗರ": "Shivamogga",
+}
+
+RTC_3STEP_PROMPTS = {
+    "kn-IN": {
+        "ask_location": (
+            "🌾 *ರೈತರ RTC / ಯೋಜನೆ ಪ್ರೊಫೈಲ್ ನೋಂದಣಿ (ಹಂತ 1/3)*\n\n"
+            "ದಯವಿಟ್ಟು ನಿಮ್ಮ *ಜಿಲ್ಲೆ ಮತ್ತು ಗ್ರಾಮ/ತಾಲ್ಲೂಕಿನ ಹೆಸರನ್ನು* ತಿಳಿಸಿ "
+            "(ಉದಾ: `Hassan, Belur` ಅಥವಾ `ಹಾಸನ, ಬೇಲೂರು`)."
+        ),
+        "ask_landholding": (
+            "📍 ಸ್ಥಳ ಉಳಿಸಲಾಗಿದೆ: *{loc}*\n\n"
+            "📏 *ಹಂತ 2/3: ಜಮೀನಿನ ವಿಸ್ತೀರ್ಣ ಮತ್ತು ಮಾಲೀಕತ್ವ*\n"
+            "ನಿಮ್ಮ ಬಳಿ ಎಷ್ಟು *ಎಕರೆ* ಜಮೀನು ಇದೆ ಮತ್ತು ಮಾಲೀಕತ್ವದ ವಿಧ ಯಾವುದು (*ಸ್ವಂತ / ಜಂಟಿ / ಗೇಣಿ*)?\n"
+            "ಉದಾ: `2.5 acres sole` ಅಥವಾ `3 ಎಕರೆ ಜಂಟಿ` ಅಥವಾ `1.5 acres tenant`."
+        ),
+        "retry_landholding": (
+            "📏 ದಯವಿಟ್ಟು ನಿಮ್ಮ ಜಮೀನಿನ *ಎಕರೆ* ಮತ್ತು *ಮಾಲೀಕತ್ವದ ವಿಧ* (ಸ್ವಂತ / ಜಂಟಿ / ಗೇಣಿ) ತಿಳಿಸಿ.\n"
+            "ಉದಾ: `2.5 acres sole` ಅಥವಾ `3 ಎಕರೆ ಸ್ವಂತ`."
+        ),
+        "ask_crops": (
+            "✅ ಜಮೀನು ದಾಖಲಾಗಿದೆ: *{acres:g} ಎಕರೆ* ({ownership})\n\n"
+            "🌱 *ಹಂತ 3/3: ಮುಖ್ಯ ಬೆಳೆಗಳು*\n"
+            "ನೀವು ಬೆಳೆಯುವ *ಮುಖ್ಯ ಬೆಳೆಗಳನ್ನು* ತಿಳಿಸಿ (ಉದಾ: `ಅಡಿಕೆ, ಭತ್ತ` ಅಥವಾ `Areca Nut, Paddy`)."
+        ),
+        "retry_crops": (
+            "🌱 ದಯವಿಟ್ಟು ನೀವು ಬೆಳೆಯುವ *ಮುಖ್ಯ ಬೆಳೆಗಳ ಹೆಸರನ್ನು* ಟೈಪ್ ಮಾಡಿ "
+            "(ಉದಾ: `ಅಡಿಕೆ, ಭತ್ತ` ಅಥವಾ `Areca Nut, Paddy`)."
+        ),
+        "completed": (
+            "🎉 *ನಿಮ್ಮ RTC ಪ್ರೊಫೈಲ್ ಪೂರ್ಣಗೊಂಡಿದೆ!*\n"
+            "• *ಸ್ಥಳ:* {loc}\n"
+            "• *ಜಮೀನು:* {acres:g} ಎಕರೆ ({category})\n"
+            "• *ಮಾಲೀಕತ್ವ:* {ownership}\n"
+            "• *ಬೆಳೆಗಳು:* {crops}\n"
+            "• *ಅರ್ಹ ಯೋಜನೆಗಳು:* {elig_count}\n\n"
+            "{top_schemes_text}"
+        ),
+    },
+    "en-IN": {
+        "ask_location": (
+            "🌾 *Farmer RTC & Scheme Profile Setup (Step 1/3)*\n\n"
+            "Please reply with your *District and Village/Taluk* "
+            "(e.g., `Hassan, Belur` or share a WhatsApp Location pin)."
+        ),
+        "ask_landholding": (
+            "📍 Location saved: *{loc}*\n\n"
+            "📏 *Step 2/3: Land Acreage & Ownership Type*\n"
+            "Please share your *total acres* and *ownership type* (*Sole / Joint / Tenant*).\n"
+            "Example: `2.5 acres sole`, `4 acres joint`, or `1.5 acres tenant`."
+        ),
+        "retry_landholding": (
+            "📏 Could not read your acreage. Please reply with *acres* and *ownership* (Sole / Joint / Tenant).\n"
+            "Example: `2.5 acres sole` or `3 acres joint`."
+        ),
+        "ask_crops": (
+            "✅ Land saved: *{acres:g} acres* ({ownership})\n\n"
+            "🌱 *Step 3/3: Primary Crops*\n"
+            "What are your *primary crops*? (e.g., `Areca Nut, Paddy` or `Maize, Tomato`)."
+        ),
+        "retry_crops": (
+            "🌱 Please reply with at least one *primary crop* (e.g., `Areca Nut, Paddy`)."
+        ),
+        "completed": (
+            "🎉 *Your RTC Profile is Complete!*\n"
+            "• *Location:* {loc}\n"
+            "• *Landholding:* {acres:g} acres ({category})\n"
+            "• *Ownership:* {ownership}\n"
+            "• *Primary Crops:* {crops}\n"
+            "• *Eligible Schemes Matched:* {elig_count}\n\n"
+            "{top_schemes_text}"
+        ),
+    },
+}
+
+
+def _resolve_3step_lang(text: Optional[str], session_lang: Optional[str], farmer_lang: Optional[str]) -> str:
+    txt = (text or "").strip()
+    if txt and any("\u0c80" <= ch <= "\u0cff" for ch in txt):
+        return "kn-IN"
+    low = txt.lower()
+    if low in ("profile", "rtc", "schemes", "register", "my profile", "update profile"):
+        if farmer_lang and farmer_lang.startswith("kn"):
+            return "kn-IN"
+        return "en-IN"
+    cand = farmer_lang or session_lang or "en-IN"
+    norm = language_config.normalize_language_code(cand, default="en-IN")
+    return "kn-IN" if norm.startswith("kn") else "en-IN"
+
+
+def _parse_3step_district_village(raw_text: str) -> Tuple[Optional[str], Optional[str]]:
+    cleaned = re.sub(
+        r"^(my\s+(village|district|location|place)\s*(is|:)?\s*|from\s+|i\s+am\s+from\s+)",
+        "",
+        (raw_text or "").strip(),
+        flags=re.IGNORECASE,
+    ).strip()
+    if not cleaned:
+        return None, None
+
+    parts = [p.strip() for p in re.split(r"[,/|\-]+", cleaned) if p.strip()]
+    parts = [p for p in parts if p.lower() not in ("karnataka", "india", "district", "taluk", "village")]
+    if not parts:
+        return None, None
+
+    def _match_direct_dist(tok: str) -> Optional[str]:
+        t = tok.strip()
+        if t in KANNADA_DISTRICT_MAP:
+            return KANNADA_DISTRICT_MAP[t]
+        low = t.lower()
+        if low in demand_intelligence.DISTRICT_ALIASES:
+            return demand_intelligence.DISTRICT_ALIASES[low]
+        return None
+
+    def _match_taluk(tok: str) -> Optional[Tuple[str, str]]:
+        low = tok.strip().lower()
+        return demand_intelligence.TALUK_TO_DISTRICT.get(low)
+
+    district: Optional[str] = None
+    village: Optional[str] = None
+
+    if len(parts) == 1:
+        direct = _match_direct_dist(parts[0])
+        taluk_pair = _match_taluk(parts[0])
+        if direct:
+            district = direct
+        elif taluk_pair:
+            village, district = taluk_pair
+        else:
+            norm = demand_intelligence.normalize_district_name(parts[0])
+            district = norm or parts[0].title()
+    else:
+        d_first = _match_direct_dist(parts[0])
+        d_last = _match_direct_dist(parts[-1])
+        if d_last and not d_first:
+            district = d_last
+            village = parts[0]
+        elif d_first and not d_last:
+            district = d_first
+            village = parts[-1]
+        elif d_last:
+            district = d_last
+            village = parts[0]
+        else:
+            t_first = _match_taluk(parts[0])
+            t_last = _match_taluk(parts[-1])
+            if t_first:
+                village, district = t_first
+            elif t_last:
+                village, district = t_last
+            else:
+                district = parts[0].title()
+                village = parts[-1]
+
+    return district, village
+
+
+def _parse_3step_landholding(raw_text: str) -> Tuple[Optional[float], Optional[str]]:
+    txt = (raw_text or "").strip()
+    if not txt:
+        return None, None
+    low = txt.lower()
+
+    # Ownership detection
+    ownership: Optional[str] = None
+    if any(k in low for k in ("joint_holder", "joint_family", "joint", "ಜಂಟಿ")):
+        ownership = "joint_holder"
+    elif any(k in low for k in ("sharecropper", "share", "ಪಾಲು")):
+        ownership = "sharecropper"
+    elif any(k in low for k in ("tenant", "lease_tenant", "lease", "rent", "ಗೇಣಿ", "ಗುತ್ತಿಗೆ")):
+        ownership = "tenant"
+    elif any(k in low for k in ("sole_owner", "sole", "owner", "own", "ಸ್ವಂತ", "ಏಕ")):
+        ownership = "sole_owner"
+
+    # Acreage detection (acres + guntas or plain float)
+    kn_ac = re.search(r"(\d+(?:\.\d+)?)\s*(?:ಎಕರೆ|acre|acres|ac)\b", low)
+    kn_gu = re.search(r"(\d+(?:\.\d+)?)\s*(?:ಗುಂಟೆ|gunta|guntas|guntha)\b", low)
+    acres: Optional[float] = None
+    if kn_ac or kn_gu:
+        ac_val = float(kn_ac.group(1)) if kn_ac else 0.0
+        gu_val = float(kn_gu.group(1)) if kn_gu else 0.0
+        acres = round(ac_val + gu_val / 40.0, 4)
+    else:
+        parsed_area = _regex_parse_land_area(txt)
+        if parsed_area.get("acres", 0.0) > 0 or parsed_area.get("guntas", 0.0) > 0:
+            acres = round(float(parsed_area["acres"]) + float(parsed_area["guntas"]) / 40.0, 4)
+        else:
+            num_m = re.search(r"(\d+(?:\.\d+)?)", low)
+            if num_m:
+                acres = round(float(num_m.group(1)), 4)
+
+    if acres is None:
+        return None, ownership
+    return max(0.0, acres), (ownership or "sole_owner")
+
+
+def _parse_3step_crops(raw_text: str) -> List[str]:
+    cleaned = (raw_text or "").strip()
+    if not cleaned:
+        return []
+    tokens = [
+        p.strip()
+        for p in re.split(r"[,;\n]+|\band\b|\bಮತ್ತು\b", cleaned, flags=re.IGNORECASE)
+        if p and p.strip()
+    ]
+    crops: List[str] = []
+    seen = set()
+    for tok in tokens:
+        canon = demand_intelligence.canonicalize_crop_name(tok)
+        label = canon or re.sub(r"\s+", " ", tok).strip(" .").title()
+        if label and len(label) >= 2 and label.lower() not in seen:
+            seen.add(label.lower())
+            crops.append(label)
+    return crops
+
+
+async def _start_rtc_3step_onboarding(
+    from_number: str,
+    dry_run: bool,
+    trigger_text: str = "",
+    preferred_lang: Optional[str] = None,
+) -> Dict[str, Any]:
+    lang = preferred_lang or _resolve_3step_lang(trigger_text, None, None)
+    short_lang = lang.split("-")[0].lower()
+
+    db = database.SessionLocal()
+    try:
+        existing = scheme_service.find_farmer_profile(db, user_id=from_number, phone_number=from_number)
+        scheme_service.upsert_farmer_land_profile(
+            db=db,
+            user_id=from_number,
+            phone_number=from_number,
+            rtc_ownership_type=existing.rtc_ownership_type if existing else "sole_owner",
+            land_acres=existing.land_acres if existing else 0.0,
+            land_guntas=existing.land_guntas if existing else 0.0,
+            has_fruits_id=existing.has_fruits_id if existing else False,
+            social_category=existing.social_category if existing else "general",
+            language_code=lang,
+            whatsapp_onboarding_step="awaiting_location",
+        )
+    finally:
+        db.close()
+
+    _update_whatsapp_user_session(
+        from_number,
+        language_code=short_lang,
+        onboarding_state="AWAITING_LOCATION",
+    )
+    prompt_text = RTC_3STEP_PROMPTS.get(lang, RTC_3STEP_PROMPTS["en-IN"])["ask_location"]
+    audio_b64 = await _send_voice_note_text(from_number, prompt_text, lang, dry_run=dry_run)
+    send_status = await _deliver_text(from_number, prompt_text, dry_run)
+    res: Dict[str, Any] = {
+        "onboarding": "rtc_3step_location",
+        "onboarding_state": "AWAITING_LOCATION",
+        "whatsapp_onboarding_step": "awaiting_location",
+        "language": lang,
+        "reply_text": prompt_text,
+        "send_status": send_status,
+    }
+    if audio_b64:
+        res["reply_audio_base64"] = audio_b64
+        res["voice"] = True
+    return res
+
+
+async def _handle_rtc_3step_location(
+    from_number: str,
+    location_text: Optional[str] = None,
+    lat: Optional[float] = None,
+    lon: Optional[float] = None,
+    loc_label: Optional[str] = None,
+    dry_run: bool = False,
+    session_lang: Optional[str] = None,
+) -> Dict[str, Any]:
+    lang = _resolve_3step_lang(location_text or loc_label, session_lang, None)
+    short_lang = lang.split("-")[0].lower()
+
+    district: Optional[str] = None
+    village: Optional[str] = None
+    if lat is not None and lon is not None:
+        district, _st = await _reverse_geocode_nominatim(float(lat), float(lon))
+        if loc_label:
+            d2, v2 = _parse_3step_district_village(loc_label)
+            district = d2 or district
+            village = v2
+    else:
+        district, village = _parse_3step_district_village(location_text or "")
+
+    if not district:
+        prompt_text = RTC_3STEP_PROMPTS.get(lang, RTC_3STEP_PROMPTS["en-IN"])["ask_location"]
+        send_status = await _deliver_text(from_number, prompt_text, dry_run)
+        return {
+            "onboarding": "rtc_3step_location_retry",
+            "onboarding_state": "AWAITING_LOCATION",
+            "whatsapp_onboarding_step": "awaiting_location",
+            "language": lang,
+            "reply_text": prompt_text,
+            "send_status": send_status,
+        }
+
+    loc_display = f"{village}, {district}" if village and village.lower() != district.lower() else district
+    if lat is None or lon is None:
+        lat, lon = _resolve_lat_lon_from_place(district, "Karnataka")
+
+    db = database.SessionLocal()
+    try:
+        existing = scheme_service.find_farmer_profile(db, user_id=from_number, phone_number=from_number)
+        scheme_service.upsert_farmer_land_profile(
+            db=db,
+            user_id=from_number,
+            phone_number=from_number,
+            rtc_ownership_type=existing.rtc_ownership_type if existing else "sole_owner",
+            land_acres=existing.land_acres if existing else 0.0,
+            land_guntas=existing.land_guntas if existing else 0.0,
+            has_fruits_id=existing.has_fruits_id if existing else False,
+            social_category=existing.social_category if existing else "general",
+            state="Karnataka",
+            district=district,
+            village=village,
+            location_name=f"{loc_display}, Karnataka",
+            latitude=lat,
+            longitude=lon,
+            language_code=lang,
+            whatsapp_onboarding_step="awaiting_landholding",
+        )
+    finally:
+        db.close()
+
+    _update_whatsapp_user_session(
+        from_number,
+        language_code=short_lang,
+        district=district,
+        village=village,
+        onboarding_state="AWAITING_LANDHOLDING",
+    )
+
+    prompt_text = RTC_3STEP_PROMPTS.get(lang, RTC_3STEP_PROMPTS["en-IN"])["ask_landholding"].format(loc=loc_display)
+    audio_b64 = await _send_voice_note_text(from_number, prompt_text, lang, dry_run=dry_run)
+    send_status = await _deliver_text(from_number, prompt_text, dry_run)
+    res: Dict[str, Any] = {
+        "onboarding": "rtc_3step_landholding",
+        "onboarding_state": "AWAITING_LANDHOLDING",
+        "whatsapp_onboarding_step": "awaiting_landholding",
+        "district": district,
+        "village": village,
+        "language": lang,
+        "reply_text": prompt_text,
+        "send_status": send_status,
+    }
+    if audio_b64:
+        res["reply_audio_base64"] = audio_b64
+        res["voice"] = True
+    return res
+
+
+async def _handle_rtc_3step_landholding(
+    from_number: str,
+    raw_input: str,
+    dry_run: bool = False,
+    session_lang: Optional[str] = None,
+) -> Dict[str, Any]:
+    lang = _resolve_3step_lang(raw_input, session_lang, None)
+    short_lang = lang.split("-")[0].lower()
+
+    acres, ownership = _parse_3step_landholding(raw_input)
+    if acres is None or ownership is None:
+        prompt_text = RTC_3STEP_PROMPTS.get(lang, RTC_3STEP_PROMPTS["en-IN"])["retry_landholding"]
+        send_status = await _deliver_text(from_number, prompt_text, dry_run)
+        return {
+            "onboarding": "rtc_3step_landholding_retry",
+            "onboarding_state": "AWAITING_LANDHOLDING",
+            "whatsapp_onboarding_step": "awaiting_landholding",
+            "language": lang,
+            "reply_text": prompt_text,
+            "send_status": send_status,
+        }
+
+    db = database.SessionLocal()
+    try:
+        existing = scheme_service.find_farmer_profile(db, user_id=from_number, phone_number=from_number)
+        profile = scheme_service.upsert_farmer_land_profile(
+            db=db,
+            user_id=from_number,
+            phone_number=from_number,
+            rtc_ownership_type=ownership,
+            land_acres=acres,
+            land_guntas=0.0,
+            has_fruits_id=existing.has_fruits_id if existing else False,
+            social_category=existing.social_category if existing else "general",
+            language_code=lang,
+            whatsapp_onboarding_step="awaiting_crops",
+        )
+    finally:
+        db.close()
+
+    _update_whatsapp_user_session(
+        from_number,
+        language_code=short_lang,
+        onboarding_state="AWAITING_CROPS",
+        total_acres=acres,
+        ownership_type=ownership,
+    )
+
+    own_display = ownership.replace("_", " ").title()
+    prompt_text = RTC_3STEP_PROMPTS.get(lang, RTC_3STEP_PROMPTS["en-IN"])["ask_crops"].format(
+        acres=acres,
+        ownership=own_display,
+    )
+    audio_b64 = await _send_voice_note_text(from_number, prompt_text, lang, dry_run=dry_run)
+    send_status = await _deliver_text(from_number, prompt_text, dry_run)
+    res: Dict[str, Any] = {
+        "onboarding": "rtc_3step_crops",
+        "onboarding_state": "AWAITING_CROPS",
+        "whatsapp_onboarding_step": "awaiting_crops",
+        "total_acres": acres,
+        "ownership_type": ownership,
+        "profile": profile,
+        "language": lang,
+        "reply_text": prompt_text,
+        "send_status": send_status,
+    }
+    if audio_b64:
+        res["reply_audio_base64"] = audio_b64
+        res["voice"] = True
+    return res
+
+
+async def _handle_rtc_3step_crops(
+    from_number: str,
+    raw_input: str,
+    dry_run: bool = False,
+    session_lang: Optional[str] = None,
+) -> Dict[str, Any]:
+    lang = _resolve_3step_lang(raw_input, session_lang, None)
+    short_lang = lang.split("-")[0].lower()
+
+    crops = _parse_3step_crops(raw_input)
+    if not crops:
+        prompt_text = RTC_3STEP_PROMPTS.get(lang, RTC_3STEP_PROMPTS["en-IN"])["retry_crops"]
+        send_status = await _deliver_text(from_number, prompt_text, dry_run)
+        return {
+            "onboarding": "rtc_3step_crops_retry",
+            "onboarding_state": "AWAITING_CROPS",
+            "whatsapp_onboarding_step": "awaiting_crops",
+            "language": lang,
+            "reply_text": prompt_text,
+            "send_status": send_status,
+        }
+
+    db = database.SessionLocal()
+    try:
+        existing = scheme_service.find_farmer_profile(db, user_id=from_number, phone_number=from_number)
+        profile = scheme_service.upsert_farmer_land_profile(
+            db=db,
+            user_id=from_number,
+            phone_number=from_number,
+            rtc_ownership_type=existing.rtc_ownership_type if existing else "sole_owner",
+            land_acres=existing.land_acres if existing else 0.0,
+            land_guntas=existing.land_guntas if existing else 0.0,
+            has_fruits_id=existing.has_fruits_id if existing else False,
+            social_category=existing.social_category if existing else "general",
+            primary_crops=crops,
+            language_code=lang,
+            whatsapp_onboarding_step="completed",
+        )
+        eligible_result = scheme_service.get_farmer_eligible_schemes(
+            db=db,
+            user_id=from_number,
+            phone_number=from_number,
+            state=existing.state if (existing and existing.state) else "Karnataka",
+        )
+    finally:
+        db.close()
+
+    _update_whatsapp_user_session(
+        from_number,
+        language_code=short_lang,
+        onboarding_state="COMPLETED",
+        primary_crops=crops,
+    )
+
+    elig_schemes = eligible_result.get("eligible_schemes") or []
+    top_lines = []
+    for idx, sch in enumerate(elig_schemes[:3], start=1):
+        title = (sch.get("title_kannada") if short_lang == "kn" and sch.get("title_kannada") else sch.get("title")) or ""
+        benefit = sch.get("estimated_benefit_text") or sch.get("benefit_amount") or ""
+        top_lines.append(f"{idx}. *{title}* ({benefit})")
+    top_schemes_text = "\n".join(top_lines) if top_lines else ""
+
+    loc_str = ", ".join(p for p in (profile.get("village"), profile.get("district")) if p) or "Karnataka"
+    own_str = (profile.get("ownership_type") or profile.get("rtc_ownership_type") or "sole_owner").replace("_", " ").title()
+    cat_str = profile.get("landholding_farmer_category") or profile.get("farmer_category") or "Marginal"
+    reply_text = RTC_3STEP_PROMPTS.get(lang, RTC_3STEP_PROMPTS["en-IN"])["completed"].format(
+        loc=loc_str,
+        acres=float(profile.get("total_acres") or 0.0),
+        category=cat_str,
+        ownership=own_str,
+        crops=", ".join(crops),
+        elig_count=len(elig_schemes),
+        top_schemes_text=top_schemes_text,
+    ).strip()
+
+    audio_b64 = await _send_voice_note_text(from_number, reply_text, lang, dry_run=dry_run)
+    send_status = await _deliver_text(from_number, reply_text, dry_run)
+    res: Dict[str, Any] = {
+        "onboarding": "completed",
+        "onboarding_state": "COMPLETED",
+        "whatsapp_onboarding_step": "completed",
+        "primary_crops": crops,
+        "profile": profile,
+        "eligible_schemes": elig_schemes[:3],
+        "language": lang,
+        "reply_text": reply_text,
+        "send_status": send_status,
+    }
+    if audio_b64:
+        res["reply_audio_base64"] = audio_b64
+        res["voice"] = True
+    return res
+
+
 async def _dispatch_signal_bg(
     background_tasks: Optional[BackgroundTasks],
     fn,
@@ -2790,10 +3364,124 @@ async def process_whatsapp_incoming_message(
         user_text = user_text.strip()
         low_text = user_text.lower()
 
-    # ── STAGE 1 TRIGGER: Greeting / Reset or Unstarted Onboarding ─────────────
+    # ── STAGE 1 TRIGGER: Greeting / Reset or 3-Step RTC Onboarding ────────────
     if msg_type == "text" and low_text in GREETING_TRIGGERS:
+        _update_whatsapp_user_session(from_number, onboarding_state="IDLE")
         res = await _start_location_onboarding(from_number, dry_run=dry_run, trigger_text=user_text)
         metadata["transcript"] = user_text
+        metadata.update(res)
+        return metadata
+
+    sess_state = (session_row.onboarding_state or "IDLE").upper()
+    is_completed_profile = (sess_state == "COMPLETED") or (onboarding_step == "completed")
+
+    if msg_type == "text" and low_text in RTC_3STEP_TRIGGERS:
+        if not is_completed_profile or low_text in RTC_3STEP_RESTART_TRIGGERS:
+            pref_lang = _resolve_3step_lang(
+                user_text,
+                session_row.language_code,
+                farmer_row.language_code if farmer_row else None,
+            )
+            res = await _start_rtc_3step_onboarding(
+                from_number,
+                dry_run=dry_run,
+                trigger_text=user_text,
+                preferred_lang=pref_lang,
+            )
+            metadata["transcript"] = user_text
+            metadata.update(res)
+            return metadata
+
+    # ── 3-STEP RTC ONBOARDING STATE MACHINE (AWAITING_LOCATION/LANDHOLDING/CROPS)
+    if sess_state == "AWAITING_LOCATION":
+        if msg_type == "location":
+            loc_obj = msg.get("location", {})
+            lat = loc_obj.get("latitude")
+            lon = loc_obj.get("longitude")
+            loc_label = loc_obj.get("name") or loc_obj.get("address")
+            res = await _handle_rtc_3step_location(
+                from_number,
+                lat=float(lat) if lat is not None else None,
+                lon=float(lon) if lon is not None else None,
+                loc_label=loc_label,
+                dry_run=dry_run,
+                session_lang=session_row.language_code,
+            )
+            metadata.update(res)
+            return metadata
+        loc_input = user_text
+        if msg_type == "audio":
+            audio_bytes, audio_mime, audio_ext, sim_txt = await _download_or_validate_audio(
+                msg, raw_audio_bytes, dry_run=dry_run, simulated_transcript=simulated_transcript
+            )
+            loc_input = sim_txt or ""
+            if sim_txt is None and audio_bytes and len(audio_bytes) > 100:
+                try:
+                    loc_input, _ = await _transcribe_whatsapp_audio(
+                        audio_bytes, audio_mime, audio_ext, lang_code="unknown",
+                    )
+                except Exception:
+                    loc_input = ""
+        res = await _handle_rtc_3step_location(
+            from_number,
+            location_text=loc_input,
+            dry_run=dry_run,
+            session_lang=session_row.language_code,
+        )
+        if loc_input:
+            metadata["transcript"] = loc_input
+        metadata.update(res)
+        return metadata
+
+    if sess_state == "AWAITING_LANDHOLDING":
+        land_input = user_text
+        if msg_type == "interactive":
+            land_input = msg.get("interactive", {}).get("button_reply", {}).get("id") or ""
+        elif msg_type == "audio":
+            audio_bytes, audio_mime, audio_ext, sim_txt = await _download_or_validate_audio(
+                msg, raw_audio_bytes, dry_run=dry_run, simulated_transcript=simulated_transcript
+            )
+            land_input = sim_txt or ""
+            if sim_txt is None and audio_bytes and len(audio_bytes) > 100:
+                try:
+                    land_input, _ = await _transcribe_whatsapp_audio(
+                        audio_bytes, audio_mime, audio_ext, lang_code=confirmed_lang,
+                    )
+                except Exception:
+                    land_input = ""
+        res = await _handle_rtc_3step_landholding(
+            from_number,
+            raw_input=land_input,
+            dry_run=dry_run,
+            session_lang=session_row.language_code,
+        )
+        if land_input:
+            metadata["transcript"] = land_input
+        metadata.update(res)
+        return metadata
+
+    if sess_state == "AWAITING_CROPS":
+        crops_input = user_text
+        if msg_type == "audio":
+            audio_bytes, audio_mime, audio_ext, sim_txt = await _download_or_validate_audio(
+                msg, raw_audio_bytes, dry_run=dry_run, simulated_transcript=simulated_transcript
+            )
+            crops_input = sim_txt or ""
+            if sim_txt is None and audio_bytes and len(audio_bytes) > 100:
+                try:
+                    crops_input, _ = await _transcribe_whatsapp_audio(
+                        audio_bytes, audio_mime, audio_ext, lang_code=confirmed_lang,
+                    )
+                except Exception:
+                    crops_input = ""
+        res = await _handle_rtc_3step_crops(
+            from_number,
+            raw_input=crops_input,
+            dry_run=dry_run,
+            session_lang=session_row.language_code,
+        )
+        if crops_input:
+            metadata["transcript"] = crops_input
         metadata.update(res)
         return metadata
 
@@ -3185,7 +3873,7 @@ async def process_whatsapp_incoming_message(
 
     # 2. Text query when completed
     if msg_type == "text":
-        if low_text in ("schemes", "my schemes", "eligible schemes"):
+        if low_text in ("schemes", "my schemes", "eligible schemes", "ಯೋಜನೆ"):
             db = database.SessionLocal()
             try:
                 elig = scheme_service.get_farmer_eligible_schemes(

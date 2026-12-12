@@ -27,14 +27,41 @@ ACRE_TO_HECTARE = 0.404686
 GUNTAS_PER_ACRE = 40.0
 
 VALID_OWNERSHIP_TYPES = ("sole_owner", "joint_family", "lease_tenant", "landless")
+LANDHOLDING_OWNERSHIP_TYPES = ("sole_owner", "joint_holder", "tenant", "sharecropper")
+ALL_OWNERSHIP_TYPES = VALID_OWNERSHIP_TYPES + ("joint_holder", "tenant", "sharecropper")
 VALID_SOCIAL_CATEGORIES = ("general", "sc", "st")
 
 OWNERSHIP_LABELS = {
     "sole_owner": "Sole RTC Owner",
     "joint_family": "Joint Family RTC",
+    "joint_holder": "Joint RTC Holder",
     "lease_tenant": "Lease / Tenant Cultivator",
+    "tenant": "Tenant Cultivator",
+    "sharecropper": "Sharecropper",
     "landless": "Landless",
 }
+
+
+def normalize_ownership_for_eligibility(raw_ownership: Optional[str]) -> str:
+    """Map normalized landholding ownership variants to canonical eligibility classes."""
+    val = (raw_ownership or "landless").strip().lower()
+    if val in ("joint_holder", "joint_family"):
+        return "joint_family"
+    if val in ("tenant", "sharecropper", "lease_tenant"):
+        return "lease_tenant"
+    if val == "sole_owner":
+        return "sole_owner"
+    return "landless"
+
+
+def derive_landholding_farmer_category(total_acres: float = 0.0) -> str:
+    """Derive Karnataka RTC farmer category slab: Marginal <= 2.47 ac, Small <= 4.94 ac, Medium/Large > 4.94 ac."""
+    acres = max(0.0, float(total_acres or 0.0))
+    if acres <= 2.47:
+        return "Marginal"
+    if acres <= 4.94:
+        return "Small"
+    return "Medium/Large"
 
 
 def compute_land_hectares(land_acres: float = 0.0, land_guntas: float = 0.0) -> float:
@@ -114,6 +141,51 @@ def compute_window_status(
     return status_badge, days_to_start, days_left
 
 
+def compute_estimated_benefit_inr(
+    scheme: Any,
+    land_hectares: float,
+    farmer_category: str,
+    social_category: str,
+    is_eligible: bool,
+) -> Optional[int]:
+    """Compute numeric estimated rupee benefit (INR) capped at max_subsidy_hectares."""
+    if not is_eligible:
+        return None
+
+    ha = max(0.0, float(land_hectares or 0.0))
+    benefit_per_ha = getattr(scheme, "benefit_per_hectare", None)
+    max_sub_ha = getattr(scheme, "max_subsidy_hectares", None)
+    slabs = getattr(scheme, "subsidy_slabs", None) or {}
+
+    if benefit_per_ha and float(benefit_per_ha) > 0 and ha > 0:
+        cap_ha = float(max_sub_ha) if max_sub_ha and float(max_sub_ha) > 0 else ha
+        effective_ha = min(ha, cap_ha)
+        return int(round(effective_ha * float(benefit_per_ha)))
+
+    if isinstance(slabs, dict) and slabs:
+        if "annual_dbt_inr" in slabs:
+            return int(slabs["annual_dbt_inr"])
+        if "monthly_stipend_inr" in slabs:
+            return int(slabs["monthly_stipend_inr"])
+
+        candidate_pcts = []
+        if social_category in slabs and isinstance(slabs[social_category], (int, float)):
+            candidate_pcts.append(int(slabs[social_category]))
+        if farmer_category in slabs and isinstance(slabs[farmer_category], (int, float)):
+            candidate_pcts.append(int(slabs[farmer_category]))
+        if not candidate_pcts and "general" in slabs and isinstance(slabs["general"], (int, float)):
+            candidate_pcts.append(int(slabs["general"]))
+
+        if candidate_pcts:
+            pct = max(candidate_pcts)
+            if "max_unit_cost_inr" in slabs:
+                return int(round(int(slabs["max_unit_cost_inr"]) * pct / 100))
+            if "max_grant_inr" in slabs:
+                return int(round(int(slabs["max_grant_inr"]) * pct / 100))
+
+    return None
+
+
 def compute_estimated_benefit(
     scheme: Any,
     land_hectares: float,
@@ -172,25 +244,34 @@ def evaluate_scheme_eligibility(
     today: Optional[date] = None,
 ) -> Dict[str, Any]:
     """Evaluate a single scheme row against the farmer's landholding & RTC profile."""
-    ownership = (farmer_profile.get("rtc_ownership_type") or "landless").lower()
+    raw_ownership = (farmer_profile.get("rtc_ownership_type") or farmer_profile.get("ownership_type") or "landless").lower()
+    ownership = normalize_ownership_for_eligibility(raw_ownership)
     ha = float(farmer_profile.get("land_hectares") or 0.0)
+    if ha <= 0.0 and farmer_profile.get("total_acres"):
+        ha = compute_land_hectares(float(farmer_profile.get("total_acres") or 0.0), 0.0)
     farmer_cat = farmer_profile.get("farmer_category") or classify_farmer_category(ha)
+    if farmer_cat in ("Marginal", "Small", "Medium/Large"):
+        farmer_cat = classify_farmer_category(ha)
     social_cat = (farmer_profile.get("social_category") or "general").lower()
+    district = (farmer_profile.get("district") or "").strip() or None
+    soil_type = (farmer_profile.get("soil_type") or "").strip() or None
+    irrigation_type = (farmer_profile.get("irrigation_type") or "").strip() or None
 
     reasons: List[str] = []
 
     requires_rtc = bool(getattr(scheme, "requires_rtc_ownership", False))
     allowed_types = list(getattr(scheme, "eligible_ownership_types", None) or [])
+    normalized_allowed = {normalize_ownership_for_eligibility(t) for t in allowed_types}
 
     if requires_rtc and ownership not in ("sole_owner", "joint_family"):
-        ownership_label = OWNERSHIP_LABELS.get(ownership, ownership)
+        ownership_label = OWNERSHIP_LABELS.get(raw_ownership, raw_ownership)
         reasons.append(
             f"Requires RTC land ownership (Sole Owner or Joint Family); current status is {ownership_label}"
         )
-    elif allowed_types and ownership not in allowed_types:
+    elif normalized_allowed and ownership not in normalized_allowed:
         allowed_labels = ", ".join(OWNERSHIP_LABELS.get(t, t) for t in allowed_types)
         reasons.append(
-            f"Ownership type '{OWNERSHIP_LABELS.get(ownership, ownership)}' is not eligible (requires: {allowed_labels})"
+            f"Ownership type '{OWNERSHIP_LABELS.get(raw_ownership, raw_ownership)}' is not eligible (requires: {allowed_labels})"
         )
 
     min_ha = getattr(scheme, "min_hectares", None)
@@ -221,6 +302,25 @@ def evaluate_scheme_eligibility(
         social_category=social_cat,
         is_eligible=is_eligible,
     )
+    estimated_benefit_inr = compute_estimated_benefit_inr(
+        scheme=scheme,
+        land_hectares=ha,
+        farmer_category=farmer_cat,
+        social_category=social_cat,
+        is_eligible=is_eligible,
+    )
+
+    match_reasons: List[str] = []
+    if is_eligible:
+        if ha > 0:
+            match_reasons.append(f"Matches {ha:.2f} ha ({derive_landholding_farmer_category(ha / ACRE_TO_HECTARE)}) holding")
+        match_reasons.append(f"Ownership: {OWNERSHIP_LABELS.get(raw_ownership, raw_ownership)}")
+        if district:
+            match_reasons.append(f"District: {district}")
+        if soil_type:
+            match_reasons.append(f"Soil profile: {soil_type}")
+        if irrigation_type:
+            match_reasons.append(f"Irrigation: {irrigation_type}")
 
     req_docs = list(getattr(scheme, "required_documents", None) or [])
     saved_checked = list(checked_documents or [])
@@ -252,8 +352,12 @@ def evaluate_scheme_eligibility(
         "benefit": scheme.benefit_amount,
         "benefit_amount": scheme.benefit_amount,
         "estimated_benefit_text": estimated_benefit_text,
+        "estimated_benefit_inr": estimated_benefit_inr,
         "is_eligible": is_eligible,
         "ineligibility_reason": ineligibility_reason,
+        "match_reasons": match_reasons,
+        "district_tailored": bool(district),
+        "soil_profile_match": bool(soil_type),
         "status_badge": status_badge,
         "is_expired": is_expired,
         "days_to_start": days_to_start,

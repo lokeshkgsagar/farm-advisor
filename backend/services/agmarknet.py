@@ -233,17 +233,52 @@ KARNATAKA_DISTRICT_ALIASES: Dict[str, str] = {
     "bijapur": "Vijayapura",
     "chamrajnagar": "Chamarajanagar",
     "chikmagalur": "Chikkamagaluru",
+    "chickmagalur": "Chikkamagaluru",
+    "gulbarga": "Kalaburagi",
     "kalburgi": "Kalaburagi",
+    "hubli": "Dharwad",
+    "hubballi": "Dharwad",
     "karwar(uttar kannad)": "Uttara Kannada",
     "madikeri(kodagu)": "Kodagu",
     "mangalore(dakshin kannad)": "Dakshina Kannada",
     "mysore": "Mysuru",
+    "sagar": "Shivamogga",
+    "sagara": "Shivamogga",
     "shimoga": "Shivamogga",
     "tumkur": "Tumakuru",
     "yadgiri": "Yadgir",
     "north kanara": "Uttara Kannada",
     "davangere": "Davanagere",
 }
+
+KARNATAKA_APMC_SPELLING_ALIASES: Dict[str, str] = {
+    "sagara": "Sagar",
+    "shimoga": "Shivamogga",
+    "mysore": "Mysuru",
+    "belgaum": "Belagavi",
+    "gulbarga": "Kalaburagi",
+    "kalburgi": "Kalaburagi",
+    "hubli": "Hubballi",
+    "bellary": "Ballari",
+    "tumkur": "Tumakuru",
+    "chickmagalur": "Chikkamagaluru",
+    "chikmagalur": "Chikkamagaluru",
+    "bangalore": "Bengaluru",
+}
+
+
+def normalize_market_name(raw_market: Optional[str], fallback: str = "Karnataka APMC") -> str:
+    """Normalize Karnataka APMC market spelling aliases while preserving APMC/society suffixes."""
+    cleaned = re.sub(r"\s+", " ", str(raw_market or "").strip())
+    if not cleaned:
+        return fallback
+    # Replace whole-word alias tokens while preserving suffixes like 'APMC' or '/ APSCOS'
+    def _repl(match: re.Match) -> str:
+        tok = match.group(0)
+        return KARNATAKA_APMC_SPELLING_ALIASES.get(tok.lower(), tok)
+
+    normalized = re.sub(r"[A-Za-z]+", _repl, cleaned)
+    return re.sub(r"\s+", " ", normalized).strip()
 
 
 def normalize_district(raw_district: Optional[str], fallback: str = "Bengaluru Urban") -> str:
@@ -751,6 +786,126 @@ def _parse_price(raw_val: Any) -> Optional[float]:
         return None
 
 
+def _parse_raw_numeric_price(raw_val: Any) -> Tuple[Optional[float], bool]:
+    """Return (parsed_float, was_explicitly_provided) preserving <= 0 values for strict validation."""
+    if raw_val is None:
+        return None, False
+    s = str(raw_val).strip().replace(",", "")
+    if not s or s.upper() in {"NR", "NA", "N/A", "-", "--", "NULL", "NONE"}:
+        return None, False
+    try:
+        return float(s), True
+    except (TypeError, ValueError):
+        return None, True
+
+
+def _compute_iqr_mad_bounds(values: Sequence[float]) -> Optional[Tuple[float, float]]:
+    """
+    Compute robust rolling IQR + MAD bounds for modal price outlier rejection per (commodity, variety).
+    Returns None when fewer than 5 historical observations exist.
+    """
+    vals = sorted(float(v) for v in values if v is not None and float(v) > 0)
+    if len(vals) < 5:
+        return None
+
+    med = float(statistics.median(vals))
+    if med <= 0:
+        return None
+
+    mid = len(vals) // 2
+    lower_half = vals[:mid]
+    upper_half = vals[mid + (len(vals) % 2):]
+    q1 = float(statistics.median(lower_half)) if lower_half else med
+    q3 = float(statistics.median(upper_half)) if upper_half else med
+    iqr = max(0.0, q3 - q1)
+
+    abs_devs = [abs(x - med) for x in vals]
+    mad = float(statistics.median(abs_devs))
+    mad_scale = max(1.4826 * mad, med * 0.05)
+    iqr_pad = max(3.0 * iqr, med * 0.15)
+
+    lower = max(0.0, min(q1 - iqr_pad, med - 4.5 * mad_scale))
+    upper = max(q3 + iqr_pad, med + 4.5 * mad_scale)
+
+    ratio_lo = med * OUTLIER_MIN_RATIO
+    ratio_hi = med * OUTLIER_MAX_RATIO
+    eff_lo = max(lower, ratio_lo)
+    eff_hi = min(upper, ratio_hi)
+    if eff_lo >= eff_hi:
+        return ratio_lo, ratio_hi
+    return round(eff_lo, 2), round(eff_hi, 2)
+
+
+def _filter_outliers_iqr_mad(
+    db: Session,
+    observations: List[Dict[str, Any]],
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """
+    Flag and quarantine extreme modal price outliers using rolling IQR/MAD bounds per (commodity, variety).
+    Returns (accepted_observations, quarantined_audit_rows).
+    """
+    if not observations:
+        return [], []
+
+    by_cv: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    for obs in observations:
+        cv_key = (obs["commodity"], obs.get("variety") or "")
+        by_cv.setdefault(cv_key, []).append(obs)
+
+    bounds_cache: Dict[Tuple[str, str], Optional[Tuple[float, float]]] = {}
+    for comm, var_db in by_cv.keys():
+        hist_rows = (
+            db.query(models.MarketPriceHistory.modal_price_inr)
+            .filter(
+                models.MarketPriceHistory.commodity == comm,
+                models.MarketPriceHistory.variety == var_db,
+                models.MarketPriceHistory.source.in_(REAL_SOURCES),
+                models.MarketPriceHistory.modal_price_inr > 0,
+            )
+            .order_by(models.MarketPriceHistory.arrival_date.desc())
+            .limit(180)
+            .all()
+        )
+        hist_vals = [float(r[0]) for r in hist_rows if r[0] is not None and float(r[0]) > 0]
+        if len(hist_vals) < 5:
+            batch_vals = [float(o["modal"]) for o in by_cv[(comm, var_db)] if float(o["modal"]) > 0]
+            bounds = _compute_iqr_mad_bounds(hist_vals + batch_vals)
+        else:
+            bounds = _compute_iqr_mad_bounds(hist_vals)
+        bounds_cache[(comm, var_db)] = bounds
+
+    accepted: List[Dict[str, Any]] = []
+    quarantined: List[Dict[str, Any]] = []
+    for obs in observations:
+        cv_key = (obs["commodity"], obs.get("variety") or "")
+        bounds = bounds_cache.get(cv_key)
+        if bounds is not None:
+            lo, hi = bounds
+            modal_val = float(obs["modal"])
+            if modal_val < lo or modal_val > hi:
+                reason = f"modal_price {modal_val} outside rolling IQR/MAD bounds [{lo}, {hi}]"
+                logger.warning(
+                    "[Agmarknet QualityGate] Quarantined outlier commodity=%s variety=%s market=%s date=%s: %s",
+                    obs["commodity"],
+                    obs.get("variety") or "",
+                    obs["market"],
+                    obs["arrival_date"].isoformat(),
+                    reason,
+                )
+                quarantined.append({
+                    "commodity": obs["commodity"],
+                    "variety": obs.get("variety") or "",
+                    "market": obs["market"],
+                    "arrival_date": obs["arrival_date"].isoformat(),
+                    "modal_price": modal_val,
+                    "reason": reason,
+                })
+                continue
+        accepted.append(obs)
+
+    return accepted, quarantined
+
+
 def parse_arrival_date(raw_date: Any, fallback: Optional[date] = None) -> Optional[date]:
     """Parse Agmarknet date strings (DD/MM/YYYY, YYYY-MM-DD, DD-Mon-YYYY, etc.) into a date."""
     if isinstance(raw_date, datetime):
@@ -1089,18 +1244,24 @@ def _deduplicate_and_upsert_observations(
     observations: List[Dict[str, Any]],
     source: str,
     now: datetime,
+    dedup_by_variety: bool = False,
 ) -> Dict[str, Dict[str, List[Dict[str, Any]]]]:
     """
-    Deduplicate incoming mandi observations in memory by (commodity, state, market, arrival_date),
+    Deduplicate incoming mandi observations in memory by (commodity, state, market, arrival_date)
+    (or including variety when dedup_by_variety=True),
     prefetch existing rows for the batch's (commodity, state, arrival_date) keys in a single SELECT,
     and perform a chunked multi-row ON CONFLICT DO UPDATE upsert (or prefetched ORM fallback)
     so multi-lot records on the same day never trigger UNIQUE constraint failures.
     Returns {state: {commodity: [entry, ...]}}.
     """
-    deduped: Dict[Tuple[str, str, str, date], Dict[str, Any]] = {}
+    deduped: Dict[Tuple[Any, ...], Dict[str, Any]] = {}
     for obs in observations:
-        key = (obs["commodity"], obs["state"], obs["market"], obs["arrival_date"])
         obs_var = obs.get("variety")
+        key: Tuple[Any, ...] = (
+            (obs["commodity"], obs["state"], obs["market"], obs["arrival_date"], obs_var or "")
+            if dedup_by_variety
+            else (obs["commodity"], obs["state"], obs["market"], obs["arrival_date"])
+        )
         obs_district = normalize_district(obs.get("district"))
         prev = deduped.get(key)
         if prev is None:
@@ -1470,12 +1631,12 @@ def ingest_agmarknet_records(
     upstream_source: str = "data.gov.in",
     source: str = LIVE_SOURCE_DB_VALUE,
     update_ticker: Optional[bool] = None,
+    dedup_by_variety: bool = False,
 ) -> Dict[str, Any]:
     """
-    Validate, normalize official Agmarknet/e-NAM/CEDA commodity names, deduplicate by
-    (commodity, state, market_name, arrival_date), and safely upsert into MarketPriceHistory
-    (preserving existing agmarknet_live rows when ingesting historical/CSV sources) +
-    optional live ticker/cache updates.
+    Validate, normalize official Agmarknet/e-NAM/CEDA commodity names, district & APMC aliases,
+    enforce non-positive/inverted price & rolling IQR/MAD outlier quality gate,
+    and idempotently upsert into MarketPriceHistory + refresh ticker/commodity summaries.
     """
     if source not in REAL_SOURCES:
         raise ValueError(f"Unsupported MarketPriceHistory source '{source}'; must be one of {REAL_SOURCES}")
@@ -1484,6 +1645,7 @@ def ingest_agmarknet_records(
     now = utc_now()
     effective_key_configured = config.has_data_gov() if key_configured is None else bool(key_configured)
     parsed_observations: List[Dict[str, Any]] = []
+    rejected_rows: List[Dict[str, Any]] = []
 
     for rec in records or []:
         if not isinstance(rec, dict):
@@ -1495,20 +1657,57 @@ def ingest_agmarknet_records(
         if not find_catalog_entry(canonical):
             continue
 
-        modal_p = _parse_price(rec.get("modal_price"))
-        if modal_p is None:
+        modal_p, modal_provided = _parse_raw_numeric_price(rec.get("modal_price"))
+        if modal_p is None or modal_p <= 0:
+            rejected_rows.append({
+                "commodity": canonical,
+                "market": str(rec.get("market") or rec.get("apmc") or "").strip(),
+                "reason": "non_positive_or_missing_modal_price",
+            })
+            logger.warning("[Agmarknet QualityGate] Rejected %s: non-positive/missing modal_price=%r", canonical, rec.get("modal_price"))
             continue
-        raw_min_p = _parse_price(rec.get("min_price"))
-        raw_max_p = _parse_price(rec.get("max_price"))
+
+        raw_min_p, min_provided = _parse_raw_numeric_price(rec.get("min_price"))
+        raw_max_p, max_provided = _parse_raw_numeric_price(rec.get("max_price"))
+        if min_provided and (raw_min_p is None or raw_min_p <= 0):
+            rejected_rows.append({
+                "commodity": canonical,
+                "market": str(rec.get("market") or rec.get("apmc") or "").strip(),
+                "reason": "non_positive_min_price",
+            })
+            logger.warning("[Agmarknet QualityGate] Rejected %s: non-positive min_price=%r", canonical, rec.get("min_price"))
+            continue
+        if max_provided and (raw_max_p is None or raw_max_p <= 0):
+            rejected_rows.append({
+                "commodity": canonical,
+                "market": str(rec.get("market") or rec.get("apmc") or "").strip(),
+                "reason": "non_positive_max_price",
+            })
+            logger.warning("[Agmarknet QualityGate] Rejected %s: non-positive max_price=%r", canonical, rec.get("max_price"))
+            continue
+
         min_p = raw_min_p if raw_min_p is not None else modal_p
         max_p = raw_max_p if raw_max_p is not None else modal_p
         if min_p > max_p:
-            min_p, max_p = max_p, min_p
+            rejected_rows.append({
+                "commodity": canonical,
+                "market": str(rec.get("market") or rec.get("apmc") or "").strip(),
+                "reason": f"inverted_prices_min_{min_p}_gt_max_{max_p}",
+            })
+            logger.warning("[Agmarknet QualityGate] Rejected %s: inverted prices min=%.2f > max=%.2f", canonical, min_p, max_p)
+            continue
+
         if not is_valid_commodity_price_bounds(canonical, min_price=min_p, modal_price=modal_p, max_price=max_p):
+            rejected_rows.append({
+                "commodity": canonical,
+                "market": str(rec.get("market") or rec.get("apmc") or "").strip(),
+                "reason": "out_of_commodity_price_bounds",
+            })
             continue
 
         rec_state = str(rec.get("state") or state).strip() or state
-        market = str(rec.get("market") or rec.get("apmc") or f"{rec_state} APMC").strip()
+        raw_market = str(rec.get("market") or rec.get("apmc") or f"{rec_state} APMC").strip()
+        market = normalize_market_name(raw_market, fallback=f"{rec_state} APMC")
         district = normalize_district(rec.get("district"), fallback="Bengaluru Urban")
         raw_date = rec.get("arrival_date") or rec.get("created_at") or rec.get("date")
         arr_date = parse_arrival_date(raw_date, fallback=now.date()) or now.date()
@@ -1531,6 +1730,8 @@ def ingest_agmarknet_records(
             "max": max_p,
         })
 
+    parsed_observations, quarantined_rows = _filter_outliers_iqr_mad(db=db, observations=parsed_observations)
+
     if not parsed_observations:
         existing_last_sync = _latest_live_sync_at(db, state=state)
         return {
@@ -1541,10 +1742,13 @@ def ingest_agmarknet_records(
             "records_fetched": len(records or []),
             "commodities_updated": 0,
             "synced_count": 0,
+            "rejected_count": len(rejected_rows),
+            "quarantined_count": len(quarantined_rows),
+            "dropped_rows": (rejected_rows + quarantined_rows)[:25],
             "commodities": [],
             "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
             "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
-            "error": "No catalog commodities matched upstream records",
+            "error": "No valid catalog observations remained after quality gate",
         }
 
     synced_comms_set = set()
@@ -1555,6 +1759,7 @@ def ingest_agmarknet_records(
             observations=parsed_observations,
             source=source,
             now=now,
+            dedup_by_variety=dedup_by_variety,
         )
         for st, agg in aggregated_by_state.items():
             if should_update_ticker:
@@ -1578,6 +1783,9 @@ def ingest_agmarknet_records(
             "records_fetched": len(records or []),
             "commodities_updated": 0,
             "synced_count": 0,
+            "rejected_count": len(rejected_rows),
+            "quarantined_count": len(quarantined_rows),
+            "dropped_rows": (rejected_rows + quarantined_rows)[:25],
             "commodities": [],
             "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
             "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
@@ -1596,6 +1804,9 @@ def ingest_agmarknet_records(
         "records_fetched": len(records or []),
         "commodities_updated": len(synced_comms),
         "synced_count": synced_count,
+        "rejected_count": len(rejected_rows),
+        "quarantined_count": len(quarantined_rows),
+        "dropped_rows": (rejected_rows + quarantined_rows)[:25],
         "commodities": synced_comms,
         "last_synced_at": latest_sync.isoformat() if latest_sync else None,
         "data_source": (
@@ -1679,6 +1890,7 @@ def fetch_and_sync_agmarknet_prices(
     commodity_name: Optional[str] = None,
     state: str = "Karnataka",
     limit: int = 500,
+    dedup_by_variety: bool = False,
 ) -> Dict[str, Any]:
     """
     Fetch recent state APMC mandi prices from data.gov.in Agmarknet API in a single batch
@@ -1777,6 +1989,7 @@ def fetch_and_sync_agmarknet_prices(
                 state=state,
                 key_configured=True,
                 upstream_source="enam.gov.in",
+                dedup_by_variety=dedup_by_variety,
             )
             res["fallback_used"] = True
             res["data_gov_error"] = network_error
@@ -1841,7 +2054,44 @@ def fetch_and_sync_agmarknet_prices(
         state=state,
         key_configured=True,
         upstream_source="data.gov.in",
+        dedup_by_variety=dedup_by_variety,
     )
+
+
+def sync_daily_delta(
+    db: Session,
+    state: str = "Karnataka",
+    limit: int = 500,
+    records: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """
+    Idempotent Agmarknet 2.0 daily delta ingestion service:
+    - Normalizes Karnataka district & APMC spelling aliases
+    - Enforces data quality gate (rejects non-positive / inverted prices + quarantines IQR/MAD outliers)
+    - Upserts idempotently on (commodity, state, market_name, arrival_date, variety)
+    - Updates last_synced_at & refreshes cached commodity/ticker summaries.
+    """
+    if records is not None:
+        res = ingest_agmarknet_records(
+            db=db,
+            records=records,
+            state=state,
+            upstream_source="agmarknet_daily_delta",
+            source=LIVE_SOURCE_DB_VALUE,
+            update_ticker=True,
+            dedup_by_variety=True,
+        )
+    else:
+        res = fetch_and_sync_agmarknet_prices(
+            db=db,
+            state=state,
+            limit=limit,
+            dedup_by_variety=True,
+        )
+    return {
+        "ok": res.get("error") is None or res.get("synced_count", 0) > 0,
+        **res,
+    }
 
 
 def _extract_csv_reader(csv_text: str) -> Tuple[Optional[csv.DictReader], List[str]]:
