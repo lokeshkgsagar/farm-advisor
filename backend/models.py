@@ -117,6 +117,42 @@ class MarketPriceHistory(Base):
     recorded_at = Column(DateTime, nullable=False, default=utc_now)
 
 
+class CommodityPriceForecast(Base):
+    __tablename__ = "commodity_price_forecasts"
+    __table_args__ = (
+        UniqueConstraint(
+            "commodity",
+            "market",
+            "variety",
+            "horizon_days",
+            name="uq_commodity_price_forecasts_key",
+        ),
+        Index(
+            "ix_commodity_price_forecasts_lookup",
+            "commodity",
+            "market",
+            "variety",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    commodity = Column(String(150), nullable=False, index=True)
+    state = Column(String(150), nullable=False, default="Karnataka", server_default="Karnataka", index=True)
+    market = Column(String(150), nullable=False, default="", server_default="", index=True)
+    variety = Column(String(100), nullable=False, default="", server_default="", index=True)
+    horizon_days = Column(Integer, nullable=False)
+    p10 = Column(Float, nullable=False)
+    p50 = Column(Float, nullable=False)
+    p90 = Column(Float, nullable=False)
+    mape = Column(Float, nullable=True)
+    interval_coverage = Column(Float, nullable=True)
+    model_type = Column(String(50), nullable=False, default="ridge_seasonal", server_default="ridge_seasonal")
+    observations_count = Column(Integer, nullable=True)
+    anchor_price = Column(Float, nullable=True)
+    trained_at = Column(DateTime, nullable=True, default=utc_now)
+    updated_at = Column(DateTime, nullable=False, default=utc_now, onupdate=utc_now)
+
+
 class NewsArticle(Base):
     __tablename__ = "news_articles"
 

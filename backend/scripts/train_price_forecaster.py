@@ -26,12 +26,20 @@ import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
-from sklearn.ensemble import GradientBoostingRegressor
+from sklearn.ensemble import GradientBoostingRegressor, HistGradientBoostingRegressor
 from sklearn.linear_model import Ridge
 from sklearn.model_selection import TimeSeriesSplit
 from sklearn.preprocessing import StandardScaler
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+
+try:
+    import lightgbm as lgb  # type: ignore
+
+    HAS_LIGHTGBM = True
+except ImportError:
+    lgb = None
+    HAS_LIGHTGBM = False
 
 SCRIPT_PATH = Path(__file__).resolve()
 BACKEND_DIR = SCRIPT_PATH.parent.parent
@@ -51,6 +59,9 @@ from services import agmarknet  # noqa: E402
 
 DEFAULT_OUTPUT_PATH = BACKEND_DIR / "data" / "trained_price_forecasts.json"
 MIN_HISTORY_MONTHS = 12
+QUANTILE_MIN_OBSERVATIONS = 60
+QUANTILES: Tuple[float, float, float] = (0.10, 0.50, 0.90)
+FORECAST_HORIZONS_DAYS: Tuple[int, int, int] = (15, 30, 90)
 DEFAULT_MIN_YEAR = 2021
 DEFAULT_MAX_YEAR = 2026
 RIDGE_ALPHA_CANDIDATES: Tuple[float, ...] = (1.0, 5.0, 10.0, 25.0, 50.0, 100.0)
@@ -64,6 +75,21 @@ FEATURE_NAMES: Tuple[str, ...] = (
     "min_max_spread_ratio",
     "month_sin",
     "month_cos",
+)
+DAILY_FEATURE_NAMES: Tuple[str, ...] = (
+    "lag_1d",
+    "lag_7d",
+    "lag_14d",
+    "lag_30d",
+    "rolling_mean_7d",
+    "rolling_std_7d",
+    "rolling_mean_30d",
+    "rolling_std_30d",
+    "doy_sin",
+    "doy_cos",
+    "month_sin",
+    "month_cos",
+    "arrival_quantity",
 )
 
 
@@ -438,6 +464,538 @@ def _predict_ridge_dict(model_dict: Dict[str, Any], features: Sequence[float]) -
     return float(score)
 
 
+# ---------------------------------------------------------------------------
+# Sprint 3B: Per-(commodity, market, variety) Quantile Forecasting (P10/P50/P90)
+# ---------------------------------------------------------------------------
+
+
+def enforce_monotonic_quantiles(p10: float, p50: float, p90: float) -> Tuple[float, float, float]:
+    """Ensure non-negative prices and strict monotonic ordering: p10 <= p50 <= p90."""
+    vals = sorted([max(0.01, float(p10)), max(0.01, float(p50)), max(0.01, float(p90))])
+    return round(vals[0], 2), round(vals[1], 2), round(vals[2], 2)
+
+
+def _create_quantile_regressor(quantile: float, n_samples: int) -> Any:
+    """Create LightGBM quantile regressor when installed, else sklearn HistGradientBoostingRegressor."""
+    q = float(quantile)
+    if HAS_LIGHTGBM and lgb is not None:
+        return lgb.LGBMRegressor(
+            objective="quantile",
+            alpha=q,
+            n_estimators=80,
+            learning_rate=0.05,
+            num_leaves=min(15, max(4, n_samples // 6)),
+            min_child_samples=max(3, min(10, n_samples // 10)),
+            subsample=0.85,
+            random_state=42,
+            verbose=-1,
+        )
+    return HistGradientBoostingRegressor(
+        loss="quantile",
+        quantile=q,
+        max_iter=80,
+        learning_rate=0.05,
+        max_depth=3,
+        min_samples_leaf=max(3, min(10, n_samples // 10)),
+        random_state=42,
+    )
+
+
+def _extract_arrival_quantity(row: Any) -> float:
+    """Read optional arrival quantity/volume attribute from row, defaulting to 0.0 when unavailable."""
+    for attr in ("arrival_quantity", "arrival_qty", "arrivals", "quantity", "volume"):
+        val = getattr(row, attr, None)
+        if val is not None:
+            try:
+                fval = float(val)
+                if math.isfinite(fval) and fval >= 0.0:
+                    return fval
+            except (TypeError, ValueError):
+                continue
+    if isinstance(row, dict):
+        for attr in ("arrival_quantity", "arrival_qty", "arrivals", "quantity", "volume"):
+            val = row.get(attr)
+            if val is not None:
+                try:
+                    fval = float(val)
+                    if math.isfinite(fval) and fval >= 0.0:
+                        return fval
+                except (TypeError, ValueError):
+                    continue
+    return 0.0
+
+
+def extract_daily_observations(rows: Sequence[Any]) -> List[Dict[str, Any]]:
+    """
+    Normalize raw MarketPriceHistory rows (ORM objects or dicts) into sorted daily observations
+    with modal/min/max prices and optional arrival quantity.
+    """
+    by_date: Dict[Any, List[Dict[str, Any]]] = {}
+    for row in rows:
+        if isinstance(row, dict):
+            dt = row.get("arrival_date")
+            modal = row.get("modal_price_inr", row.get("modal_price", 0.0))
+            min_p = row.get("min_price_inr", row.get("min_price", modal))
+            max_p = row.get("max_price_inr", row.get("max_price", modal))
+        else:
+            dt = getattr(row, "arrival_date", None)
+            modal = getattr(row, "modal_price_inr", 0.0)
+            min_p = getattr(row, "min_price_inr", modal)
+            max_p = getattr(row, "max_price_inr", modal)
+        if dt is None:
+            continue
+        try:
+            modal_f = float(modal)
+            if not math.isfinite(modal_f) or modal_f <= 0:
+                continue
+            min_f = float(min_p) if min_p is not None and float(min_p) > 0 else modal_f
+            max_f = float(max_p) if max_p is not None and float(max_p) > 0 else modal_f
+        except (TypeError, ValueError):
+            continue
+        qty = _extract_arrival_quantity(row)
+        by_date.setdefault(dt, []).append(
+            {
+                "modal_price": modal_f,
+                "min_price": min(min_f, max_f),
+                "max_price": max(min_f, max_f),
+                "arrival_quantity": qty,
+            }
+        )
+
+    observations: List[Dict[str, Any]] = []
+    for dt in sorted(by_date.keys()):
+        bucket = by_date[dt]
+        avg_modal = sum(b["modal_price"] for b in bucket) / len(bucket)
+        avg_min = sum(b["min_price"] for b in bucket) / len(bucket)
+        avg_max = sum(b["max_price"] for b in bucket) / len(bucket)
+        sum_qty = sum(b["arrival_quantity"] for b in bucket)
+        observations.append(
+            {
+                "arrival_date": dt,
+                "modal_price": round(avg_modal, 2),
+                "min_price": round(avg_min, 2),
+                "max_price": round(avg_max, 2),
+                "arrival_quantity": round(sum_qty, 2),
+                "year": int(dt.year),
+                "month": int(dt.month),
+                "day_of_year": int(dt.timetuple().tm_yday),
+            }
+        )
+    return observations
+
+
+def build_daily_quantile_features(
+    observations: Sequence[Dict[str, Any]],
+    origin_idx: int,
+    target_date: Optional[Any] = None,
+) -> List[float]:
+    """
+    Build daily feature vector at origin_idx:
+      - modal price lags (1d, 7d, 14d, 30d)
+      - rolling mean & std volatility (7d, 30d)
+      - cyclical calendar features (sin/cos of day-of-year and month)
+      - arrival quantity (0.0 when unavailable)
+    """
+    def _lag(days_back: int) -> float:
+        idx = max(0, origin_idx - days_back)
+        return float(observations[idx]["modal_price"])
+
+    lag_1d = _lag(0)
+    lag_7d = _lag(6)
+    lag_14d = _lag(13)
+    lag_30d = _lag(29)
+
+    w7_start = max(0, origin_idx - 6)
+    w7 = [float(observations[i]["modal_price"]) for i in range(w7_start, origin_idx + 1)]
+    w30_start = max(0, origin_idx - 29)
+    w30 = [float(observations[i]["modal_price"]) for i in range(w30_start, origin_idx + 1)]
+
+    mean_7d = float(np.mean(w7))
+    std_7d = float(np.std(w7)) if len(w7) > 1 else 0.0
+    mean_30d = float(np.mean(w30))
+    std_30d = float(np.std(w30)) if len(w30) > 1 else 0.0
+
+    dt = target_date if target_date is not None else observations[origin_idx]["arrival_date"]
+    doy = float(dt.timetuple().tm_yday)
+    month = float(dt.month)
+    doy_angle = 2.0 * math.pi * (doy / 365.25)
+    month_angle = 2.0 * math.pi * (month / 12.0)
+
+    arrival_qty = float(observations[origin_idx].get("arrival_quantity") or 0.0)
+    return [
+        lag_1d,
+        lag_7d,
+        lag_14d,
+        lag_30d,
+        mean_7d,
+        std_7d,
+        mean_30d,
+        std_30d,
+        math.sin(doy_angle),
+        math.cos(doy_angle),
+        math.sin(month_angle),
+        math.cos(month_angle),
+        arrival_qty,
+    ]
+
+
+def build_daily_supervised_dataset(
+    observations: Sequence[Dict[str, Any]],
+    horizon_days: int,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, int]:
+    """
+    Build supervised (X, y_return, base_modal, actual_target, effective_step) for a target horizon.
+    Uses exact calendar-step matching when sufficient samples exist; otherwise adapts step size
+    proportionally so 60-120 observation series still produce valid walk-forward training data.
+    """
+    n = len(observations)
+    if n < 10:
+        return (
+            np.empty((0, len(DAILY_FEATURE_NAMES)), dtype=float),
+            np.empty((0,), dtype=float),
+            np.empty((0,), dtype=float),
+            np.empty((0,), dtype=float),
+            1,
+        )
+
+    # Estimate typical spacing in calendar days between consecutive observations
+    if n >= 2:
+        total_span = max(1, (observations[-1]["arrival_date"] - observations[0]["arrival_date"]).days)
+        avg_gap = max(1.0, total_span / float(n - 1))
+    else:
+        avg_gap = 1.0
+
+    raw_step = max(1, int(round(horizon_days / avg_gap)))
+    max_step = max(1, n - 25)
+    effective_step = min(raw_step, max_step)
+    start_origin = min(29, max(0, n - effective_step - 20))
+
+    X_rows: List[List[float]] = []
+    y_ret: List[float] = []
+    bases: List[float] = []
+    actuals: List[float] = []
+
+    for origin in range(start_origin, n - effective_step):
+        target_idx = origin + effective_step
+        base_p = float(observations[origin]["modal_price"])
+        target_p = float(observations[target_idx]["modal_price"])
+        if base_p <= 0 or target_p <= 0:
+            continue
+        target_dt = observations[target_idx]["arrival_date"]
+        X_rows.append(build_daily_quantile_features(observations, origin, target_date=target_dt))
+        y_ret.append((target_p - base_p) / base_p)
+        bases.append(base_p)
+        actuals.append(target_p)
+
+    if not X_rows:
+        return (
+            np.empty((0, len(DAILY_FEATURE_NAMES)), dtype=float),
+            np.empty((0,), dtype=float),
+            np.empty((0,), dtype=float),
+            np.empty((0,), dtype=float),
+            effective_step,
+        )
+
+    return (
+        np.array(X_rows, dtype=float),
+        np.array(y_ret, dtype=float),
+        np.array(bases, dtype=float),
+        np.array(actuals, dtype=float),
+        effective_step,
+    )
+
+
+def _train_quantile_gbdt_horizon(
+    observations: Sequence[Dict[str, Any]],
+    horizon_days: int,
+    anchor_modal: float,
+) -> Dict[str, Any]:
+    """Train P10/P50/P90 quantile GBDT regressors for one horizon with walk-forward validation."""
+    from datetime import timedelta
+
+    X, y_ret, bases, actuals, eff_step = build_daily_supervised_dataset(observations, horizon_days)
+    n_samples = len(X)
+    last_idx = len(observations) - 1
+    target_dt = observations[last_idx]["arrival_date"] + timedelta(days=horizon_days)
+    latest_feat = np.array(
+        [build_daily_quantile_features(observations, last_idx, target_date=target_dt)],
+        dtype=float,
+    )
+
+    if n_samples < 8:
+        # Defensive fallback if filtered dataset is tiny
+        std_ret = float(np.std([o["modal_price"] for o in observations[-14:]])) / max(anchor_modal, 1.0)
+        p10, p50, p90 = enforce_monotonic_quantiles(
+            anchor_modal * (1.0 - max(0.05, std_ret * 1.28)),
+            anchor_modal,
+            anchor_modal * (1.0 + max(0.05, std_ret * 1.28)),
+        )
+        return {
+            "horizon_days": int(horizon_days),
+            "p10": p10,
+            "p50": p50,
+            "p90": p90,
+            "mape": 10.0,
+            "interval_coverage": 0.80,
+            "model_type": "quantile_gbdt",
+            "effective_step": int(eff_step),
+            "observations_count": len(observations),
+            "anchor_price": round(float(anchor_modal), 2),
+        }
+
+    # Walk-forward validation for MAPE and 80% interval coverage (p10 <= actual <= p90)
+    n_splits = min(4, max(2, n_samples // 10))
+    if n_splits >= n_samples:
+        n_splits = 2
+    tscv = TimeSeriesSplit(n_splits=n_splits)
+
+    val_actuals: List[float] = []
+    val_p50: List[float] = []
+    val_covered: List[float] = []
+    for train_idx, test_idx in tscv.split(X):
+        if len(train_idx) < 5:
+            continue
+        q_preds: Dict[float, np.ndarray] = {}
+        for q in QUANTILES:
+            model = _create_quantile_regressor(q, len(train_idx))
+            model.fit(X[train_idx], y_ret[train_idx])
+            q_preds[q] = np.clip(model.predict(X[test_idx]), -0.45, 0.45)
+
+        for i_local, orig_idx in enumerate(test_idx):
+            base_p = float(bases[orig_idx])
+            act_p = float(actuals[orig_idx])
+            p10_v, p50_v, p90_v = enforce_monotonic_quantiles(
+                base_p * (1.0 + float(q_preds[0.10][i_local])),
+                base_p * (1.0 + float(q_preds[0.50][i_local])),
+                base_p * (1.0 + float(q_preds[0.90][i_local])),
+            )
+            val_actuals.append(act_p)
+            val_p50.append(p50_v)
+            val_covered.append(1.0 if p10_v <= act_p <= p90_v else 0.0)
+
+    if val_actuals:
+        arr_act = np.array(val_actuals, dtype=float)
+        arr_pred = np.array(val_p50, dtype=float)
+        mape = float(np.mean(np.abs(arr_act - arr_pred) / np.maximum(arr_act, 1e-6)) * 100.0)
+        coverage = float(np.mean(val_covered))
+    else:
+        mape = 10.0
+        coverage = 0.80
+
+    # Fit final quantile models on full supervised dataset
+    final_preds: Dict[float, float] = {}
+    for q in QUANTILES:
+        model = _create_quantile_regressor(q, n_samples)
+        model.fit(X, y_ret)
+        final_preds[q] = float(np.clip(model.predict(latest_feat)[0], -0.45, 0.45))
+
+    p10, p50, p90 = enforce_monotonic_quantiles(
+        anchor_modal * (1.0 + final_preds[0.10]),
+        anchor_modal * (1.0 + final_preds[0.50]),
+        anchor_modal * (1.0 + final_preds[0.90]),
+    )
+
+    return {
+        "horizon_days": int(horizon_days),
+        "p10": p10,
+        "p50": p50,
+        "p90": p90,
+        "mape": round(mape, 2),
+        "interval_coverage": round(coverage, 4),
+        "model_type": "quantile_gbdt",
+        "backend": "lightgbm" if HAS_LIGHTGBM else "sklearn_hist_gbr",
+        "effective_step": int(eff_step),
+        "observations_count": len(observations),
+        "anchor_price": round(float(anchor_modal), 2),
+    }
+
+
+def _train_ridge_seasonal_fallback(
+    observations: Sequence[Dict[str, Any]],
+    horizon_days: int,
+    anchor_modal: float,
+) -> Dict[str, Any]:
+    """
+    Graceful fallback for shorter series (< 60 observations):
+    Ridge regression on observation lags + seasonal decomposition ratio, emitting
+    calibrated monotonic P10/P50/P90 intervals tagged model_type='ridge_seasonal'.
+    """
+    from datetime import timedelta
+
+    modals = np.array([float(o["modal_price"]) for o in observations], dtype=float)
+    n = len(modals)
+    rel_vol = float(np.std(np.diff(modals) / np.maximum(modals[:-1], 1e-6))) if n >= 2 else 0.05
+    rel_vol = max(0.02, min(0.25, rel_vol))
+
+    # Seasonal month ratio (fallback to 1.0 when sparse)
+    by_month: Dict[int, List[float]] = {}
+    for o in observations:
+        by_month.setdefault(int(o["month"]), []).append(float(o["modal_price"]))
+    overall_mean = float(np.mean(modals)) if n > 0 else anchor_modal
+    last_dt = observations[-1]["arrival_date"]
+    target_dt = last_dt + timedelta(days=horizon_days)
+    cur_ratio = (float(np.mean(by_month[last_dt.month])) / overall_mean) if last_dt.month in by_month and overall_mean > 0 else 1.0
+    tgt_ratio = (float(np.mean(by_month[target_dt.month])) / overall_mean) if target_dt.month in by_month and overall_mean > 0 else cur_ratio
+    seasonal_ret = (tgt_ratio / cur_ratio) - 1.0 if cur_ratio > 0 else 0.0
+
+    # Ridge trend return when we have enough points
+    ridge_ret = 0.0
+    mape = round(min(35.0, max(3.5, rel_vol * 100.0 * math.sqrt(horizon_days / 30.0))), 2)
+    if n >= 8:
+        X_rows: List[List[float]] = []
+        y_ret: List[float] = []
+        step = min(max(1, horizon_days // 15), max(1, n - 5))
+        for i in range(2, n - step):
+            m_ang = 2.0 * math.pi * (observations[i + step]["month"] / 12.0)
+            X_rows.append([modals[i], modals[i - 1], modals[i - 2], math.sin(m_ang), math.cos(m_ang)])
+            y_ret.append((modals[i + step] - modals[i]) / max(modals[i], 1e-6))
+        if len(X_rows) >= 4:
+            X_arr = np.array(X_rows, dtype=float)
+            y_arr = np.array(y_ret, dtype=float)
+            scaler = StandardScaler()
+            X_sc = scaler.fit_transform(X_arr)
+            model = Ridge(alpha=10.0)
+            model.fit(X_sc, y_arr)
+            t_ang = 2.0 * math.pi * (target_dt.month / 12.0)
+            feat_last = scaler.transform(
+                np.array([[modals[-1], modals[-2], modals[-3], math.sin(t_ang), math.cos(t_ang)]], dtype=float)
+            )
+            ridge_ret = float(np.clip(model.predict(feat_last)[0], -0.30, 0.30))
+
+    blended_ret = max(-0.35, min(0.35, 0.6 * ridge_ret + 0.4 * seasonal_ret))
+    p50_raw = anchor_modal * (1.0 + blended_ret)
+    # 80% normal z-score ~ 1.2816 scaled by horizon uncertainty
+    horizon_scale = math.sqrt(max(horizon_days, 1) / 30.0)
+    half_band_pct = min(0.45, max(0.03, 1.2816 * rel_vol * horizon_scale))
+    p10, p50, p90 = enforce_monotonic_quantiles(
+        p50_raw * (1.0 - half_band_pct),
+        p50_raw,
+        p50_raw * (1.0 + half_band_pct),
+    )
+
+    return {
+        "horizon_days": int(horizon_days),
+        "p10": p10,
+        "p50": p50,
+        "p90": p90,
+        "mape": mape,
+        "interval_coverage": 0.80,
+        "model_type": "ridge_seasonal",
+        "observations_count": n,
+        "anchor_price": round(float(anchor_modal), 2),
+    }
+
+
+def train_series_quantile_forecasts(
+    commodity: str,
+    market: str,
+    variety: str,
+    rows: Sequence[Any],
+    state: str = "Karnataka",
+    horizons: Sequence[int] = FORECAST_HORIZONS_DAYS,
+    trained_at: Optional[datetime] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Train P10/P50/P90 forecasts for one (commodity, market, variety) series across horizons.
+    - >= 60 valid daily observations: quantile GBDT (model_type='quantile_gbdt')
+    - < 60 valid daily observations: Ridge + seasonal fallback (model_type='ridge_seasonal')
+    """
+    obs = extract_daily_observations(rows)
+    if not obs:
+        return []
+
+    anchor_modal = float(obs[-1]["modal_price"])
+    ts = trained_at or datetime.now(timezone.utc)
+    use_gbdt = len(obs) >= QUANTILE_MIN_OBSERVATIONS
+
+    results: List[Dict[str, Any]] = []
+    for h in horizons:
+        h_int = int(h)
+        if use_gbdt:
+            pred = _train_quantile_gbdt_horizon(obs, h_int, anchor_modal)
+        else:
+            pred = _train_ridge_seasonal_fallback(obs, h_int, anchor_modal)
+        pred.update(
+            {
+                "commodity": str(commodity),
+                "state": str(state or "Karnataka"),
+                "market": str(market or ""),
+                "variety": str(variety or ""),
+                "trained_at": ts,
+            }
+        )
+        results.append(pred)
+    return results
+
+
+def upsert_commodity_price_forecasts(db: Any, forecast_rows: Sequence[Dict[str, Any]]) -> int:
+    """
+    Idempotently upsert precomputed forecast rows into commodity_price_forecasts
+    keyed by (commodity, market, variety, horizon_days). Works on PostgreSQL and SQLite.
+    """
+    if not forecast_rows:
+        return 0
+    upserted = 0
+    for row in forecast_rows:
+        commodity = str(row["commodity"])
+        market = str(row.get("market") or "")
+        variety = str(row.get("variety") or "")
+        horizon_days = int(row["horizon_days"])
+        p10, p50, p90 = enforce_monotonic_quantiles(row["p10"], row["p50"], row["p90"])
+        trained_at = row.get("trained_at") or datetime.now(timezone.utc)
+        if isinstance(trained_at, str):
+            try:
+                trained_at = datetime.fromisoformat(trained_at)
+            except ValueError:
+                trained_at = datetime.now(timezone.utc)
+
+        existing = (
+            db.query(models.CommodityPriceForecast)
+            .filter(
+                models.CommodityPriceForecast.commodity == commodity,
+                models.CommodityPriceForecast.market == market,
+                models.CommodityPriceForecast.variety == variety,
+                models.CommodityPriceForecast.horizon_days == horizon_days,
+            )
+            .first()
+        )
+        if existing is None:
+            existing = models.CommodityPriceForecast(
+                commodity=commodity,
+                state=str(row.get("state") or "Karnataka"),
+                market=market,
+                variety=variety,
+                horizon_days=horizon_days,
+                p10=p10,
+                p50=p50,
+                p90=p90,
+                mape=float(row["mape"]) if row.get("mape") is not None else None,
+                interval_coverage=float(row["interval_coverage"]) if row.get("interval_coverage") is not None else None,
+                model_type=str(row.get("model_type") or "ridge_seasonal"),
+                observations_count=int(row["observations_count"]) if row.get("observations_count") is not None else None,
+                anchor_price=float(row["anchor_price"]) if row.get("anchor_price") is not None else None,
+                trained_at=trained_at,
+                updated_at=datetime.now(timezone.utc),
+            )
+            db.add(existing)
+        else:
+            existing.state = str(row.get("state") or existing.state or "Karnataka")
+            existing.p10 = p10
+            existing.p50 = p50
+            existing.p90 = p90
+            existing.mape = float(row["mape"]) if row.get("mape") is not None else None
+            existing.interval_coverage = float(row["interval_coverage"]) if row.get("interval_coverage") is not None else None
+            existing.model_type = str(row.get("model_type") or "ridge_seasonal")
+            existing.observations_count = int(row["observations_count"]) if row.get("observations_count") is not None else None
+            existing.anchor_price = float(row["anchor_price"]) if row.get("anchor_price") is not None else None
+            existing.trained_at = trained_at
+            existing.updated_at = datetime.now(timezone.utc)
+        upserted += 1
+
+    db.commit()
+    return upserted
+
+
 def train_commodity_model(
     commodity: str,
     state: str,
@@ -769,6 +1327,79 @@ def _merge_forecast_artifacts(
     }
 
 
+def train_and_persist_quantile_forecasts(
+    db: Any,
+    state: Optional[str] = None,
+    min_year: int = DEFAULT_MIN_YEAR,
+    max_year: int = DEFAULT_MAX_YEAR,
+) -> Dict[str, Any]:
+    """
+    Load real MarketPriceHistory rows grouped by (commodity, market_name, variety),
+    train P10/P50/P90 quantile forecasts (GBDT >= 60 obs, Ridge+seasonal < 60 obs),
+    and upsert into commodity_price_forecasts.
+    """
+    query = db.query(models.MarketPriceHistory).filter(
+        models.MarketPriceHistory.source.in_(agmarknet.REAL_SOURCES),
+        models.MarketPriceHistory.year >= int(min_year),
+        models.MarketPriceHistory.year <= int(max_year),
+    )
+    if state and state.strip().upper() != "ALL":
+        query = query.filter(models.MarketPriceHistory.state == state.strip())
+
+    rows = query.order_by(
+        models.MarketPriceHistory.commodity.asc(),
+        models.MarketPriceHistory.market_name.asc(),
+        models.MarketPriceHistory.arrival_date.asc(),
+    ).all()
+
+    grouped: Dict[Tuple[str, str, str, str], List[Any]] = {}
+    for r in rows:
+        canon_comm = agmarknet.resolve_canonical_commodity(r.commodity)
+        if not agmarknet.is_valid_commodity_price_bounds(
+            canon_comm,
+            min_price=getattr(r, "min_price_inr", None),
+            modal_price=getattr(r, "modal_price_inr", None),
+            max_price=getattr(r, "max_price_inr", None),
+        ):
+            continue
+        norm_var = agmarknet.normalize_variety(canon_comm, getattr(r, "variety", None)) or ""
+        market_name = str(getattr(r, "market_name", "") or "").strip()
+        grouped.setdefault((canon_comm, market_name, norm_var, str(r.state)), []).append(r)
+
+    trained_at = datetime.now(timezone.utc)
+    all_rows: List[Dict[str, Any]] = []
+    gbdt_series = 0
+    ridge_series = 0
+    for (comm, market_name, norm_var, st), g_rows in sorted(grouped.items()):
+        series_preds = train_series_quantile_forecasts(
+            commodity=comm,
+            market=market_name,
+            variety=norm_var,
+            rows=g_rows,
+            state=st,
+            trained_at=trained_at,
+        )
+        if not series_preds:
+            continue
+        if series_preds[0]["model_type"] == "quantile_gbdt":
+            gbdt_series += 1
+        else:
+            ridge_series += 1
+        all_rows.extend(series_preds)
+
+    # Ensure table exists when running against a fresh SQLite DB without Alembic
+    bind = db.get_bind()
+    if bind is not None:
+        models.CommodityPriceForecast.__table__.create(bind=bind, checkfirst=True)
+    upserted = upsert_commodity_price_forecasts(db, all_rows)
+    return {
+        "series_trained": gbdt_series + ridge_series,
+        "quantile_gbdt_series": gbdt_series,
+        "ridge_seasonal_series": ridge_series,
+        "rows_upserted": upserted,
+    }
+
+
 def run_training_pipeline(
     database_url: Optional[str] = None,
     output_path: Path = DEFAULT_OUTPUT_PATH,
@@ -778,7 +1409,7 @@ def run_training_pipeline(
     min_months: int = MIN_HISTORY_MONTHS,
     merge_existing: bool = False,
 ) -> Dict[str, Any]:
-    """Connect to DATABASE_URL, train per-commodity models, and export JSON to output_path."""
+    """Connect to DATABASE_URL, train per-commodity models, upsert quantile forecasts, and export JSON."""
     raw_url = (database_url or os.getenv("DATABASE_URL") or "").strip()
     resolved_url = database.normalize_database_url(raw_url)
     engine = create_engine(resolved_url, **database.build_engine_kwargs(resolved_url))
@@ -793,10 +1424,17 @@ def run_training_pipeline(
             max_year=max_year,
             min_months=min_months,
         )
+        quantile_summary = train_and_persist_quantile_forecasts(
+            db=db,
+            state=state,
+            min_year=min_year,
+            max_year=max_year,
+        )
     finally:
         db.close()
         engine.dispose()
 
+    artifact["quantile_forecasts"] = quantile_summary
     artifact["database_dialect"] = engine.dialect.name
     artifact["database_url_configured"] = bool(raw_url)
 

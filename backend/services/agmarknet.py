@@ -3960,6 +3960,130 @@ def _compute_local_seasonal_peaks_and_troughs(
     return peak_months, trough_months
 
 
+def _load_precomputed_db_forecasts(
+    db: Session,
+    commodity: str,
+    market: str,
+    variety: Optional[str] = None,
+) -> Dict[int, Dict[str, Any]]:
+    """
+    Read precomputed quantile forecasts from commodity_price_forecasts (zero ML imports).
+    Matches exact (commodity, market, variety) first, returning a mapping keyed by horizon_days.
+    Gracefully returns {} if the table is not yet migrated or has no rows for this series.
+    """
+    try:
+        var_key = (variety or "").strip()
+        rows = (
+            db.query(models.CommodityPriceForecast)
+            .filter(
+                models.CommodityPriceForecast.commodity == commodity,
+                models.CommodityPriceForecast.market.ilike(market),
+                models.CommodityPriceForecast.variety == var_key,
+            )
+            .all()
+        )
+        if not rows and var_key:
+            rows = (
+                db.query(models.CommodityPriceForecast)
+                .filter(
+                    models.CommodityPriceForecast.commodity == commodity,
+                    models.CommodityPriceForecast.market.ilike(market),
+                    models.CommodityPriceForecast.variety.ilike(var_key),
+                )
+                .all()
+            )
+    except Exception:
+        return {}
+
+    by_horizon: Dict[int, Dict[str, Any]] = {}
+    for r in rows:
+        p10, p50, p90 = sorted([float(r.p10), float(r.p50), float(r.p90)])
+        p10, p50, p90 = round(p10, 2), round(p50, 2), round(p90, 2)
+        trained_iso = r.trained_at.isoformat() if r.trained_at else None
+        mape_val = round(float(r.mape), 2) if r.mape is not None else None
+        cov_val = round(float(r.interval_coverage), 4) if r.interval_coverage is not None else None
+        by_horizon[int(r.horizon_days)] = {
+            "horizon_days": int(r.horizon_days),
+            "p10": p10,
+            "p50": p50,
+            "p90": p90,
+            "low_inr": p10,
+            "predicted_modal_inr": p50,
+            "high_inr": p90,
+            "forecast_price": p50,
+            "expected_band": {"low": p10, "high": p90, "p10": p10, "p90": p90},
+            "mape": mape_val,
+            "model_mape_pct": mape_val if mape_val is not None else 8.0,
+            "confidence_pct": round(max(0.0, min(99.9, 100.0 - (mape_val or 8.0))), 1),
+            "interval_coverage": cov_val,
+            "model_type": r.model_type or "ridge_seasonal",
+            "observations_count": r.observations_count,
+            "anchor_price": round(float(r.anchor_price), 2) if r.anchor_price is not None else None,
+            "trained_at": trained_iso,
+        }
+    return by_horizon
+
+
+def _apply_db_quantile_forecasts(
+    price_forecast: Dict[str, Any],
+    db_forecasts: Dict[int, Dict[str, Any]],
+    anchor_modal: float,
+    anchor_date: date,
+) -> Dict[str, Any]:
+    """Merge precomputed DB quantile rows into the Markets price_forecast response payload."""
+    if not db_forecasts:
+        # Still expose backward-compatible p10/p50/p90 aliases if JSON fallback is present
+        for h in (15, 30, 90):
+            f_obj = price_forecast.get(f"forecast_{h}d")
+            if isinstance(f_obj, dict):
+                low = float(f_obj.get("low_inr") or anchor_modal)
+                mid = float(f_obj.get("predicted_modal_inr") or anchor_modal)
+                high = float(f_obj.get("high_inr") or anchor_modal)
+                low, mid, high = sorted([low, mid, high])
+                f_obj.setdefault("p10", round(low, 2))
+                f_obj.setdefault("p50", round(mid, 2))
+                f_obj.setdefault("p90", round(high, 2))
+                f_obj.setdefault("forecast_price", round(mid, 2))
+                f_obj.setdefault("expected_band", {"low": round(low, 2), "high": round(high, 2), "p10": round(low, 2), "p90": round(high, 2)})
+                f_obj.setdefault("mape", f_obj.get("model_mape_pct"))
+        return price_forecast
+
+    primary = db_forecasts.get(30) or db_forecasts.get(15) or db_forecasts.get(90) or next(iter(db_forecasts.values()))
+    price_forecast["available"] = True
+    price_forecast["source"] = "db_precomputed"
+    price_forecast["model_type"] = primary["model_type"]
+    price_forecast["trained_at"] = primary["trained_at"]
+    price_forecast["interval_coverage"] = primary["interval_coverage"]
+    price_forecast["p10"] = primary["p10"]
+    price_forecast["p50"] = primary["p50"]
+    price_forecast["p90"] = primary["p90"]
+    price_forecast["forecast_price"] = primary["p50"]
+    price_forecast["expected_band"] = primary["expected_band"]
+    price_forecast["mape"] = primary["mape"]
+
+    for h in (15, 30, 90):
+        row = db_forecasts.get(h)
+        if not row:
+            continue
+        target_dt = anchor_date + timedelta(days=h)
+        pct_chg = round(((row["p50"] - anchor_modal) / anchor_modal) * 100.0, 2) if anchor_modal > 0 else 0.0
+        merged = dict(price_forecast.get(f"forecast_{h}d") or {})
+        merged.update(row)
+        merged.update(
+            {
+                "anchor_date": anchor_date.isoformat(),
+                "target_date": target_dt.isoformat(),
+                "target_month": MONTH_NAMES[target_dt.month - 1],
+                "horizon_label": f"{h}-Day Forecast ({target_dt.strftime('%d %b %Y')})",
+                "expected_change_pct": pct_chg,
+                "source": "db_precomputed",
+            }
+        )
+        price_forecast[f"forecast_{h}d"] = merged
+
+    return price_forecast
+
+
 def get_mandi_variety_analytics(
     db: Session,
     commodity_name: str,
@@ -4173,6 +4297,18 @@ def get_mandi_variety_analytics(
         cat_entry=cat_entry,
         variety=selected_variety,
     )
+    db_forecasts = _load_precomputed_db_forecasts(
+        db=db,
+        commodity=canonical,
+        market=resolved_market,
+        variety=selected_variety,
+    )
+    price_forecast = _apply_db_quantile_forecasts(
+        price_forecast=price_forecast,
+        db_forecasts=db_forecasts,
+        anchor_modal=latest_prices[1],
+        anchor_date=latest_date_obj,
+    )
 
     # Refine peak/trough months strictly from this mandi+variety's own history when sufficient
     local_peaks, local_troughs = _compute_local_seasonal_peaks_and_troughs(monthly_history_6y)
@@ -4335,5 +4471,14 @@ def get_mandi_variety_analytics(
         "monthly_history_6y": monthly_history_6y,
         "history_30d": history_30d,
         "price_forecast": price_forecast,
+        "p10": price_forecast.get("p10"),
+        "p50": price_forecast.get("p50"),
+        "p90": price_forecast.get("p90"),
+        "model_type": price_forecast.get("model_type"),
+        "trained_at": price_forecast.get("trained_at"),
+        "interval_coverage": price_forecast.get("interval_coverage"),
+        "expected_band": price_forecast.get("expected_band"),
+        "forecast_price": price_forecast.get("forecast_price"),
+        "mape": price_forecast.get("mape"),
         "advice_suggestion": advice_suggestion,
     }
