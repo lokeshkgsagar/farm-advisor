@@ -17,11 +17,13 @@ import io
 import json
 import logging
 import math
+import os
 from pathlib import Path
 import re
 import socket
 import statistics
 import threading
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
@@ -48,8 +50,94 @@ from database import utc_now
 logger = logging.getLogger("agmarknet")
 
 DATA_GOV_RESOURCE_ID = "9ef84268-d588-465a-a308-a864a43d0070"
-DATA_GOV_URL = f"https://api.data.gov.in/resource/{DATA_GOV_RESOURCE_ID}"
+_DEFAULT_DATA_GOV_BASE_URL = f"https://api.data.gov.in/resource/{DATA_GOV_RESOURCE_ID}"
+DATA_GOV_BASE_URL = (
+    os.getenv("DATA_GOV_BASE_URL", _DEFAULT_DATA_GOV_BASE_URL).strip()
+    or _DEFAULT_DATA_GOV_BASE_URL
+)
+DATA_GOV_URL = DATA_GOV_BASE_URL
+_INITIAL_DATA_GOV_BASE_URL = DATA_GOV_BASE_URL
 ENAM_TRADE_DATA_URL = "https://enam.gov.in/web/Ajax_ctrl/trade_data_list"
+
+NEON_FRESH_DAYS = 7
+DATA_GOV_CIRCUIT_COOLDOWN_SECONDS = 30 * 60  # 30 minutes
+_CIRCUIT_BREAKER_LOCK = threading.Lock()
+_DATA_GOV_COOLDOWN_UNTIL_MONOTONIC: float = 0.0
+_DATA_GOV_CIRCUIT_META: Dict[str, Any] = {
+    "opened_at": None,
+    "cooldown_until": None,
+    "last_error": None,
+}
+
+
+def _get_data_gov_base_url() -> str:
+    """Resolve data.gov.in base URL, honoring env overrides and test monkeypatches."""
+    if DATA_GOV_BASE_URL != _INITIAL_DATA_GOV_BASE_URL:
+        return (DATA_GOV_BASE_URL or _DEFAULT_DATA_GOV_BASE_URL).strip() or _DEFAULT_DATA_GOV_BASE_URL
+    if DATA_GOV_URL != _INITIAL_DATA_GOV_BASE_URL:
+        return (DATA_GOV_URL or _DEFAULT_DATA_GOV_BASE_URL).strip() or _DEFAULT_DATA_GOV_BASE_URL
+    env_val = os.getenv("DATA_GOV_BASE_URL", "").strip()
+    return env_val or DATA_GOV_BASE_URL or _DEFAULT_DATA_GOV_BASE_URL
+
+
+def reset_data_gov_circuit_breaker() -> None:
+    """Reset the in-memory api.data.gov.in circuit breaker state."""
+    global _DATA_GOV_COOLDOWN_UNTIL_MONOTONIC
+    with _CIRCUIT_BREAKER_LOCK:
+        _DATA_GOV_COOLDOWN_UNTIL_MONOTONIC = 0.0
+        _DATA_GOV_CIRCUIT_META["opened_at"] = None
+        _DATA_GOV_CIRCUIT_META["cooldown_until"] = None
+        _DATA_GOV_CIRCUIT_META["last_error"] = None
+
+
+def is_data_gov_circuit_open() -> bool:
+    """Return True when the 30-minute api.data.gov.in cooldown circuit breaker is active."""
+    with _CIRCUIT_BREAKER_LOCK:
+        return time.monotonic() < _DATA_GOV_COOLDOWN_UNTIL_MONOTONIC
+
+
+def get_data_gov_circuit_status() -> Dict[str, Any]:
+    """Return a snapshot of the api.data.gov.in circuit breaker state."""
+    with _CIRCUIT_BREAKER_LOCK:
+        now_mono = time.monotonic()
+        remaining = max(0, int(_DATA_GOV_COOLDOWN_UNTIL_MONOTONIC - now_mono))
+        is_open = now_mono < _DATA_GOV_COOLDOWN_UNTIL_MONOTONIC
+        return {
+            "open": is_open,
+            "remaining_seconds": remaining if is_open else 0,
+            "opened_at": _DATA_GOV_CIRCUIT_META.get("opened_at") if is_open else None,
+            "cooldown_until": _DATA_GOV_CIRCUIT_META.get("cooldown_until") if is_open else None,
+            "last_error": _DATA_GOV_CIRCUIT_META.get("last_error") if is_open else None,
+        }
+
+
+def activate_data_gov_circuit_breaker(
+    reason: str = "",
+    cooldown_seconds: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Open the in-memory circuit breaker for 30 minutes after a data.gov.in network error."""
+    global _DATA_GOV_COOLDOWN_UNTIL_MONOTONIC
+    duration = max(
+        1,
+        int(cooldown_seconds if cooldown_seconds is not None else DATA_GOV_CIRCUIT_COOLDOWN_SECONDS),
+    )
+    now_dt = utc_now()
+    cooldown_dt = now_dt + timedelta(seconds=duration)
+    with _CIRCUIT_BREAKER_LOCK:
+        now_mono = time.monotonic()
+        was_open = now_mono < _DATA_GOV_COOLDOWN_UNTIL_MONOTONIC
+        _DATA_GOV_COOLDOWN_UNTIL_MONOTONIC = now_mono + duration
+        if not was_open:
+            _DATA_GOV_CIRCUIT_META["opened_at"] = now_dt.isoformat()
+        _DATA_GOV_CIRCUIT_META["cooldown_until"] = cooldown_dt.isoformat()
+        _DATA_GOV_CIRCUIT_META["last_error"] = reason or "network error"
+    if not was_open:
+        logger.warning(
+            "[Agmarknet CircuitBreaker] api.data.gov.in unreachable (%s); pausing auto-retries for %ds.",
+            reason or "network error",
+            duration,
+        )
+    return get_data_gov_circuit_status()
 
 AGMARKNET_REQUEST_HEADERS: Dict[str, str] = {
     "User-Agent": "Mozilla/5.0",
@@ -1423,6 +1511,29 @@ def _latest_live_sync_at(db: Session, state: Optional[str] = None) -> Optional[d
     return row[0] if row else None
 
 
+def has_recent_neon_rows(
+    db: Session,
+    state: Optional[str] = None,
+    days: int = NEON_FRESH_DAYS,
+) -> bool:
+    """Return True if MarketPriceHistory contains real rows within the last `days` days."""
+    cutoff_date = get_ist_today() - timedelta(days=days)
+    cutoff_dt = utc_now() - timedelta(days=days)
+    query = db.query(models.MarketPriceHistory.id).filter(
+        models.MarketPriceHistory.source.in_(REAL_SOURCES),
+        (
+            (models.MarketPriceHistory.arrival_date >= cutoff_date)
+            | (
+                (models.MarketPriceHistory.source == LIVE_SOURCE_DB_VALUE)
+                & (models.MarketPriceHistory.recorded_at >= cutoff_dt)
+            )
+        ),
+    )
+    if state:
+        query = query.filter(models.MarketPriceHistory.state == state)
+    return query.first() is not None
+
+
 def _update_ticker_and_cache(
     db: Session,
     state: str,
@@ -1736,6 +1847,7 @@ def ingest_agmarknet_records(
         existing_last_sync = _latest_live_sync_at(db, state=state)
         return {
             "live": False,
+            "status": "no_valid_records",
             "key_configured": effective_key_configured,
             "state": state,
             "upstream_source": upstream_source,
@@ -1777,6 +1889,7 @@ def ingest_agmarknet_records(
         existing_last_sync = _latest_live_sync_at(db, state=state)
         return {
             "live": False,
+            "status": "db_error",
             "key_configured": effective_key_configured,
             "state": state,
             "upstream_source": upstream_source,
@@ -1797,6 +1910,7 @@ def ingest_agmarknet_records(
 
     return {
         "live": synced_count > 0 and source == LIVE_SOURCE_DB_VALUE,
+        "status": "synced" if synced_count > 0 else "empty_records",
         "key_configured": effective_key_configured,
         "state": state,
         "source": source,
@@ -1891,11 +2005,13 @@ def fetch_and_sync_agmarknet_prices(
     state: str = "Karnataka",
     limit: int = 500,
     dedup_by_variety: bool = False,
+    bypass_circuit_breaker: bool = False,
 ) -> Dict[str, Any]:
     """
     Fetch recent state APMC mandi prices from data.gov.in Agmarknet API in a single batch
     (filters[state]=<state>&limit=500) over forced IPv4 transport. If data.gov.in is unreachable
-    (ConnectError / OSError / No route to host), falls back to public e-NAM trade data before failing.
+    (ConnectError / OSError / No route to host), opens a 30-minute circuit breaker and falls back
+    to public e-NAM trade data before failing cleanly.
     """
     key_configured = config.has_data_gov()
     existing_last_sync = _latest_live_sync_at(db, state=state)
@@ -1903,6 +2019,7 @@ def fetch_and_sync_agmarknet_prices(
     if not key_configured:
         return {
             "live": False,
+            "status": "no_api_key",
             "key_configured": False,
             "state": state,
             "records_fetched": 0,
@@ -1915,6 +2032,27 @@ def fetch_and_sync_agmarknet_prices(
             "commodities": [],
         }
 
+    if not bypass_circuit_breaker and is_data_gov_circuit_open():
+        cb_status = get_data_gov_circuit_status()
+        return {
+            "live": False,
+            "status": "upstream_blocked",
+            "key_configured": True,
+            "state": state,
+            "records_fetched": 0,
+            "commodities_updated": 0,
+            "synced_count": 0,
+            "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
+            "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
+            "circuit_breaker_open": True,
+            "cooldown_remaining_seconds": cb_status["remaining_seconds"],
+            "cooldown_until": cb_status["cooldown_until"],
+            "error": f"api.data.gov.in circuit breaker active ({cb_status['last_error'] or 'network error'})",
+            "reason": "upstream_blocked",
+            "commodities": [],
+        }
+
+    target_url = _get_data_gov_base_url()
     params: Dict[str, Any] = {
         "api-key": config.DATA_GOV_API_KEY,
         "format": "json",
@@ -1932,11 +2070,12 @@ def fetch_and_sync_agmarknet_prices(
 
     payload: Any = None
     network_error: Optional[str] = None
+    was_circuit_open = is_data_gov_circuit_open()
 
     try:
         with _ipv4_only_socket_resolution():
             with httpx.Client(**client_kwargs) as client:
-                resp = client.get(DATA_GOV_URL, params=params)
+                resp = client.get(target_url, params=params)
                 if resp.status_code != 200:
                     err_msg = f"data.gov.in HTTP {resp.status_code}"
                     try:
@@ -1948,6 +2087,7 @@ def fetch_and_sync_agmarknet_prices(
                     logger.warning("[Agmarknet Sync] Upstream error for state=%s: %s", state, err_msg)
                     return {
                         "live": False,
+                        "status": "upstream_error",
                         "key_configured": True,
                         "state": state,
                         "records_fetched": 0,
@@ -1960,13 +2100,17 @@ def fetch_and_sync_agmarknet_prices(
                         "commodities": [],
                     }
                 payload = resp.json()
+                reset_data_gov_circuit_breaker()
     except (httpx.ConnectError, httpx.TransportError, OSError) as exc:
         network_error = str(exc)
-        logger.warning("[Agmarknet Sync] data.gov.in network error for state=%s (%s); trying e-NAM fallback", state, exc)
+        activate_data_gov_circuit_breaker(reason=network_error)
+        if not was_circuit_open:
+            logger.warning("[Agmarknet Sync] data.gov.in network error for state=%s (%s); trying e-NAM fallback", state, exc)
     except Exception as exc:
         logger.warning("[Agmarknet Sync] Fetch failed for state=%s: %s", state, exc)
         return {
             "live": False,
+            "status": "error",
             "key_configured": True,
             "state": state,
             "records_fetched": 0,
@@ -1996,9 +2140,12 @@ def fetch_and_sync_agmarknet_prices(
             return res
 
         combined_err = f"data.gov.in unreachable ({network_error}); e-NAM fallback failed ({enam_err})"
-        logger.warning("[Agmarknet Sync] All live sources failed for state=%s: %s", state, combined_err)
+        if not was_circuit_open:
+            logger.warning("[Agmarknet Sync] All live sources failed for state=%s: %s", state, combined_err)
+        cb_status = get_data_gov_circuit_status()
         return {
             "live": False,
+            "status": "upstream_blocked",
             "key_configured": True,
             "state": state,
             "records_fetched": 0,
@@ -2006,8 +2153,11 @@ def fetch_and_sync_agmarknet_prices(
             "synced_count": 0,
             "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
             "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
+            "circuit_breaker_open": cb_status["open"],
+            "cooldown_remaining_seconds": cb_status["remaining_seconds"],
+            "cooldown_until": cb_status["cooldown_until"],
             "error": combined_err,
-            "reason": "upstream_unreachable",
+            "reason": "upstream_blocked",
             "commodities": [],
         }
 
@@ -2015,6 +2165,7 @@ def fetch_and_sync_agmarknet_prices(
         err_msg = str(payload.get("message") or payload.get("error") or "Upstream Agmarknet error")
         return {
             "live": False,
+            "status": "upstream_error",
             "key_configured": True,
             "state": state,
             "records_fetched": 0,
@@ -2036,6 +2187,7 @@ def fetch_and_sync_agmarknet_prices(
         )
         return {
             "live": False,
+            "status": "empty_records",
             "key_configured": True,
             "state": state,
             "records_fetched": 0,
@@ -2070,6 +2222,8 @@ def sync_daily_delta(
     - Enforces data quality gate (rejects non-positive / inverted prices + quarantines IQR/MAD outliers)
     - Upserts idempotently on (commodity, state, market_name, arrival_date, variety)
     - Updates last_synced_at & refreshes cached commodity/ticker summaries.
+    - When `records` is omitted, attempts a live fetch on demand and returns structured status
+      (`synced` vs `upstream_blocked`) instead of crashing.
     """
     if records is not None:
         res = ingest_agmarknet_records(
@@ -2082,14 +2236,45 @@ def sync_daily_delta(
             dedup_by_variety=True,
         )
     else:
-        res = fetch_and_sync_agmarknet_prices(
-            db=db,
-            state=state,
-            limit=limit,
-            dedup_by_variety=True,
-        )
+        try:
+            res = fetch_and_sync_agmarknet_prices(
+                db=db,
+                state=state,
+                limit=limit,
+                dedup_by_variety=True,
+                bypass_circuit_breaker=True,
+            )
+        except Exception as exc:
+            logger.warning("[Agmarknet DailySync] Live fetch failed gracefully for state=%s: %s", state, exc)
+            existing_last_sync = _latest_live_sync_at(db, state=state)
+            is_net_err = isinstance(exc, (httpx.ConnectError, httpx.TransportError, OSError))
+            if is_net_err:
+                activate_data_gov_circuit_breaker(reason=str(exc))
+            cb_status = get_data_gov_circuit_status()
+            status_val = "upstream_blocked" if is_net_err else "error"
+            res = {
+                "live": False,
+                "status": status_val,
+                "key_configured": config.has_data_gov(),
+                "state": state,
+                "records_fetched": 0,
+                "commodities_updated": 0,
+                "synced_count": 0,
+                "last_synced_at": existing_last_sync.isoformat() if existing_last_sync else None,
+                "data_source": LIVE_SOURCE_LABEL if existing_last_sync else NO_DATA_LABEL,
+                "circuit_breaker_open": cb_status["open"],
+                "cooldown_remaining_seconds": cb_status["remaining_seconds"],
+                "cooldown_until": cb_status["cooldown_until"],
+                "error": str(exc),
+                "reason": status_val,
+                "commodities": [],
+            }
+
+    synced_ok = res.get("error") is None or res.get("synced_count", 0) > 0
+    status_val = res.get("status") or ("synced" if synced_ok else "upstream_blocked")
     return {
-        "ok": res.get("error") is None or res.get("synced_count", 0) > 0,
+        "ok": synced_ok,
+        "status": status_val,
         **res,
     }
 
@@ -2257,12 +2442,28 @@ def sync_if_stale(
     db: Session,
     state: str = "Karnataka",
     max_age_hours: int = LIVE_SYNC_FRESH_HOURS,
+    max_age_days: int = NEON_FRESH_DAYS,
 ) -> Dict[str, Any]:
-    """Run batch Agmarknet sync only when DATA_GOV_API_KEY is configured and no agmarknet_live row exists within max_age_hours."""
+    """
+    Run batch Agmarknet sync only when:
+    - DATA_GOV_API_KEY is configured,
+    - Neon PostgreSQL has no real rows within the last `max_age_days` (default 7 days),
+    - No agmarknet_live row exists within `max_age_hours`, and
+    - The 30-minute api.data.gov.in circuit breaker is not active.
+    """
     if not config.has_data_gov():
         return {"live": False, "key_configured": False, "skipped": True, "reason": "no_api_key"}
 
     latest_sync = _latest_live_sync_at(db, state=state)
+    if has_recent_neon_rows(db, state=state, days=max_age_days):
+        return {
+            "live": latest_sync is not None,
+            "key_configured": True,
+            "skipped": True,
+            "reason": "fresh_neon_cache",
+            "last_synced_at": latest_sync.isoformat() if latest_sync else None,
+        }
+
     if latest_sync and latest_sync >= utc_now() - timedelta(hours=max_age_hours):
         return {
             "live": True,
@@ -2270,6 +2471,20 @@ def sync_if_stale(
             "skipped": True,
             "reason": "fresh_cache",
             "last_synced_at": latest_sync.isoformat(),
+        }
+
+    if is_data_gov_circuit_open():
+        cb_status = get_data_gov_circuit_status()
+        return {
+            "live": False,
+            "status": "upstream_blocked",
+            "key_configured": True,
+            "skipped": True,
+            "reason": "upstream_blocked",
+            "circuit_breaker_open": True,
+            "cooldown_remaining_seconds": cb_status["remaining_seconds"],
+            "cooldown_until": cb_status["cooldown_until"],
+            "last_synced_at": latest_sync.isoformat() if latest_sync else None,
         }
 
     return fetch_and_sync_agmarknet_prices(db=db, state=state, limit=500)
@@ -2474,8 +2689,6 @@ def get_market_price_history_series(
 
     if sync_live is True:
         fetch_and_sync_agmarknet_prices(db, state=state, limit=500)
-    elif sync_live is None:
-        sync_if_stale(db, state=state, max_age_hours=LIVE_SYNC_FRESH_HOURS)
 
     raw_all_rows = (
         db.query(models.MarketPriceHistory)

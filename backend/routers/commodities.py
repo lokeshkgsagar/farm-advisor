@@ -302,9 +302,10 @@ def _fetch_state_mandi_or_cache(state: str, district: Optional[str], db: Session
             })
         return out
 
-    # Try live data.gov.in Agmarknet API if key is configured
+    # Try live data.gov.in Agmarknet API if key is configured and circuit breaker is closed
     live_records = []
-    if config.has_data_gov():
+    from services import agmarknet
+    if config.has_data_gov() and not agmarknet.is_data_gov_circuit_open():
         try:
             params = {
                 "api-key": config.DATA_GOV_API_KEY,
@@ -315,8 +316,9 @@ def _fetch_state_mandi_or_cache(state: str, district: Optional[str], db: Session
             if district:
                 params["filters[district]"] = district
             with httpx.Client(timeout=4.0) as client:
-                resp = client.get(f"https://api.data.gov.in/resource/{DATA_GOV_RESOURCE_ID}", params=params)
+                resp = client.get(agmarknet._get_data_gov_base_url(), params=params)
                 if resp.status_code == 200:
+                    agmarknet.reset_data_gov_circuit_breaker()
                     for rec in resp.json().get("records", []):
                         comm = rec.get("commodity")
                         modal = float(rec.get("modal_price") or 0)
@@ -337,6 +339,11 @@ def _fetch_state_mandi_or_cache(state: str, district: Optional[str], db: Session
                                 "by_products": cat_entry.get("by_products", []) if cat_entry else [],
                                 "source": "data_gov",
                             })
+        except (httpx.ConnectError, httpx.TransportError, OSError) as exc:
+            was_open = agmarknet.is_data_gov_circuit_open()
+            agmarknet.activate_data_gov_circuit_breaker(reason=str(exc))
+            if not was_open:
+                logger.warning("[Commodities] data.gov.in network failure for %s: %s", state, exc)
         except Exception as exc:
             logger.warning("[Commodities] data.gov.in fetch failed for %s: %s", state, exc)
 

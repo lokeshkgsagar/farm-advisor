@@ -137,6 +137,7 @@ def sprint2_env(monkeypatch):
 
     auth.reset_rate_limits()
     voice.clear_tts_cache()
+    agmarknet.reset_data_gov_circuit_breaker()
     monkeypatch.setattr(database, "engine", test_engine)
     monkeypatch.setattr(database, "SessionLocal", TestingSessionLocal)
     monkeypatch.setattr(location_service, "SessionLocal", TestingSessionLocal)
@@ -160,6 +161,7 @@ def sprint2_env(monkeypatch):
         with TestClient(app) as client:
             yield client, TestingSessionLocal, headers, shop_user
     finally:
+        agmarknet.reset_data_gov_circuit_breaker()
         auth.reset_rate_limits()
         app.dependency_overrides.clear()
         test_engine.dispose()
@@ -924,6 +926,82 @@ def test_agmarknet_sync_daily_aliases_quality_gate_and_idempotency(sprint2_env, 
     assert agmarknet.normalize_market_name("Sagara APMC") == "Sagar APMC"
     assert agmarknet.normalize_market_name("Hubli APMC") == "Hubballi APMC"
     assert agmarknet.normalize_market_name("Chickmagalur APMC") == "Chikkamagaluru APMC"
+
+
+def test_sync_daily_live_on_demand_returns_synced_and_upstream_blocked_statuses(sprint2_env, monkeypatch):
+    """POST /api/markets/sync-daily attempts live fetch on demand and returns structured synced vs upstream_blocked JSON."""
+    client, _SessionLocal, _, _ = sprint2_env
+    monkeypatch.setenv("CRON_SECRET", "agmarknet-daily-cron-secret")
+    monkeypatch.setattr(config, "DATA_GOV_API_KEY", "test-sync-daily-key")
+
+    upstream_state = {"blocked": True}
+
+    class FakeOkResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "records": [
+                    {
+                        "state": "Karnataka",
+                        "district": "Shimoga",
+                        "market": "Sagara APMC",
+                        "commodity": "Arecanut(Betelnut/Supari)",
+                        "variety": "Rashi Idi",
+                        "arrival_date": agmarknet.get_ist_today().strftime("%d/%m/%Y"),
+                        "min_price": "49500",
+                        "max_price": "53500",
+                        "modal_price": "51800",
+                    }
+                ]
+            }
+
+    class FakeHttpxClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, params=None):
+            if upstream_state["blocked"]:
+                raise agmarknet.httpx.ConnectError("[Errno 111] Connection refused")
+            return FakeOkResp()
+
+        def post(self, url, data=None):
+            raise agmarknet.httpx.ConnectError("[Errno 111] e-NAM Connection refused")
+
+    monkeypatch.setattr(agmarknet.httpx, "Client", FakeHttpxClient)
+
+    # 1. Upstream refuses connection -> returns structured JSON status='upstream_blocked' without crashing
+    r_blocked = client.post(
+        "/api/markets/sync-daily",
+        headers={"X-Cron-Secret": "agmarknet-daily-cron-secret"},
+    )
+    assert r_blocked.status_code == 200
+    d_blocked = r_blocked.json()
+    assert d_blocked["ok"] is False
+    assert d_blocked["live"] is False
+    assert d_blocked["status"] == "upstream_blocked"
+    assert d_blocked["circuit_breaker_open"] is True
+    assert agmarknet.is_data_gov_circuit_open() is True
+
+    # 2. Even while circuit breaker is open, on-demand POST /api/markets/sync-daily still attempts live fetch
+    upstream_state["blocked"] = False
+    r_synced = client.post(
+        "/api/markets/sync-daily",
+        headers={"X-Cron-Secret": "agmarknet-daily-cron-secret"},
+    )
+    assert r_synced.status_code == 200
+    d_synced = r_synced.json()
+    assert d_synced["ok"] is True
+    assert d_synced["live"] is True
+    assert d_synced["status"] == "synced"
+    assert d_synced["synced_count"] == 1
+    assert agmarknet.is_data_gov_circuit_open() is False
 
 
 def test_sprint2_alembic_migration_is_strictly_idempotent(tmp_path, monkeypatch):

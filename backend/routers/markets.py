@@ -51,12 +51,9 @@ def _resolve_commodity_name(name: str) -> str:
 
 def _fetch_agmarknet_prices(commodity_name: str, state: str = "Karnataka", db: Optional[Session] = None) -> bool:
     """
-    Sync state APMC prices from data.gov.in Agmarknet API (6h TTL batch sync) and upsert into
-    MandiPrice, Commodity ticker, and MarketPriceHistory.
+    Read-path Neon PostgreSQL check: never trigger synchronous live data.gov.in or e-NAM
+    network fetches during GET /api/markets/* user page loads.
     """
-    if not config.has_data_gov():
-        return False
-
     created_local_db = False
     session = db
     if session is None:
@@ -64,15 +61,9 @@ def _fetch_agmarknet_prices(commodity_name: str, state: str = "Karnataka", db: O
         created_local_db = True
 
     try:
-        sync_res = agmarknet.sync_if_stale(db=session, state=state)
-        return bool(sync_res.get("live"))
+        return agmarknet._latest_live_sync_at(db=session, state=state) is not None
     except Exception as e:
-        logger.warning("[Agmarknet] Error syncing prices for %s in %s: %s", commodity_name, state, e)
-        if session:
-            try:
-                session.rollback()
-            except Exception:
-                pass
+        logger.warning("[Agmarknet] Error checking Neon market rows for %s in %s: %s", commodity_name, state, e)
         return False
     finally:
         if created_local_db and session:

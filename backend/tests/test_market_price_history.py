@@ -100,12 +100,14 @@ def markets_test_env(monkeypatch):
     monkeypatch.setattr(database, "engine", test_engine)
     monkeypatch.setattr(database, "SessionLocal", TestingSessionLocal)
     monkeypatch.setattr(config, "DATA_GOV_API_KEY", "")
+    agmarknet.reset_data_gov_circuit_breaker()
 
     app.dependency_overrides[database.get_db] = override_get_db
     try:
         with TestClient(app) as client:
             yield client, TestingSessionLocal
     finally:
+        agmarknet.reset_data_gov_circuit_breaker()
         app.dependency_overrides.clear()
         test_engine.dispose()
 
@@ -2175,5 +2177,219 @@ def test_paddy_outlier_bounds_and_mandi_varieties_endpoint(markets_test_env, mon
     assert l3["variety"] == "RNR Paddy"
     assert len(l3["series_1y"]) == 5
     assert len(l3["history_30d"]) == 5
+
+
+def test_configurable_data_gov_base_url_env_override(markets_test_env, monkeypatch):
+    """DATA_GOV_BASE_URL defaults to api.data.gov.in and can be overridden via env var."""
+    client, _SessionMaker = markets_test_env
+    assert agmarknet.DATA_GOV_BASE_URL == "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070"
+
+    custom_url = "https://agmarknet-proxy.example.workers.dev/resource/custom"
+    captured_urls = []
+
+    class FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "records": [
+                    {
+                        "state": "Karnataka",
+                        "district": "Shivamogga",
+                        "market": "Shivamogga APMC",
+                        "commodity": "Arecanut(Betelnut/Supari)",
+                        "arrival_date": agmarknet.get_ist_today().strftime("%d/%m/%Y"),
+                        "min_price": "49000",
+                        "max_price": "53000",
+                        "modal_price": "51500",
+                    }
+                ]
+            }
+
+    class FakeHttpxClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, params=None):
+            captured_urls.append(url)
+            return FakeResp()
+
+    monkeypatch.setenv("DATA_GOV_BASE_URL", custom_url)
+    monkeypatch.setattr(config, "DATA_GOV_API_KEY", "test-custom-url-key")
+    monkeypatch.setattr(agmarknet.httpx, "Client", FakeHttpxClient)
+
+    resp = client.post("/api/markets/sync-live")
+    assert resp.status_code == 200
+    assert resp.json()["live"] is True
+    assert captured_urls == [custom_url]
+
+
+def test_neon_first_get_markets_paths_never_stall_on_live_fetches(markets_test_env, monkeypatch):
+    """GET /api/markets/* read paths serve directly from Neon PostgreSQL without synchronous live network fetches."""
+    from datetime import timedelta
+
+    client, SessionMaker = markets_test_env
+    http_calls = []
+
+    class FailIfCalledClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, params=None):
+            http_calls.append(("GET", url))
+            raise AssertionError(f"Unexpected synchronous GET during page load: {url}")
+
+        def post(self, url, data=None):
+            http_calls.append(("POST", url))
+            raise AssertionError(f"Unexpected synchronous POST during page load: {url}")
+
+    monkeypatch.setattr(config, "DATA_GOV_API_KEY", "test-neon-first-key")
+    monkeypatch.setattr(agmarknet.httpx, "Client", FailIfCalledClient)
+
+    # 1. Even on empty DB, user GET page loads do not stall on synchronous data.gov.in / e-NAM fetches
+    assert client.get("/api/markets/Areca", params={"language": "en-IN"}).status_code == 200
+    assert client.get("/api/markets/history", params={"commodity": "Areca Nut"}).status_code == 200
+    assert http_calls == []
+
+    # 2. Seed Neon rows within last 7 days -> all GET /api/markets/* read paths serve directly from DB
+    db = SessionMaker()
+    try:
+        recent_d = agmarknet.get_ist_today() - timedelta(days=2)
+        agmarknet.upsert_market_price_record(
+            db=db,
+            commodity="Areca Nut",
+            variety="Rashi",
+            modal_price_inr=52200.0,
+            min_price_inr=49500.0,
+            max_price_inr=54100.0,
+            market_name="Shivamogga APMC",
+            district="Shivamogga",
+            state="Karnataka",
+            arrival_date=recent_d,
+            source="agmarknet_live",
+        )
+        assert agmarknet.has_recent_neon_rows(db, state="Karnataka", days=7) is True
+        # sync_if_stale also skips network fetch when Neon has rows within 7 days
+        sync_skip = agmarknet.sync_if_stale(db, state="Karnataka")
+        assert sync_skip["skipped"] is True
+        assert sync_skip["reason"] == "fresh_neon_cache"
+    finally:
+        db.close()
+
+    for path, params in [
+        ("/api/markets/Areca", {"language": "en-IN"}),
+        ("/api/markets/history", {"commodity": "Areca Nut"}),
+        ("/api/markets/areca-nut/mandis", {}),
+        ("/api/markets/mandi-varieties", {"commodity": "Areca Nut", "market_name": "Shivamogga APMC"}),
+        ("/api/markets/mandi-variety-analytics", {"commodity": "Areca Nut", "market_name": "Shivamogga APMC", "variety": "Rashi"}),
+    ]:
+        r = client.get(path, params=params)
+        assert r.status_code == 200, f"{path} failed: {r.text}"
+    assert http_calls == []
+
+
+def test_30_min_circuit_breaker_on_connection_refused_stops_retries_and_log_spam(markets_test_env, monkeypatch, caplog):
+    """Connection-refused from api.data.gov.in opens a 30-min circuit breaker, blocking repeat retries & log spam."""
+    import logging
+
+    _client, SessionMaker = markets_test_env
+    http_calls = []
+    fake_now = {"t": 1000.0}
+    should_fail = {"flag": True}
+
+    monkeypatch.setattr(agmarknet.time, "monotonic", lambda: fake_now["t"])
+    monkeypatch.setattr(config, "DATA_GOV_API_KEY", "test-cb-key")
+
+    class FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "records": [
+                    {
+                        "state": "Karnataka",
+                        "district": "Shivamogga",
+                        "market": "Shivamogga APMC",
+                        "commodity": "Arecanut(Betelnut/Supari)",
+                        "arrival_date": agmarknet.get_ist_today().strftime("%d/%m/%Y"),
+                        "min_price": "50000",
+                        "max_price": "54000",
+                        "modal_price": "52000",
+                    }
+                ]
+            }
+
+    class FakeHttpxClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, params=None):
+            http_calls.append(("GET", url))
+            if should_fail["flag"]:
+                raise agmarknet.httpx.ConnectError("[Errno 111] Connection refused")
+            return FakeResp()
+
+        def post(self, url, data=None):
+            http_calls.append(("POST", url))
+            raise agmarknet.httpx.ConnectError("[Errno 111] e-NAM Connection refused")
+
+    monkeypatch.setattr(agmarknet.httpx, "Client", FakeHttpxClient)
+
+    db = SessionMaker()
+    try:
+        with caplog.at_level(logging.WARNING, logger="agmarknet"):
+            # 1st attempt: hits data.gov.in + e-NAM fallback, trips 30-minute circuit breaker
+            res1 = agmarknet.sync_if_stale(db, state="Karnataka")
+            assert res1["live"] is False
+            assert res1["status"] == "upstream_blocked"
+            assert res1["circuit_breaker_open"] is True
+            assert agmarknet.is_data_gov_circuit_open() is True
+            assert len(http_calls) == 2
+
+            warn_count_after_first = sum(1 for r in caplog.records if "CircuitBreaker" in r.message or "network error" in r.message)
+            assert warn_count_after_first >= 1
+
+            # Subsequent attempts within 30 minutes do NOT call data.gov.in/e-NAM or spam logs
+            fake_now["t"] += 600.0  # +10 min
+            res2 = agmarknet.sync_if_stale(db, state="Karnataka")
+            res3 = agmarknet.fetch_and_sync_agmarknet_prices(db, state="Karnataka")
+            assert res2["skipped"] is True
+            assert res2["status"] == "upstream_blocked"
+            assert res3["live"] is False
+            assert res3["status"] == "upstream_blocked"
+            assert res3["circuit_breaker_open"] is True
+            assert len(http_calls) == 2  # Still 2: zero retries during cooldown
+            warn_count_after_repeat = sum(1 for r in caplog.records if "CircuitBreaker" in r.message or "network error" in r.message)
+            assert warn_count_after_repeat == warn_count_after_first
+
+            # After 30 minutes elapse, circuit breaker closes and allows retry
+            fake_now["t"] += 1201.0  # total +30m 1s
+            assert agmarknet.is_data_gov_circuit_open() is False
+            should_fail["flag"] = False
+            res4 = agmarknet.fetch_and_sync_agmarknet_prices(db, state="Karnataka")
+            assert res4["live"] is True
+            assert res4["status"] == "synced"
+            assert res4["synced_count"] == 1
+            assert agmarknet.is_data_gov_circuit_open() is False
+    finally:
+        db.close()
 
 
