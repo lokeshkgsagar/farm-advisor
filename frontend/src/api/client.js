@@ -398,6 +398,20 @@ export const catalogOffersApi = {
     }),
 }
 
+export const shopsApi = {
+  matchForScan: ({ district, recommended_input, query, crop, limit = 6 } = {}, signal) =>
+    api.get('/shops/match-for-scan', {
+      params: {
+        ...(district ? { district } : {}),
+        ...(recommended_input ? { recommended_input } : {}),
+        ...(query ? { query } : {}),
+        ...(crop ? { crop } : {}),
+        limit,
+      },
+      signal,
+    }),
+}
+
 export const insightsApi = {
   getDemandRadar: ({ district, taluk, days = 15, seller_user_id } = {}) =>
     api.get('/insights/demand-radar', {
@@ -539,6 +553,21 @@ export const profileApi = {
       signal,
     }),
   upsertLandProfile: (payload) => api.post('/profile/land', payload),
+  getLandholding: ({ user_id, phone_number } = {}, signal) =>
+    api.get('/profile/landholding', {
+      params: {
+        ...(user_id ? { user_id } : {}),
+        ...(phone_number ? { phone_number } : {}),
+      },
+      signal,
+    }),
+  putLandholding: (payload) => api.put('/profile/landholding', payload),
+  extractRtc: (formData, signal = undefined) =>
+    api.post('/profile/landholding/extract-rtc', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+      ...(signal ? { signal } : {}),
+    }),
 }
 
 export const schemesApi = {

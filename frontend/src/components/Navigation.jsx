@@ -3,7 +3,7 @@ import {
   Home, Cloud, BarChart2, Newspaper, Beef, Bell, Wallet,
   Menu, X, Sprout, ChevronRight, MessageSquare, Globe, Check,
   PhoneCall, PawPrint, MapPin, Navigation as NavigationIcon, Loader2,
-  Store, Wrench, Tractor, Milk, LogOut, ArrowLeftRight, ShieldCheck
+  Store, Wrench, Tractor, Milk, LogOut, ArrowLeftRight, ShieldCheck, FileText
 } from 'lucide-react'
 import { useI18n, LANGUAGES } from '../context/I18nContext'
 import { useLocationContext, getDisplayLocationName } from '../context/LocationContext'
@@ -94,6 +94,7 @@ export default function Navigation({
   onLogout,
   unreadNotificationsCount = 0,
   onOpenNotifications,
+  onOpenLandModal,
   children,
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -469,6 +470,23 @@ export default function Navigation({
 
             {/* Drawer nav items */}
             <nav className="flex-1 py-3 overflow-y-auto">
+              {portalRole === 'farmer' && onOpenLandModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerOpen(false)
+                    onOpenLandModal()
+                  }}
+                  className="w-full flex items-center gap-3 px-4 py-3 text-left transition-colors bg-emerald-50/70 hover:bg-emerald-100/80 text-emerald-900 border-b border-emerald-100"
+                >
+                  <FileText className="w-5 h-5 flex-shrink-0 text-emerald-700" />
+                  <div className="flex-1">
+                    <p className="text-sm font-bold">My Land (RTC)</p>
+                    <p className="text-xs text-emerald-700">ಪಹಣಿ / Landholding &amp; FRUITS ID</p>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-emerald-500" />
+                </button>
+              )}
               {NAV_ITEMS.map(item => {
                 const Icon = item.icon
                 const isActive = activeTab === item.id

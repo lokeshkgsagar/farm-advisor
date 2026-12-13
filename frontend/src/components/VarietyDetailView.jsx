@@ -24,7 +24,7 @@ import { useI18n } from '../context/I18nContext'
 import { formatCompactInr } from './SeasonalPriceChart'
 import PriceForecastCard from './PriceForecastCard'
 import { cleanCropDisplayName } from '../utils/cropNames'
-import { formatOrdinal } from '../utils/formatters'
+import { formatOrdinal, formatSyncTimestamp } from '../utils/formatters'
 
 const CURRENCY = '₹'
 const OUTLIER_MAX_RATIO = 3.5
@@ -209,6 +209,24 @@ export default function VarietyDetailView({
                 <span className="inline-flex items-center gap-1">
                   <Calendar className="w-3.5 h-3.5 text-gray-400" />
                   {t('markets_latest_rate_date', 'Latest rate date')}: <strong className="text-gray-700">{latestRates.display_date || latestRates.arrival_date}</strong>
+                </span>
+              )}
+              {(data?.last_synced_at || latestRates?.arrival_date) && (
+                <span
+                  data-testid="variety-last-synced-at"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                    data?.is_stale
+                      ? 'bg-amber-50 text-amber-900 border-amber-300'
+                      : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  }`}
+                >
+                  <Clock className="w-3 h-3 shrink-0" />
+                  <span>
+                    Last synced:{' '}
+                    <strong>
+                      {formatSyncTimestamp(data?.last_synced_at || data?.latest_rate_date || latestRates?.arrival_date)}
+                    </strong>
+                  </span>
                 </span>
               )}
             </div>

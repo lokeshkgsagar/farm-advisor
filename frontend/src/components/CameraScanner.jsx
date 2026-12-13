@@ -17,6 +17,7 @@ import {
   formatMicError,
 } from '../utils/audioCapture'
 import { compressImage } from '../utils/compressImage'
+import NearbyVerifiedShopsCard from './NearbyVerifiedShopsCard'
 
 const LANG_BCP47 = {
   kn: 'kn-IN',
@@ -1771,6 +1772,15 @@ export default function CameraScanner({ onConsultAgronomist = null, onBrowseShop
               shortLang={shortLang}
               t={t}
             />
+
+            {/* Nearby Verified Agri-Shops for Disease, Fertilizer & Soil scans */}
+            {!isLowConfidenceOrUnclearScan(scanData, result.mode) && (
+              <NearbyVerifiedShopsCard
+                scanData={scanData || {}}
+                effectiveMode={result.mode || (mode === 2 ? 'disease' : mode === 3 ? 'fertilizer' : mode === 4 ? 'soil' : 'crop')}
+                district={location?.district || location?.location_name || ''}
+              />
+            )}
 
             {onConsultAgronomist &&
               !isLowConfidenceOrUnclearScan(scanData, result.mode) &&

@@ -624,8 +624,8 @@ export default function LocalDemandRadarCard({
               </div>
 
               {outbreaks.length === 0 ? (
-                <div className="py-6 text-center text-xs text-gray-400">
-                  No outbreak clusters recorded for {district === 'ALL' ? 'all districts' : district} yet.
+                <div className="py-6 px-3 text-center text-xs text-gray-500 bg-white rounded-xl border border-dashed border-gray-200">
+                  No recent outbreak signals recorded for {district === 'ALL' ? 'all districts' : district} in the last {days} days.
                 </div>
               ) : (
                 <div className="space-y-2 max-h-80 overflow-y-auto pr-0.5">
@@ -661,8 +661,22 @@ export default function LocalDemandRadarCard({
                         <span className="text-gray-600">
                           Rx: <strong className="text-gray-800">{item.recommended_molecule_or_product || 'Diagnostic advisory'}</strong>
                         </span>
-                        <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-semibold">
-                          7d: {item.trailing_7d_display}
+                        <span
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-semibold ${
+                            item.is_count_generalized || item.trailing_7d_display === '< 5' || item.display_count === '< 5'
+                              ? 'bg-slate-100 text-slate-700 border border-slate-300'
+                              : 'bg-gray-100 text-gray-700'
+                          }`}
+                          title={
+                            item.is_count_generalized || item.trailing_7d_display === '< 5'
+                              ? 'Counts below 5 are masked to protect individual farmer privacy'
+                              : undefined
+                          }
+                        >
+                          {(item.is_count_generalized || item.trailing_7d_display === '< 5') && (
+                            <ShieldCheck className="w-2.5 h-2.5 text-slate-500" />
+                          )}
+                          <span>7d: {item.trailing_7d_display || item.display_count || '0'}</span>
                         </span>
                       </div>
                     </div>
@@ -705,8 +719,22 @@ export default function LocalDemandRadarCard({
                             {inp.recommended_molecule_or_product}
                           </div>
                         </div>
-                        <span className="shrink-0 text-[11px] font-extrabold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-lg">
-                          {inp.display_count}
+                        <span
+                          className={`shrink-0 inline-flex items-center gap-1 text-[11px] font-extrabold px-2 py-0.5 rounded-lg border ${
+                            inp.is_count_generalized || inp.display_count === '< 5'
+                              ? 'text-slate-700 bg-slate-100 border-slate-300'
+                              : 'text-indigo-700 bg-indigo-50 border-indigo-200'
+                          }`}
+                          title={
+                            inp.is_count_generalized || inp.display_count === '< 5'
+                              ? 'Counts below 5 are masked to protect individual farmer privacy'
+                              : undefined
+                          }
+                        >
+                          {(inp.is_count_generalized || inp.display_count === '< 5') && (
+                            <ShieldCheck className="w-3 h-3 text-slate-500" />
+                          )}
+                          <span>{inp.display_count}</span>
                         </span>
                       </div>
 
@@ -792,7 +820,7 @@ export default function LocalDemandRadarCard({
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold transition-colors"
                             >
                               <PackagePlus className="w-3 h-3" />
-                              <span>Add to Shop Stock</span>
+                              <span>+ Add to My Stock</span>
                             </button>
                           )
                         )}

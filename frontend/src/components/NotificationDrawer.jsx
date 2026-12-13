@@ -354,6 +354,11 @@ const DRAWER_I18N = {
 
 function formatLandDisplay(profile) {
   if (!profile) return '0 Ac'
+  if (profile.total_acres != null && Number.isFinite(Number(profile.total_acres))) {
+    const total = Number(profile.total_acres)
+    if (total <= 0) return '0 Ac'
+    return `${Number.isInteger(total) ? total : Number(total.toFixed(2))} Ac`
+  }
   const acres = Number(profile.land_acres || 0)
   const guntas = Number(profile.land_guntas || 0)
   if (acres <= 0 && guntas <= 0) return '0 Ac'
@@ -561,12 +566,21 @@ export default function NotificationDrawer({
 
   if (!isOpen) return null
 
-  const ownershipCode = effectiveProfile?.rtc_ownership_type || 'landless'
-  const ownershipText = labels.ownershipLabels?.[ownershipCode] || ownershipCode
-  const categoryCode = effectiveProfile?.farmer_category || 'landless'
-  const categoryText = labels.categoryLabels?.[categoryCode] || categoryCode
+  const ownershipCode = String(effectiveProfile?.ownership_type || effectiveProfile?.rtc_ownership_type || 'landless').toLowerCase()
+  const ownershipText =
+    labels.ownershipLabels?.[ownershipCode] ||
+    (ownershipCode === 'joint_holder' ? (labels.ownershipLabels?.joint_family || 'Joint Holder') : null) ||
+    (ownershipCode === 'tenant' ? (labels.ownershipLabels?.lease_tenant || 'Tenant') : null) ||
+    (ownershipCode === 'sharecropper' ? 'Sharecropper' : null) ||
+    ownershipCode
+  const categoryCode = String(effectiveProfile?.farmer_category || 'landless')
+  const categoryLookup = categoryCode.toLowerCase().replace(/\s+/g, '_')
+  const categoryText =
+    labels.categoryLabels?.[categoryLookup] ||
+    labels.categoryLabels?.[categoryCode] ||
+    categoryCode
   const landText = formatLandDisplay(effectiveProfile)
-  const hasFruits = Boolean(effectiveProfile?.has_fruits_id)
+  const hasFruits = Boolean(effectiveProfile?.has_fruits_id || effectiveProfile?.fruits_fid)
 
   const renderSchemeCard = (item, isIneligibleCard = false) => {
     const isExpanded = expandedId === item.id

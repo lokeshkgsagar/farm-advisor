@@ -10,7 +10,7 @@ import ErrorBoundary from './components/ErrorBoundary'
 
 const VoiceAssistant = lazy(() => import('./components/VoiceAssistant'))
 const NotificationDrawer = lazy(() => import('./components/NotificationDrawer'))
-const LandOnboardingModal = lazy(() => import('./components/LandOnboardingModal'))
+const RTCLandholdingModal = lazy(() => import('./components/RTCLandholdingModal'))
 const WhatsAppSimulatorModal = lazy(() => import('./components/WhatsAppSimulatorModal'))
 const HomePage = lazy(() => import('./pages/HomePage'))
 const WeatherPage = lazy(() => import('./pages/WeatherPage'))
@@ -169,12 +169,13 @@ function AppContent() {
   useEffect(() => {
     if (!isAuthenticated || role === 'admin' || effectivePortalRole !== 'farmer' || !farmerProfileUserId) return
     const controller = new AbortController()
-    profileApi.getLandProfile({ user_id: farmerProfileUserId, phone_number: user?.phone_number }, controller.signal)
+    profileApi.getLandholding({ user_id: farmerProfileUserId, phone_number: user?.phone_number }, controller.signal)
       .then(res => {
-        setFarmerProfile(res.data)
+        const data = res.data || {}
+        setFarmerProfile(data)
         const alreadyDismissed = sessionStorage.getItem(`farmAdvisor_land_prompt_dismissed_${farmerProfileUserId}`) === '1'
         const configuredLocally = localStorage.getItem(`farmAdvisor_land_configured_${farmerProfileUserId}`) === '1'
-        if (!res.data?.exists && !alreadyDismissed && !configuredLocally) {
+        if (!data?.exists && !alreadyDismissed && !configuredLocally) {
           setIsLandModalOpen(true)
         }
       })
@@ -397,6 +398,7 @@ function AppContent() {
       onLogout={() => logout('')}
       unreadNotificationsCount={unreadNotificationsCount}
       onOpenNotifications={() => setIsNotificationOpen(true)}
+      onOpenLandModal={() => setIsLandModalOpen(true)}
     >
       <OfflineBanner />
 
@@ -477,10 +479,10 @@ function AppContent() {
         </Suspense>
       )}
 
-      {/* Farmer RTC & Landholding Onboarding / Edit Modal */}
+      {/* Farmer RTC (Pahani) Landholding Modal with OCR Upload & Manual Edit */}
       {isLandModalOpen && (
         <Suspense fallback={null}>
-          <LandOnboardingModal
+          <RTCLandholdingModal
             isOpen={isLandModalOpen}
             initialProfile={farmerProfile}
             farmerId={farmerProfileUserId}

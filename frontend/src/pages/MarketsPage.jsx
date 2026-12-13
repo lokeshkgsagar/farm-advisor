@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react'
-import { BarChart2 } from 'lucide-react'
+import { BarChart2, Clock, CheckCircle2, AlertTriangle } from 'lucide-react'
+import { formatSyncTimestamp } from '../utils/formatters'
 import { marketApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
 import { useLocationContext } from '../context/LocationContext'
@@ -229,6 +230,39 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut', selectionN
             <p className="text-xs text-gray-500">
               {t('markets_header_subtitle', 'Fruits · Vegetables · Sugarcane & Cash · Grains & Pulses · Oilseeds & Plantation')}
             </p>
+            {(analytics?.last_synced_at || analytics?.latest_recorded_date) && (
+              <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                {analytics?.is_stale ? (
+                  <span
+                    data-testid="markets-header-stale-badge"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300"
+                  >
+                    <AlertTriangle className="w-3 h-3 text-amber-700 shrink-0" />
+                    <span>Stale Data</span>
+                  </span>
+                ) : (
+                  <span
+                    data-testid="markets-header-fresh-badge"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200"
+                  >
+                    <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                    <span>Agmarknet Synced</span>
+                  </span>
+                )}
+                <span
+                  data-testid="markets-last-synced-at"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-600"
+                >
+                  <Clock className="w-3 h-3 text-gray-400 shrink-0" />
+                  <span>
+                    Last synced:{' '}
+                    <strong className="text-gray-800">
+                      {formatSyncTimestamp(analytics?.last_synced_at || analytics?.latest_recorded_date)}
+                    </strong>
+                  </span>
+                </span>
+              </div>
+            )}
           </div>
         </div>
 

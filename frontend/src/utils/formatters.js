@@ -17,6 +17,30 @@ export function formatOrdinal(value) {
   return `${rounded}th`
 }
 
+/**
+ * Format an ISO timestamp or date string from Agmarknet sync into a readable date/time label.
+ */
+export function formatSyncTimestamp(value) {
+  if (!value) return ''
+  const raw = String(value).trim()
+  if (!raw) return ''
+  const parsed = new Date(raw)
+  if (Number.isNaN(parsed.getTime())) {
+    return raw.slice(0, 10)
+  }
+  const hasTime = raw.includes('T') || raw.includes(':')
+  try {
+    return new Intl.DateTimeFormat('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      ...(hasTime ? { hour: '2-digit', minute: '2-digit' } : {}),
+    }).format(parsed)
+  } catch {
+    return raw.slice(0, 10)
+  }
+}
+
 const SEASON_LABELS = {
   en: { kharif: 'Kharif Season', rabi: 'Rabi Season', zaid: 'Zaid Season' },
   kn: { kharif: 'ಮುಂಗಾರು (Kharif) ಹಂಗಾಮು', rabi: 'ಹಿಂಗಾರು (Rabi) ಹಂಗಾಮು', zaid: 'ಬೇಸಿಗೆ (Zaid) ಹಂಗಾಮು' },
