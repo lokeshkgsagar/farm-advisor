@@ -29,6 +29,11 @@ import config
 from database import get_db, engine
 import models
 import language_config
+from services.dairy_health_advisory import (
+    MIN_INCENTIVE_SNF,
+    compute_pour_incentive_status,
+    evaluate_member_dairy_analytics,
+)
 from routers.auth import (
     _bearer_scheme,
     get_current_user,
@@ -1980,6 +1985,26 @@ def _format_single_line_dairy_sms(
     mon_str = f"{month_total:.0f}" if abs(month_total - round(month_total)) < 0.05 else f"{month_total:.2f}"
     lit_str = f"{litres:g}"
 
+    if float(snf_pct) < MIN_INCENTIVE_SNF:
+        _, missed_rs = compute_pour_incentive_status(float(litres), float(snf_pct))
+        missed_str = f"{missed_rs:.2f}"
+        msg = (
+            f"Dairy {date_str} {shift} {lit_str}L "
+            f"F:{fat_pct:.1f} S:{snf_pct:.1f}=Rs.{amt_str} Mo:Rs.{mon_str}. "
+            f"SNF {snf_pct:.1f}%(<8.5): Missed Rs.{missed_str} Ksheera Dhare. {link}"
+        )
+        msg = msg.replace("\n", " ").replace("\r", " ").replace("₹", "Rs.")
+        if len(msg) > 160:
+            msg = (
+                f"Dairy {date_str} {shift} {lit_str}L F:{fat_pct:.1f} S:{snf_pct:.1f} "
+                f"Rs.{amt_str} Mo:{mon_str} SNF<8.5:Missed Rs.{missed_str} KsheeraDhare {link}"
+            )
+        if len(msg) > 160:
+            prefix = f"Dairy {date_str} {shift} {lit_str}L S:{snf_pct:.1f} SNF<8.5:Missed Rs.{missed_str} "
+            msg = f"{prefix}{link}"
+        msg = msg.encode("ascii", "ignore").decode("ascii").strip()
+        return msg[:160]
+
     msg = (
         f"FarmAdvisor Dairy: {date_str} {shift} {lit_str}L "
         f"(Fat {fat_pct:.1f}%, SNF {snf_pct:.1f}%) = Rs.{amt_str}. "
@@ -1995,6 +2020,76 @@ def _format_single_line_dairy_sms(
             f"Mo:Rs.{mon_str}. {link}"
         )
     return msg[:160]
+
+
+def _format_health_decline_sms(
+    farmer_id: str,
+    collection_date: str,
+    health_advisory: Dict[str, Any],
+) -> str:
+    """
+    Format a single-line GSM-7 health & supplement recovery SMS (<= 160 chars)
+    using FRONTEND_BASE_URL (never localhost).
+    """
+    fid = (farmer_id or "DCS").strip().upper()
+    sev_tag = "CRITICAL" if health_advisory.get("severity") == "critical" else "WARN"
+    y_days = int(health_advisory.get("yield_decline_days") or 0)
+    s_days = int(health_advisory.get("snf_decline_days") or 0)
+    max_days = max(y_days, s_days)
+    if y_days >= 3 and s_days >= 3:
+        drop_kind = "yield+SNF"
+    elif s_days >= 3:
+        drop_kind = "SNF"
+    else:
+        drop_kind = "yield"
+
+    link = f"{_get_frontend_url()}/dairy?tab=passbook"
+    msg = (
+        f"HEALTH [{fid} {collection_date}] {sev_tag} {max_days}d {drop_kind} drop: "
+        f"Check mastitis/1962. Bypass Protein+Mineral Mix. {link}"
+    )
+    msg = msg.replace("\n", " ").replace("\r", " ").replace("₹", "Rs.")
+    if len(msg) > 160:
+        msg = (
+            f"HEALTH [{fid} {collection_date}] {sev_tag} {max_days}d {drop_kind} drop: "
+            f"Vet 1962. Bypass Protein+Mineral. {link}"
+        )
+    if len(msg) > 160:
+        msg = f"HEALTH [{fid} {collection_date}] {sev_tag} {max_days}d drop: Protein+Mineral. {link}"
+    msg = msg.encode("ascii", "ignore").decode("ascii").strip()
+    return msg[:160]
+
+
+def _member_pour_filter(farmer_id: str, default_fid: Optional[str] = None):
+    target_fid = farmer_id.strip().upper()
+    if default_fid and target_fid == default_fid.strip().upper():
+        return or_(
+            func.upper(func.trim(models.DairyCollectionLog.farmer_id)) == target_fid,
+            models.DairyCollectionLog.farmer_id.is_(None),
+            func.trim(models.DairyCollectionLog.farmer_id) == "",
+            func.trim(models.DairyCollectionLog.farmer_id) == "-",
+        )
+    return func.upper(func.trim(models.DairyCollectionLog.farmer_id)) == target_fid
+
+
+def _compute_member_advisory_and_incentive(
+    db: Session,
+    farmer_id: str,
+    default_fid: Optional[str] = None,
+) -> Dict[str, Any]:
+    member_logs = (
+        db.query(models.DairyCollectionLog)
+        .filter(
+            or_(models.DairyCollectionLog.is_locked == True, models.DairyCollectionLog.is_locked.is_(None)),
+            _member_pour_filter(farmer_id, default_fid=default_fid),
+        )
+        .order_by(models.DairyCollectionLog.collection_date.asc(), models.DairyCollectionLog.id.asc())
+        .all()
+    )
+    return evaluate_member_dairy_analytics(
+        member_logs,
+        reference_date=_now_ist().date(),
+    )
 
 
 def _format_sms_failure(exc: Exception) -> str:
@@ -2297,6 +2392,28 @@ def _record_dairy_pour_and_send_sms(
     )
     sms_receipt = send_daily_milk_sms(phone, message_text, db=db)
 
+    advisory_bundle = _compute_member_advisory_and_incentive(db, resolved_farmer_id)
+    health_advisory = advisory_bundle["health_advisory"]
+    health_alert_sms_receipt: Optional[Dict[str, Any]] = None
+    health_alert_deduplicated = False
+    if health_advisory.get("has_health_alert"):
+        dedup_marker = f"HEALTH [{resolved_farmer_id} {c_date}]"
+        already_sent = (
+            db.query(models.SmsOutboxLog.id)
+            .filter(models.SmsOutboxLog.message_text.contains(dedup_marker))
+            .first()
+            is not None
+        )
+        if already_sent:
+            health_alert_deduplicated = True
+        else:
+            health_sms_text = _format_health_decline_sms(
+                farmer_id=resolved_farmer_id,
+                collection_date=c_date,
+                health_advisory=health_advisory,
+            )
+            health_alert_sms_receipt = send_daily_milk_sms(phone, health_sms_text, db=db)
+
     return {
         "success": True,
         "idempotent_replay": False,
@@ -2324,6 +2441,9 @@ def _record_dairy_pour_and_send_sms(
         "member": _serialize_dairy_member(member) if member else None,
         "month_total": month_total,
         "sms_receipt": sms_receipt,
+        "health_alert_sms_receipt": health_alert_sms_receipt,
+        "health_alert_deduplicated": health_alert_deduplicated,
+        "health_advisory": health_advisory,
         "whatsapp_sent": False,
         "voice_note_sent": False,
     }
@@ -2461,6 +2581,7 @@ def get_member_monthly_history(
     )
     total_litres_month = round(sum(float(l.litres or 0) for l in logs), 2)
     total_amount_month = round(sum(float(l.total_amount or 0) for l in logs), 2)
+    analytics = _compute_member_advisory_and_incentive(db, member.farmer_id)
 
     return {
         "month": target_month,
@@ -2478,7 +2599,74 @@ def get_member_monthly_history(
         "total_litres_month": total_litres_month,
         "total_amount_month": total_amount_month,
         "pour_count": len(serialized_pours),
+        "health_advisory": analytics["health_advisory"],
+        "incentive_summary": analytics["incentive_summary"],
     }
+
+
+@router.get("/passbook/{member_id}")
+def get_member_passbook(
+    member_id: str,
+    month: Optional[str] = Query(None, description="Optional YYYY-MM filter"),
+    db: Session = Depends(get_db),
+):
+    """
+    Return a member's Passbook with verified pours (annotated with Ksheera Dhare eligibility),
+    health_advisory (3-4 day decline & recovery plan), and incentive_summary (MTD & 30-day).
+    """
+    _ensure_multi_member_sample_pours(db)
+    clean_id = member_id.strip()
+    if month and month.strip() and not re.match(r"^\d{4}-\d{2}$", month.strip()):
+        raise HTTPException(status_code=422, detail="month must be in YYYY-MM format")
+
+    member = (
+        db.query(models.DairyMember)
+        .filter(models.DairyMember.farmer_id.ilike(clean_id))
+        .first()
+    )
+    has_pours = (
+        db.query(models.DairyCollectionLog.id)
+        .filter(func.upper(func.trim(models.DairyCollectionLog.farmer_id)) == clean_id.upper())
+        .first()
+        is not None
+    )
+    if not member and not has_pours:
+        raise HTTPException(status_code=404, detail=f"Dairy member {member_id} not found")
+
+    target_fid = member.farmer_id if member else clean_id.upper()
+    payload = _build_pours_payload(
+        db=db,
+        month=month,
+        farmer_id=target_fid,
+        mine_only=True,
+    )
+    if member:
+        member_obj = {
+            "farmer_id": member.farmer_id,
+            "name": member.name,
+            "village": member.village,
+            "phone_number": member.phone_number,
+            "cattle_count": member.cattle_count,
+            "bank_name": member.bank_name,
+            "bank_account_last3": member.bank_account_last3,
+            "masked_bank_account": f"XXXXXX{member.bank_account_last3}" if member.bank_account_last3 else None,
+        }
+    else:
+        member_obj = {
+            "farmer_id": target_fid,
+            "name": target_fid,
+            "village": None,
+            "phone_number": None,
+            "cattle_count": 1,
+            "bank_name": None,
+            "bank_account_last3": None,
+            "masked_bank_account": None,
+        }
+        payload["active_member"] = member_obj
+
+    payload["member"] = member_obj
+    payload["pour_count"] = len(payload["pours"])
+    return payload
 
 
 def _validate_amcs_sensor_ranges(litres: float, fat_val: float, snf_val: float) -> Optional[str]:
@@ -2985,6 +3173,9 @@ def _serialize_collection_logs(
         raw_fid = (l.farmer_id or "").strip()
         row_fid = default_fid if (not raw_fid or raw_fid == "-") else raw_fid
         member_name = member_names_by_fid.get(row_fid.upper())
+        incentive_eligible, missed_incentive_rs = compute_pour_incentive_status(
+            float(l.litres or 0.0), float(l.snf_pct or 0.0)
+        )
         serialized_logs.append({
             "id": l.id,
             "collection_date": l.collection_date,
@@ -2999,6 +3190,8 @@ def _serialize_collection_logs(
             "base_rate": l.base_rate,
             "state_incentive": l.state_incentive,
             "total_amount": l.total_amount,
+            "incentive_eligible": incentive_eligible,
+            "missed_incentive_rs": missed_incentive_rs,
             "settled_to_finance": bool(l.settled_to_finance),
             "is_corrected": bool(l.is_corrected),
             "last_correction_reason": l.last_correction_reason,
@@ -3106,6 +3299,17 @@ def _build_pours_payload(
         if (l.collection_date or "").strip()[:10] == today_str and (l.shift or "").strip().upper() == "PM"
     ]
 
+    analytics_fid = (
+        farmer_id.strip().upper()
+        if farmer_id and farmer_id.strip()
+        else default_fid.strip().upper()
+    )
+    analytics = _compute_member_advisory_and_incentive(
+        db=db,
+        farmer_id=analytics_fid,
+        default_fid=default_fid,
+    )
+
     return {
         "active_member": active_member,
         "logs": serialized_logs,
@@ -3124,6 +3328,8 @@ def _build_pours_payload(
         "unsettled_total": unsettled_total,
         "unsettled_litres": unsettled_litres,
         "unsettled_count": len(unsettled_logs),
+        "health_advisory": analytics["health_advisory"],
+        "incentive_summary": analytics["incentive_summary"],
     }
 
 

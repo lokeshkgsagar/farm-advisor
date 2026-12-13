@@ -277,6 +277,11 @@ export const dairyApi = {
         : {}
     return api.get('/dairy/collection-logs', { params, signal })
   },
+  getPassbook: (memberId, month, signal) =>
+    api.get(`/dairy/passbook/${encodeURIComponent(memberId)}`, {
+      params: month ? { month } : {},
+      signal,
+    }),
   getPours: (params = {}, signal) =>
     api.get('/dairy/pours', { params, signal }),
   getSmsLogs: (limit = 15, signal) =>

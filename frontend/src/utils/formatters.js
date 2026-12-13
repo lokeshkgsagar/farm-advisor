@@ -181,5 +181,25 @@ export function buildLocalizedVoicePrompt(type, params = {}, lang = 'en') {
     return `Explain ${condition} symptoms in dairy cattle, immediate first aid, and preventive veterinary care.`
   }
 
+  if (type === 'dairy_health') {
+    const yieldDays = Number(params.yieldDays || 0)
+    const snfDays = Number(params.snfDays || 0)
+    const maxDays = Math.max(yieldDays, snfDays, 3)
+    const latestSnf = params.latestSnf != null ? Number(params.latestSnf).toFixed(1) : null
+    const missedRs = Number(params.missedRs || 0)
+    if (shortLang === 'kn') {
+      const snfTxt = latestSnf ? ` ಮತ್ತು SNF ${latestSnf}% ಇಳಿದಿದೆ` : ''
+      const lossTxt = missedRs > 0 ? ` (₹${missedRs.toFixed(0)} ಕ್ಷೀರ ಧಾರೆ ಪ್ರೋತ್ಸಾಹಧನ ನಷ್ಟವಾಗಿದೆ)` : ''
+      return `ನನ್ನ ಹಸುವಿನ ಹಾಲಿನ ಇಳುವರಿ ಸತತ ${maxDays} ದಿನಗಳಿಂದ ಇಳಿಯುತ್ತಿದೆ${snfTxt}${lossTxt}. ಕೆಚ್ಚಲು ಬಾವು (CMT) ಪರೀಕ್ಷೆ, ಬೈಪಾಸ್ ಪ್ರೋಟೀನ್ ಮತ್ತು ಖನಿಜ ಮಿಶ್ರಣ ಪೂರಕ ಚಿಕಿತ್ಸೆಯ ಬಗ್ಗೆ ತಿಳಿಸಿ.`
+    }
+    if (shortLang === 'hi') {
+      const snfTxt = latestSnf ? ` और SNF ${latestSnf}% कम हुआ है` : ''
+      return `मेरी गाय का दूध लगातार ${maxDays} दिनों से घट रहा है${snfTxt}। सबक्लिनिकल मैस्टाइटिस जांच, बाईपास प्रोटीन और मिनरल मिक्सचर से सुधार का उपाय बताएं।`
+    }
+    const snfTxt = latestSnf ? ` with latest SNF at ${latestSnf}%` : ''
+    const lossTxt = missedRs > 0 ? ` and ₹${missedRs.toFixed(0)} missed Ksheera Dhare incentive` : ''
+    return `My dairy cow has a ${maxDays}-day continuous milk drop${snfTxt}${lossTxt}. What immediate mastitis/CMT checks and bypass protein + mineral mixture nutrition plan should I start?`
+  }
+
   return params.fallback || ''
 }

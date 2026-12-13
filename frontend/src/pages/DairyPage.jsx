@@ -35,7 +35,12 @@ import { dairyApi, weatherApi } from '../api/client'
 import { useI18n } from '../context/I18nContext'
 import { useLocationContext } from '../context/LocationContext'
 import { useAuth } from '../context/AuthContext'
-import { BeneficiaryMemberCard, PassbookTable } from '../components/DairyPassbookComponents'
+import {
+  BeneficiaryMemberCard,
+  CattleHealthAdvisoryBanner,
+  KsheeraDhareIncentiveCard,
+  PassbookTable,
+} from '../components/DairyPassbookComponents'
 import MilkYieldCertificateModal from '../components/MilkYieldCertificateModal'
 import VoiceSearchInput from '../components/VoiceSearchInput'
 import { buildLocalizedVoicePrompt } from '../utils/formatters'
@@ -95,6 +100,8 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
     current_month: '',
   })
   const [passbookLoading, setPassbookLoading] = useState(false)
+  const [healthAdvisory, setHealthAdvisory] = useState(null)
+  const [incentiveSummary, setIncentiveSummary] = useState(null)
   const [syncingFinance, setSyncingFinance] = useState(false)
   const [syncMessage, setSyncMessage] = useState('')
   const [expandedAuditId, setExpandedAuditId] = useState(null)
@@ -124,6 +131,8 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
         unsettled_count: logsRes.data?.unsettled_count || 0,
         current_month: logsRes.data?.current_month || '',
       })
+      setHealthAdvisory(logsRes.data?.health_advisory || null)
+      setIncentiveSummary(logsRes.data?.incentive_summary || null)
       const targetFid = resolvedMember?.farmer_id || linkedFarmerId
       try {
         const certRes = await dairyApi.getMemberCertificates(targetFid)
@@ -562,6 +571,21 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
       {/* PASSBOOK & SMS ALERTS SUBSECTION */}
       {activeSubTab === 'passbook' && (
         <div className="space-y-5">
+          {/* 3-4 Day Cattle Health & Supplement Recovery Alert Banner */}
+          <CattleHealthAdvisoryBanner
+            healthAdvisory={healthAdvisory}
+            incentiveSummary={incentiveSummary}
+            lang={lang}
+            onAskVoiceAdvisor={(ctx) =>
+              triggerVoiceWithPrompt(buildLocalizedVoicePrompt('dairy_health', ctx, lang))
+            }
+            onOpenVetDoctors={() => {
+              setActiveSubTab('disease')
+              setHealthView('doctors')
+            }}
+            onOpenFeedNutrition={() => setActiveSubTab('feed')}
+          />
+
           {/* Month-End Finance Sync Status & Action */}
           <div className="bg-gradient-to-r from-emerald-600 to-teal-700 text-white rounded-2xl p-4 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
@@ -588,6 +612,12 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
               {syncingFinance ? 'Syncing...' : 'Sync Month-End Total to Finances Now'}
             </button>
           </div>
+
+          {/* Ksheera Dhare Incentive Tracker Card */}
+          <KsheeraDhareIncentiveCard
+            incentiveSummary={incentiveSummary}
+            lang={lang}
+          />
 
           {syncMessage && (
             <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold px-4 py-2.5 rounded-xl">
@@ -712,6 +742,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
             fallbackMemberId={activeMember?.farmer_id || 'DCS-101'}
             expandedAuditId={expandedAuditId}
             onToggleAudit={(id) => setExpandedAuditId(expandedAuditId === id ? null : id)}
+            lang={lang}
           />
         </div>
       )}

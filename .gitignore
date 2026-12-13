@@ -21,3 +21,7 @@ nodejs/
 *.pdf
 backend/data/paddy/
 backend/data/**/*.csv
+
+# Raw KMV & Claude ML dataset exports
+backend/data/kmv/
+backend/data/claude_outputs/
