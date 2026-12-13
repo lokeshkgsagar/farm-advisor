@@ -1,12 +1,15 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import {
   Home, Cloud, BarChart2, Newspaper, Beef, Bell, Wallet,
   Menu, X, Sprout, ChevronRight, MessageSquare, Globe, Check,
   PhoneCall, PawPrint, MapPin, Navigation as NavigationIcon, Loader2,
-  Store, Wrench, Tractor, Milk, LogOut, ArrowLeftRight, ShieldCheck, FileText
+  Store, Wrench, Tractor, Milk, LogOut, ArrowLeftRight, ShieldCheck, FileText,
+  WifiOff, RefreshCw, CloudUpload
 } from 'lucide-react'
 import { useI18n, LANGUAGES } from '../context/I18nContext'
 import { useLocationContext, getDisplayLocationName } from '../context/LocationContext'
+import { useOnlineStatus } from './OfflineBanner'
+import { flushOfflineQueue, subscribeOfflineQueue } from '../utils/offlineQueue'
 
 const NAV_ITEMS = [
   { id: 'home',           label: 'Home',             labelKn: 'ಮುಖಪುಟ',                  icon: Home,          active: true  },
@@ -100,7 +103,26 @@ export default function Navigation({
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [langMenuOpen, setLangMenuOpen] = useState(false)
   const [locMenuOpen, setLocMenuOpen] = useState(false)
+  const [pendingSyncCount, setPendingSyncCount] = useState(0)
+  const [isFlushingQueue, setIsFlushingQueue] = useState(false)
+  const isOnline = useOnlineStatus()
   const { lang, setLang, t, currentLanguage } = useI18n()
+
+  useEffect(() => {
+    return subscribeOfflineQueue(({ pendingCount }) => {
+      setPendingSyncCount(pendingCount)
+    })
+  }, [])
+
+  const handleManualSync = async () => {
+    if (!isOnline || isFlushingQueue) return
+    setIsFlushingQueue(true)
+    try {
+      await flushOfflineQueue()
+    } finally {
+      setIsFlushingQueue(false)
+    }
+  }
   const {
     location,
     gpsStatus,
@@ -180,6 +202,44 @@ export default function Navigation({
         )}
 
         <div className="flex items-center justify-end gap-1.5 sm:gap-2 w-full sm:w-auto min-w-0">
+          {/* Compact Offline Sync Pill (visible only when offline or items queued) */}
+          {(!isOnline || pendingSyncCount > 0) && (
+            <div
+              data-testid="offline-sync-pill"
+              className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-semibold shrink-0 max-w-full ${
+                !isOnline
+                  ? 'bg-amber-50 border-amber-300 text-amber-900'
+                  : 'bg-sky-50 border-sky-200 text-sky-900'
+              }`}
+              role="status"
+              aria-live="polite"
+            >
+              {!isOnline ? (
+                <WifiOff className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+              ) : (
+                <CloudUpload className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+              )}
+              <span className="truncate">
+                {!isOnline
+                  ? pendingSyncCount > 0
+                    ? `Offline Mode · ${pendingSyncCount} queued`
+                    : 'Offline Mode'
+                  : `${pendingSyncCount} ${pendingSyncCount === 1 ? 'item' : 'items'} pending sync`}
+              </span>
+              {pendingSyncCount > 0 && isOnline && (
+                <button
+                  type="button"
+                  onClick={handleManualSync}
+                  disabled={isFlushingQueue}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold transition-colors disabled:opacity-60 whitespace-nowrap"
+                >
+                  <RefreshCw className={`w-2.5 h-2.5 ${isFlushingQueue ? 'animate-spin' : ''}`} />
+                  <span>{isFlushingQueue ? 'Syncing…' : 'Sync Now'}</span>
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Compact Live Location Pill */}
           <div className="relative min-w-0 mr-auto sm:mr-0">
             <button

@@ -23,6 +23,12 @@ import { useAuth } from '../context/AuthContext'
 import { PassbookTable, SmsAlertsBanner } from '../components/DairyPassbookComponents'
 import MilkYieldCertificateModal from '../components/MilkYieldCertificateModal'
 import VoiceSearchInput from '../components/VoiceSearchInput'
+import {
+  enqueueMutation,
+  generateClientMutationId,
+  isNetworkError,
+  subscribeOfflineQueue,
+} from '../utils/offlineQueue'
 
 const PORTAL_SECTIONS = [
   { id: 'all', label: 'All Console Tools', icon: Layers },
@@ -68,6 +74,7 @@ export default function MilkCollectionCenterPortal({ onOpenCertificateVerifier }
 
   // Manual Pour Entry State
   const [pourSubmitting, setPourSubmitting] = useState(false)
+  const [queuedNotice, setQueuedNotice] = useState(false)
   const [pourForm, setPourForm] = useState({
     shift: 'AM',
     litres: '12.5',
@@ -215,6 +222,16 @@ export default function MilkCollectionCenterPortal({ onOpenCertificateVerifier }
   }, [])
 
   useEffect(() => {
+    return subscribeOfflineQueue(({ syncedTypes }) => {
+      if (Array.isArray(syncedTypes) && syncedTypes.includes('amcs_pour')) {
+        setQueuedNotice(false)
+        setSyncMessage('Offline milk pour(s) synced & locked to the ledger.')
+        loadPassbookAndSms()
+      }
+    })
+  }, [])
+
+  useEffect(() => {
     loadSecurityAlerts()
   }, [securityFilter])
 
@@ -322,25 +339,58 @@ export default function MilkCollectionCenterPortal({ onOpenCertificateVerifier }
     e.preventDefault()
     setPourSubmitting(true)
     setSyncMessage('')
+    setQueuedNotice(false)
+    const trimmedPhone = pourForm.recipient_phone.trim()
+    const clientMutationId = generateClientMutationId('pour')
+    const payload = {
+      shift: pourForm.shift,
+      litres: Number(pourForm.litres),
+      fat_pct: Number(pourForm.fat_pct),
+      snf_pct: Number(pourForm.snf_pct),
+      source_device: 'MANUAL-DCS-CONSOLE',
+      client_mutation_id: clientMutationId,
+      ...(pourForm.farmer_id ? { farmer_id: pourForm.farmer_id } : {}),
+      ...(trimmedPhone ? { recipient_phone: trimmedPhone } : {}),
+    }
+
+    const queueOfflinePour = async () => {
+      await enqueueMutation({
+        type: 'amcs_pour',
+        endpoint: '/api/dairy/collection-sync',
+        payload,
+        client_mutation_id: clientMutationId,
+      })
+      setQueuedNotice(true)
+      setSyncMessage(
+        `Saved offline (${pourForm.farmer_id || 'DCS'} · ${pourForm.litres}L ${pourForm.shift}). Will auto-sync & send SMS when back online.`
+      )
+    }
+
     try {
-      const trimmedPhone = pourForm.recipient_phone.trim()
-      const res = await dairyApi.syncCollection({
-        shift: pourForm.shift,
-        litres: Number(pourForm.litres),
-        fat_pct: Number(pourForm.fat_pct),
-        snf_pct: Number(pourForm.snf_pct),
-        source_device: 'MANUAL-DCS-CONSOLE',
-        ...(pourForm.farmer_id ? { farmer_id: pourForm.farmer_id } : {}),
-        ...(trimmedPhone ? { recipient_phone: trimmedPhone } : {}),
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        await queueOfflinePour()
+        return
+      }
+      const res = await dairyApi.syncCollection(payload, {
+        headers: { 'X-Idempotency-Key': clientMutationId },
       })
       const smsStatus = res.data?.sms_receipt?.status || 'sent'
       const smsTarget = res.data?.sms_receipt?.recipient_phone || trimmedPhone || ''
+      const replayTag = res.data?.idempotent_replay ? ' (deduplicated replay)' : ''
       setSyncMessage(
-        `Pour logged & locked (SHA-256 sealed). SMS ${smsStatus}${smsTarget ? ` to ${smsTarget}` : ''} (${res.data?.sms_receipt?.char_count || 0} chars).`
+        `Pour logged & locked (SHA-256 sealed)${replayTag}. SMS ${smsStatus}${smsTarget ? ` to ${smsTarget}` : ''} (${res.data?.sms_receipt?.char_count || 0} chars).`
       )
       await loadPassbookAndSms()
     } catch (err) {
-      setSyncMessage(err?.response?.data?.detail || 'Failed to log milk pour.')
+      if (isNetworkError(err)) {
+        try {
+          await queueOfflinePour()
+        } catch {
+          setSyncMessage('Offline and unable to save pour locally. Please retry.')
+        }
+      } else {
+        setSyncMessage(err?.response?.data?.detail || 'Failed to log milk pour.')
+      }
     } finally {
       setPourSubmitting(false)
     }
@@ -825,7 +875,13 @@ export default function MilkCollectionCenterPortal({ onOpenCertificateVerifier }
       {showManual && (
         <section className="space-y-4">
           {syncMessage && (
-            <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold px-4 py-2.5 rounded-xl">
+            <div
+              className={`text-xs font-semibold px-4 py-2.5 rounded-xl border ${
+                queuedNotice
+                  ? 'bg-amber-50 border-amber-300 text-amber-900'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              }`}
+            >
               {syncMessage}
             </div>
           )}

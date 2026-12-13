@@ -299,7 +299,7 @@ function AppContent() {
           />
         )
       case 'finances':
-        return <FinancePage onAskVoice={handleAskVoice} />
+        return <FinancePage onAskVoice={handleAskVoice} farmerProfile={farmerProfile} />
       case 'help_contacts':
         return (
           <HelpContactsPage

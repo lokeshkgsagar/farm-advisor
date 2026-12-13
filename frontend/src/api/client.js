@@ -267,7 +267,7 @@ export const dairyApi = {
       signal,
     }),
   calculatePayout: (data) => api.post('/dairy/calculate-payout', data),
-  syncCollection: (data) => api.post('/dairy/collection-sync', data),
+  syncCollection: (data, config = undefined) => api.post('/dairy/collection-sync', data, config),
   getCollectionLogs: (monthOrParams, signal) => {
     const params =
       typeof monthOrParams === 'string'
@@ -610,8 +610,9 @@ export const whatsappApi = {
 export const financeApi = {
   getLedger: (cropTag, entryType) =>
     api.get('/finance/ledger', { params: { crop_tag: cropTag || undefined, entry_type: entryType || undefined } }),
-  addLedgerEntry: (data) => api.post('/finance/ledger', data),
+  addLedgerEntry: (data, config = undefined) => api.post('/finance/ledger', data, config),
   deleteLedgerEntry: (id) => api.delete(`/finance/ledger/${id}`),
+  calculateKcc: (data) => api.post('/finance/kcc/calculate', data),
   getProfitComparison: (soilType, tempC) =>
     api.get('/finance/profit-comparison', { params: { soil_type: soilType, temp_c: tempC } }),
   getAdvisory: () => api.get('/finance/advisory'),

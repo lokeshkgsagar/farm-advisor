@@ -25,6 +25,12 @@ import MoneyManagementTab from '../components/MoneyManagementTab'
 import RateReviewModal from '../components/RateReviewModal'
 import SuccessRateBadge from '../components/SuccessRateBadge'
 import { buildLocalizedVoicePrompt } from '../utils/formatters'
+import {
+  enqueueMutation,
+  generateClientMutationId,
+  isNetworkError,
+  subscribeOfflineQueue,
+} from '../utils/offlineQueue'
 
 const LANG_BCP47 = {
   kn: 'kn-IN',
@@ -39,7 +45,7 @@ const LANG_BCP47 = {
   en: 'en-IN',
 }
 
-export default function FinancePage({ onAskVoice }) {
+export default function FinancePage({ onAskVoice, farmerProfile = null }) {
   const { t, lang } = useI18n()
   const { location } = useLocationContext()
   const [activeSubTab, setActiveSubTab] = useState('balancesheet') // 'balancesheet', 'comparator', 'advisory', 'wealth'
@@ -110,10 +116,40 @@ export default function FinancePage({ onAskVoice }) {
   const [advisoryLoading, setAdvisoryLoading] = useState(false)
   const [activeCreditPillar, setActiveCreditPillar] = useState('kcc')
 
-  // Interactive Loan Calculator inside advisory
-  const [calcAcreage, setCalcAcreage] = useState(2.0)
+  // Interactive Loan Calculator inside advisory (RBI KCC Directions, 2026 — eff. Jan 1, 2027)
+  const [calcAcreage, setCalcAcreage] = useState(() => {
+    const rtcAcres = Number(farmerProfile?.total_acres ?? farmerProfile?.land_acres)
+    return Number.isFinite(rtcAcres) && rtcAcres > 0 ? rtcAcres : 2.0
+  })
   const [calcCropType, setCalcCropType] = useState('Paddy')
   const [calcPromptPay, setCalcPromptPay] = useState(true)
+  const [kccAlliedLimit, setKccAlliedLimit] = useState(0)
+  const [kccIncludeInsurance, setKccIncludeInsurance] = useState(false)
+  const [kccInsurancePremium, setKccInsurancePremium] = useState(3500)
+  const [kccResult, setKccResult] = useState(null)
+  const [kccLoading, setKccLoading] = useState(false)
+  const [kccError, setKccError] = useState(null)
+  const kccAcreageTouchedRef = useRef(false)
+
+  // Sync default acreage from farmer's RTC profile if loaded after mount
+  useEffect(() => {
+    if (kccAcreageTouchedRef.current) return
+    const rtcAcres = Number(farmerProfile?.total_acres ?? farmerProfile?.land_acres)
+    if (Number.isFinite(rtcAcres) && rtcAcres > 0) {
+      setCalcAcreage(rtcAcres)
+    }
+  }, [farmerProfile?.total_acres, farmerProfile?.land_acres])
+
+  // Refresh ledger automatically when offline mutations finish syncing
+  useEffect(() => {
+    return subscribeOfflineQueue(({ syncedTypes }) => {
+      if (Array.isArray(syncedTypes) && syncedTypes.includes('finance_entry')) {
+        setExpenseSavedToast('Offline ledger entry synced successfully.')
+        setTimeout(() => setExpenseSavedToast(null), 5000)
+        fetchLedger()
+      }
+    })
+  }, [])
 
   // Fetch ledger data
   useEffect(() => {
@@ -167,6 +203,57 @@ export default function FinancePage({ onAskVoice }) {
         .catch(() => setAdvisoryLoading(false))
     }
   }, [activeSubTab])
+
+  // Fetch RBI KCC Directions 2026 (eff. Jan 1, 2027) breakdown from backend
+  useEffect(() => {
+    if (activeSubTab !== 'advisory' || activeCreditPillar !== 'kcc' || !advisoryData) return
+    const kccPillar = (advisoryData.credit_pillars || []).find((p) => p.id === 'kcc')
+    const scaleMap = kccPillar?.calculator_defaults?.scale_per_acre || {}
+    const scalePerAcre = scaleMap[calcCropType] || 34000
+    const rtcOwnership = farmerProfile?.ownership_type || farmerProfile?.rtc_ownership_type || undefined
+
+    let cancelled = false
+    const timer = setTimeout(() => {
+      setKccLoading(true)
+      setKccError(null)
+      financeApi
+        .calculateKcc({
+          crop: calcCropType === 'Areca' ? 'Arecanut' : calcCropType,
+          acres: Number(calcAcreage) > 0 ? Number(calcAcreage) : 0,
+          scale_of_finance_per_acre: scalePerAcre,
+          allied_limit: Math.max(0, Number(kccAlliedLimit) || 0),
+          insurance_premium: kccIncludeInsurance ? Math.max(0, Number(kccInsurancePremium) || 0) : 0,
+          farmer_consent_insurance: kccIncludeInsurance,
+          ...(rtcOwnership ? { ownership_type: rtcOwnership } : {}),
+        })
+        .then((res) => {
+          if (cancelled) return
+          setKccResult(res.data || null)
+          setKccLoading(false)
+        })
+        .catch(() => {
+          if (cancelled) return
+          setKccError('Unable to fetch live KCC 2027 breakdown. Showing estimated figures.')
+          setKccLoading(false)
+        })
+    }, 180)
+
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [
+    activeSubTab,
+    activeCreditPillar,
+    advisoryData,
+    calcCropType,
+    calcAcreage,
+    kccAlliedLimit,
+    kccIncludeInsurance,
+    kccInsurancePremium,
+    farmerProfile?.ownership_type,
+    farmerProfile?.rtc_ownership_type,
+  ])
 
   const EQUIPMENT_SUBCATEGORIES = ['Machinery', 'Tools', 'Water Pumps', 'Service Providers']
   const isEquipmentOrServiceSubcat =
@@ -475,7 +562,7 @@ export default function FinancePage({ onAskVoice }) {
     }
   }
 
-  const handleAddEntry = (e) => {
+  const handleAddEntry = async (e) => {
     e.preventDefault()
     if (!newEntry.amount || isNaN(parseFloat(newEntry.amount))) return
     setAddingEntry(true)
@@ -487,6 +574,7 @@ export default function FinancePage({ onAskVoice }) {
         : usedVoice
         ? 'voice'
         : 'manual'
+    const clientMutationId = generateClientMutationId('ledger')
     const payload = {
       ...newEntry,
       amount: parseFloat(newEntry.amount),
@@ -496,46 +584,81 @@ export default function FinancePage({ onAskVoice }) {
       unreadable_count: unreadableCount,
       entry_source: entrySource,
       district: location?.district || location?.location_name || undefined,
+      client_mutation_id: clientMutationId,
     }
     const savedProductsSnapshot = [...detectedProducts]
-    financeApi.addLedgerEntry(payload)
-      .then((res) => {
-        setShowAddModal(false)
-        setAddingEntry(false)
-        if (savedProductsSnapshot.length > 0 && payload.entry_type === 'expense') {
-          speakExpenseConfirmation(payload.amount, payload.crop_tag, savedProductsSnapshot)
-        }
-        if (res.data?.is_review_eligible) {
-          const matchedEntity = catalogEntities.find(
-            (c) => String(c.id) === String(res.data.entity_id || payload.entity_id)
-          )
-          setJustSavedReviewPrompt({
-            expenseId: res.data.entry_id,
-            entity: matchedEntity || null,
-            productName:
-              res.data.product_or_provider_name ||
-              payload.product_or_provider_name ||
-              payload.description,
-            subCategory: payload.sub_category,
-            amount: payload.amount,
-          })
-        }
-        setNewEntry({
-          entry_date: new Date().toISOString().slice(0, 10),
-          crop_tag: 'Paddy',
-          entry_type: 'expense',
-          category: 'cultivation',
-          sub_category: 'Seeds & Nursery',
-          description: '',
-          amount: '',
-          notes: '',
-          entity_id: '',
-          product_or_provider_name: '',
-        })
-        resetCaptureState()
-        fetchLedger()
+
+    const resetModalForm = () => {
+      setShowAddModal(false)
+      setAddingEntry(false)
+      setNewEntry({
+        entry_date: new Date().toISOString().slice(0, 10),
+        crop_tag: 'Paddy',
+        entry_type: 'expense',
+        category: 'cultivation',
+        sub_category: 'Seeds & Nursery',
+        description: '',
+        amount: '',
+        notes: '',
+        entity_id: '',
+        product_or_provider_name: '',
       })
-      .catch(() => setAddingEntry(false))
+      resetCaptureState()
+    }
+
+    const queueOfflineLedgerEntry = async () => {
+      await enqueueMutation({
+        type: 'finance_entry',
+        endpoint: '/api/finance/ledger',
+        payload,
+        client_mutation_id: clientMutationId,
+      })
+      resetModalForm()
+      setExpenseSavedToast(
+        `Saved offline: ₹${Number(payload.amount).toLocaleString('en-IN')} (${payload.crop_tag}). Will auto-sync when online.`
+      )
+      setTimeout(() => setExpenseSavedToast(null), 6000)
+    }
+
+    try {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        await queueOfflineLedgerEntry()
+        return
+      }
+      const res = await financeApi.addLedgerEntry(payload, {
+        headers: { 'X-Idempotency-Key': clientMutationId },
+      })
+      if (savedProductsSnapshot.length > 0 && payload.entry_type === 'expense') {
+        speakExpenseConfirmation(payload.amount, payload.crop_tag, savedProductsSnapshot)
+      }
+      if (res.data?.is_review_eligible) {
+        const matchedEntity = catalogEntities.find(
+          (c) => String(c.id) === String(res.data.entity_id || payload.entity_id)
+        )
+        setJustSavedReviewPrompt({
+          expenseId: res.data.entry_id,
+          entity: matchedEntity || null,
+          productName:
+            res.data.product_or_provider_name ||
+            payload.product_or_provider_name ||
+            payload.description,
+          subCategory: payload.sub_category,
+          amount: payload.amount,
+        })
+      }
+      resetModalForm()
+      fetchLedger()
+    } catch (err) {
+      if (isNetworkError(err)) {
+        try {
+          await queueOfflineLedgerEntry()
+        } catch {
+          setAddingEntry(false)
+        }
+      } else {
+        setAddingEntry(false)
+      }
+    }
   }
 
   const openReviewForExpense = (item) => {
@@ -1332,56 +1455,308 @@ export default function FinancePage({ onAskVoice }) {
                       </div>
                     </div>
 
-                    {/* Interactive Loan / Subsidy Estimator for KCC / Solar */}
-                    {pillar.id === 'kcc' && (
-                      <div className="bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-xl p-4 space-y-3">
-                        <h5 className="font-bold text-emerald-900 text-xs sm:text-sm">
-                          KCC Scale-of-Finance Credit Limit Calculator
-                        </h5>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                          <div>
-                            <label className="text-[11px] font-bold text-gray-600 block mb-1">Crop Type</label>
-                            <select
-                              value={calcCropType}
-                              onChange={(e) => setCalcCropType(e.target.value)}
-                              className="w-full text-xs font-semibold bg-white border border-gray-300 rounded-lg p-2"
-                            >
-                              <option value="Paddy">Paddy (₹34,000/Acre)</option>
-                              <option value="Areca">Arecanut (₹85,000/Acre)</option>
-                              <option value="Ginger">Ginger (₹95,000/Acre)</option>
-                              <option value="Corn">Corn / Maize (₹26,000/Acre)</option>
-                              <option value="Sugarcane">Sugarcane (₹68,000/Acre)</option>
-                              <option value="Tomato">Tomato (₹55,000/Acre)</option>
-                              <option value="Onion">Onion (₹40,000/Acre)</option>
-                              <option value="Banana">Banana (₹85,000/Acre)</option>
-                              <option value="Mango">Mango (₹45,000/Acre)</option>
-                              <option value="Tur">Tur / Arhar (₹24,000/Acre)</option>
-                              <option value="Groundnut">Groundnut (₹28,000/Acre)</option>
-                              <option value="Cotton">Cotton (₹36,000/Acre)</option>
-                            </select>
-                          </div>
-                          <div>
-                            <label className="text-[11px] font-bold text-gray-600 block mb-1">Land Area (Acres)</label>
-                            <input
-                              type="number"
-                              step="0.5"
-                              min="0.5"
-                              max="20"
-                              value={calcAcreage}
-                              onChange={(e) => setCalcAcreage(parseFloat(e.target.value) || 1)}
-                              className="w-full text-xs font-semibold bg-white border border-gray-300 rounded-lg p-2"
-                            />
-                          </div>
-                          <div className="bg-white p-2.5 rounded-lg border border-emerald-200 text-center flex flex-col justify-center">
-                            <span className="text-[10px] text-gray-400 font-bold uppercase">Sanctioned Limit</span>
-                            <div className="font-bold text-emerald-700 text-base">
-                              ₹{(calcAcreage * (pillar.calculator_defaults.scale_per_acre[calcCropType] || 34000)).toLocaleString()}
+                    {/* Interactive RBI KCC 2027 Scale-of-Finance Credit Limit Calculator */}
+                    {pillar.id === 'kcc' && (() => {
+                      const scalePerAcre = pillar.calculator_defaults?.scale_per_acre?.[calcCropType] || 34000
+                      const fallbackBase = Math.round(calcAcreage * scalePerAcre)
+                      const fallback10 = Math.round(fallbackBase * 0.1)
+                      const fallback20 = Math.round(fallbackBase * 0.2)
+                      const fallbackAllied = Math.max(0, Number(kccAlliedLimit) || 0)
+                      const fallbackIns = kccIncludeInsurance ? Math.max(0, Number(kccInsurancePremium) || 0) : 0
+                      const fallbackTotal =
+                        Math.round((fallbackBase + fallback10 + fallback20 + fallbackAllied + fallbackIns) / 1000) * 1000
+
+                      const baseLimit = kccResult?.base_crop_limit ?? fallbackBase
+                      const postHarvest10 = kccResult?.post_harvest_consumption_10pct ?? fallback10
+                      const maintTech20 = kccResult?.maintenance_and_tech_20pct ?? fallback20
+                      const appliedAllied = kccResult?.allied_limit ?? fallbackAllied
+                      const appliedIns = kccResult?.insurance_premium ?? fallbackIns
+                      const sanctionedLimit = kccResult?.sanctioned_limit ?? fallbackTotal
+                      const seasonType =
+                        kccResult?.crop_season_type ||
+                        (['Areca', 'Arecanut', 'Sugarcane', 'Banana', 'Mango', 'Ginger'].includes(calcCropType)
+                          ? 'long_duration'
+                          : 'short_duration')
+                      const repaymentMonths = kccResult?.repayment_window_months || (seasonType === 'long_duration' ? 18 : 12)
+                      const tenureYears = kccResult?.tenure_years || 6
+                      const seasonBadgeLabel =
+                        repaymentMonths >= 18 ? '18 Months · Long Duration' : '12 Months · Short Duration'
+
+                      const rawOwnership = String(
+                        kccResult?.ownership_type ||
+                          farmerProfile?.ownership_type ||
+                          farmerProfile?.rtc_ownership_type ||
+                          'owner'
+                      )
+                        .trim()
+                        .toLowerCase()
+                      const isTenantLike = [
+                        'tenant',
+                        'sharecropper',
+                        'oral_lessee',
+                        'lease_tenant',
+                        'lessee',
+                      ].includes(rawOwnership)
+                      const isMarginal =
+                        kccResult?.is_marginal_farmer != null
+                          ? Boolean(kccResult.is_marginal_farmer)
+                          : calcAcreage > 0 && calcAcreage <= 2.47
+
+                      return (
+                        <div className="space-y-3" data-testid="kcc-2027-calculator">
+                          <div className="bg-gradient-to-br from-emerald-50 via-teal-50/70 to-white border border-emerald-200 rounded-xl p-4 space-y-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <h5 className="font-bold text-emerald-950 text-xs sm:text-sm">
+                                  KCC Scale-of-Finance Credit Limit Calculator
+                                </h5>
+                                <p className="text-[11px] text-emerald-800/80">
+                                  {kccResult?.framework || 'RBI KCC Directions, 2026 (Effective Jan 1, 2027)'}
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  data-testid="kcc-season-badge"
+                                  className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200"
+                                >
+                                  {seasonBadgeLabel}
+                                </span>
+                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white text-emerald-800 border border-emerald-200">
+                                  {tenureYears}-Yr Tenure
+                                </span>
+                              </div>
                             </div>
-                            <span className="text-[10px] text-emerald-600 font-semibold">Net Interest: 4% p.a.</span>
+
+                            {/* Inputs */}
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                              <div>
+                                <label className="text-[11px] font-bold text-gray-700 block mb-1">Crop Type</label>
+                                <select
+                                  value={calcCropType}
+                                  onChange={(e) => setCalcCropType(e.target.value)}
+                                  className="w-full text-xs font-semibold bg-white border border-gray-300 rounded-lg p-2"
+                                >
+                                  <option value="Paddy">Paddy (₹34,000/Acre)</option>
+                                  <option value="Areca">Arecanut (₹85,000/Acre)</option>
+                                  <option value="Ginger">Ginger (₹95,000/Acre)</option>
+                                  <option value="Corn">Corn / Maize (₹26,000/Acre)</option>
+                                  <option value="Sugarcane">Sugarcane (₹68,000/Acre)</option>
+                                  <option value="Tomato">Tomato (₹55,000/Acre)</option>
+                                  <option value="Onion">Onion (₹40,000/Acre)</option>
+                                  <option value="Banana">Banana (₹85,000/Acre)</option>
+                                  <option value="Mango">Mango (₹45,000/Acre)</option>
+                                  <option value="Tur">Tur / Arhar (₹24,000/Acre)</option>
+                                  <option value="Groundnut">Groundnut (₹28,000/Acre)</option>
+                                  <option value="Cotton">Cotton (₹36,000/Acre)</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="text-[11px] font-bold text-gray-700 block mb-1">Land Area (Acres)</label>
+                                <input
+                                  type="number"
+                                  step="0.25"
+                                  min="0.25"
+                                  max="50"
+                                  value={calcAcreage}
+                                  onChange={(e) => {
+                                    kccAcreageTouchedRef.current = true
+                                    setCalcAcreage(parseFloat(e.target.value) || 0)
+                                  }}
+                                  className="w-full text-xs font-semibold bg-white border border-gray-300 rounded-lg p-2"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[11px] font-bold text-gray-700 block mb-1">
+                                  Dairy / Allied Limit (Optional, ₹)
+                                </label>
+                                <input
+                                  type="number"
+                                  step="5000"
+                                  min="0"
+                                  max="300000"
+                                  value={kccAlliedLimit}
+                                  onChange={(e) => setKccAlliedLimit(Math.max(0, parseFloat(e.target.value) || 0))}
+                                  placeholder="0"
+                                  className="w-full text-xs font-semibold bg-white border border-gray-300 rounded-lg p-2"
+                                />
+                              </div>
+                            </div>
+
+                            {/* Optional Crop Insurance Toggle (Unchecked by default) */}
+                            <div className="bg-white/90 border border-gray-200 rounded-lg px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                              <label className="flex items-start gap-2 text-xs text-gray-800 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={kccIncludeInsurance}
+                                  onChange={(e) => setKccIncludeInsurance(e.target.checked)}
+                                  className="mt-0.5 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
+                                />
+                                <span>
+                                  <strong className="font-bold text-gray-900">Include Crop Insurance Premium</strong>
+                                  <span className="block text-[11px] text-gray-500">
+                                    Optional — requires explicit farmer consent (unchecked by default; never auto-deducted).
+                                  </span>
+                                </span>
+                              </label>
+                              {kccIncludeInsurance && (
+                                <div className="flex items-center gap-1.5 shrink-0 pl-5 sm:pl-0">
+                                  <span className="text-[11px] font-semibold text-gray-600">₹</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="500"
+                                    value={kccInsurancePremium}
+                                    onChange={(e) => setKccInsurancePremium(Math.max(0, parseFloat(e.target.value) || 0))}
+                                    className="w-24 text-xs font-semibold bg-white border border-gray-300 rounded-lg px-2 py-1"
+                                    aria-label="Crop insurance premium amount"
+                                  />
+                                </div>
+                              )}
+                            </div>
+
+                            {kccError && (
+                              <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                                {kccError}
+                              </p>
+                            )}
+
+                            {/* Itemized RBI 2027 Breakdown */}
+                            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-stretch">
+                              <div className="lg:col-span-2 bg-white rounded-xl border border-emerald-200/80 divide-y divide-gray-100 text-xs">
+                                <div className="flex items-center justify-between gap-2 px-3 py-2">
+                                  <div>
+                                    <span className="font-semibold text-gray-800">Base Cultivation Limit</span>
+                                    <span className="text-[11px] text-gray-500 block">
+                                      SoF (₹{Math.round(scalePerAcre).toLocaleString('en-IN')}/ac) × {calcAcreage} ac
+                                    </span>
+                                  </div>
+                                  <span className="font-bold text-gray-900">
+                                    ₹{Math.round(baseLimit).toLocaleString('en-IN')}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2 px-3 py-2">
+                                  <div>
+                                    <span className="font-semibold text-gray-800">+10% Post-Harvest &amp; Household Consumption</span>
+                                    <span className="text-[11px] text-emerald-700 block">
+                                      Counted once even when combining crop + dairy/allied limits
+                                    </span>
+                                  </div>
+                                  <span className="font-bold text-gray-900">
+                                    ₹{Math.round(postHarvest10).toLocaleString('en-IN')}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2 px-3 py-2">
+                                  <div>
+                                    <span className="font-semibold text-gray-800">+20% Farm Maintenance &amp; Agri-Tech</span>
+                                    <span className="text-[11px] text-gray-500 block">
+                                      Soil Testing, Digital Advisory, Drone Spraying &amp; Certification
+                                    </span>
+                                  </div>
+                                  <span className="font-bold text-gray-900">
+                                    ₹{Math.round(maintTech20).toLocaleString('en-IN')}
+                                  </span>
+                                </div>
+
+                                {appliedAllied > 0 && (
+                                  <div className="flex items-center justify-between gap-2 px-3 py-2">
+                                    <span className="font-semibold text-gray-800">Dairy / Allied Activity Limit</span>
+                                    <span className="font-bold text-gray-900">
+                                      ₹{Math.round(appliedAllied).toLocaleString('en-IN')}
+                                    </span>
+                                  </div>
+                                )}
+
+                                <div className="flex items-center justify-between gap-2 px-3 py-2">
+                                  <div>
+                                    <span className="font-semibold text-gray-800">Crop Insurance Premium</span>
+                                    <span className="text-[11px] text-gray-500 block">
+                                      {kccIncludeInsurance ? 'Included with farmer consent' : 'Not opted in (consent required)'}
+                                    </span>
+                                  </div>
+                                  <span className="font-bold text-gray-900">
+                                    ₹{Math.round(appliedIns).toLocaleString('en-IN')}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Rounded Sanctioned Limit Summary Box */}
+                              <div className="bg-emerald-700 text-white rounded-xl p-3.5 flex flex-col items-center justify-center text-center space-y-1 shadow-xs">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-100">
+                                  Sanctioned Limit (nearest ₹1,000)
+                                </span>
+                                <div className="text-2xl font-black tracking-tight flex items-center gap-1.5">
+                                  {kccLoading && <Loader2 className="w-4 h-4 animate-spin text-emerald-200" />}
+                                  <span>₹{Math.round(sanctionedLimit).toLocaleString('en-IN')}</span>
+                                </div>
+                                <span className="text-[11px] text-emerald-100 font-semibold">
+                                  4% net effective interest (MISS)
+                                </span>
+                                <span className="text-[10px] text-emerald-200 pt-1">
+                                  {seasonBadgeLabel}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Dynamic RTC-linked Guidance Cards */}
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                            {isTenantLike && (
+                              <div
+                                data-testid="kcc-tenant-callout"
+                                className="md:col-span-2 bg-emerald-50 border border-emerald-300 rounded-xl p-3.5 flex items-start gap-2.5 text-emerald-950"
+                              >
+                                <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                                <div className="space-y-0.5">
+                                  <h6 className="font-bold text-emerald-900">
+                                    Tenant / Sharecropper / Oral Lessee Pathway
+                                  </h6>
+                                  <p className="text-[11px] leading-relaxed text-emerald-900/90">
+                                    {kccResult?.documentation_pathway ||
+                                      'Eligible via Panchayat or local administration cultivation certification.'}{' '}
+                                    Where certification is difficult, the <strong>₹50,000 self-affidavit</strong> pathway allows streamlined access to KCC credit.
+                                  </p>
+                                </div>
+                              </div>
+                            )}
+
+                            {isMarginal && (
+                              <div
+                                data-testid="kcc-flexi-card"
+                                className="bg-teal-50 border border-teal-200 rounded-xl p-3.5 flex items-start gap-2.5 text-teal-950"
+                              >
+                                <Sparkles className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
+                                <div className="space-y-0.5">
+                                  <h6 className="font-bold text-teal-900">
+                                    Marginal Farmer Flexi KCC ({kccResult?.flexi_kcc_range || '₹10,000 – ₹50,000'})
+                                  </h6>
+                                  <p className="text-[11px] leading-relaxed text-teal-900/90">
+                                    Your holding is ≤ 2.47 acres. You qualify for the flexible{' '}
+                                    <strong>₹10,000 – ₹50,000 Flexi KCC</strong> limit without rigid crop-wise sub-caps.
+                                  </p>
+                                </div>
+                              </div>
+                            )}
+
+                            <div className={`bg-white border border-gray-200 rounded-xl p-3.5 space-y-1.5 ${isMarginal ? '' : 'md:col-span-2'}`}>
+                              <h6 className="font-bold text-gray-900 flex items-center gap-1.5">
+                                <Landmark className="w-4 h-4 text-emerald-700 shrink-0" />
+                                <span>Collateral &amp; Interest Subvention Rules (MISS)</span>
+                              </h6>
+                              <ul className="space-y-1 text-[11px] text-gray-700">
+                                <li>
+                                  <strong>Collateral-Free:</strong> Up to <strong>₹2 Lakh collateral-free</strong> (<strong>₹3 Lakh with recovery tie-up</strong> &amp; crop hypothecation).
+                                </li>
+                                <li>
+                                  <strong>4% Net Effective Interest:</strong> 7% base minus 3% Prompt Repayment Incentive under MISS up to <strong>₹3 Lakh</strong> (<strong>₹2 Lakh allied-only</strong>).
+                                </li>
+                              </ul>
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    )}
+                      )
+                    })()}
                   </div>
                 )
               })()}

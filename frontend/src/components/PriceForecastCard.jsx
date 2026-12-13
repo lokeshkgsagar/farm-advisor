@@ -18,6 +18,20 @@ function formatPct(val) {
   return `${sign}${n.toFixed(1)}%`
 }
 
+function getModelLabel(modelType) {
+  const norm = String(modelType || '').toLowerCase()
+  if (norm === 'quantile_gbdt' || norm.includes('quantile')) return 'Quantile ML'
+  if (norm === 'ridge_seasonal' || norm.includes('ridge')) return 'Seasonal Ridge'
+  return modelType ? String(modelType) : 'Seasonal Ridge'
+}
+
+function formatTrainedDate(rawTs) {
+  if (!rawTs) return ''
+  const dt = new Date(rawTs)
+  if (Number.isNaN(dt.getTime())) return ''
+  return dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
 export default function PriceForecastCard({
   priceForecast = null,
   unitLabel = 'quintal',
@@ -45,7 +59,7 @@ export default function PriceForecastCard({
         title: t('markets_forecast_90d', '90-Day Outlook'),
         data: priceForecast.forecast_90d,
       },
-    ].filter((item) => item.data && item.data.predicted_modal_inr != null)
+    ].filter((item) => item.data && (item.data.p50 ?? item.data.predicted_modal_inr ?? item.data.forecast_price) != null)
   }, [priceForecast, t])
 
   const peakMonths = useMemo(() => {
@@ -88,6 +102,11 @@ export default function PriceForecastCard({
       ? 'bg-amber-600 text-white'
       : 'bg-indigo-600 text-white'
 
+  const topModelType = priceForecast.model_type || f30?.model_type || ''
+  const topModelLabel = getModelLabel(topModelType)
+  const topTrainedDate = formatTrainedDate(priceForecast.trained_at || f30?.trained_at)
+  const isQuantileMl = String(topModelType).toLowerCase().includes('quantile')
+
   return (
     <div
       data-testid="price-forecast-card"
@@ -108,25 +127,44 @@ export default function PriceForecastCard({
             )}
           </div>
           <p className="text-xs text-gray-500">
-            {t(
-              'markets_forecast_card_subtitle',
-              'Anchored on live modal rate {price}/{unit} using walk-forward Ridge + seasonal decomposition.'
-            )
-              .replace('{price}', formatInr(priceForecast.anchor_modal_inr))
-              .replace('{unit}', unitLabel)}
+            {isQuantileMl
+              ? `Anchored on live modal rate ${formatInr(priceForecast.anchor_modal_inr)}/${unitLabel} using precomputed Quantile ML (P10 / P50 / P90).`
+              : t(
+                  'markets_forecast_card_subtitle',
+                  'Anchored on live modal rate {price}/{unit} using walk-forward Ridge + seasonal decomposition.'
+                )
+                  .replace('{price}', formatInr(priceForecast.anchor_modal_inr))
+                  .replace('{unit}', unitLabel)}
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 self-start sm:self-auto shrink-0 bg-white border border-purple-200 px-2.5 py-1 rounded-full text-xs font-semibold text-purple-900">
-          <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
-          <span>
-            {t('markets_model_confidence', 'Confidence')}: {confidencePct.toFixed(1)}%
-          </span>
-          {Number.isFinite(mapePct) && (
-            <span className="text-[10px] text-gray-500 font-normal">
-              (MAPE {mapePct.toFixed(1)}%)
+        <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-auto shrink-0">
+          {topModelType && (
+            <span
+              data-testid="forecast-model-pill"
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                isQuantileMl
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-slate-50 text-slate-700 border-slate-200'
+              }`}
+            >
+              <span>{topModelLabel}</span>
+              {topTrainedDate && (
+                <span className="font-normal opacity-80">· {topTrainedDate}</span>
+              )}
             </span>
           )}
+          <div className="flex items-center gap-1.5 bg-white border border-purple-200 px-2.5 py-1 rounded-full text-xs font-semibold text-purple-900">
+            <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
+            <span>
+              {t('markets_model_confidence', 'Confidence')}: {confidencePct.toFixed(1)}%
+            </span>
+            {Number.isFinite(mapePct) && (
+              <span className="text-[10px] text-gray-500 font-normal">
+                (MAPE {mapePct.toFixed(1)}%)
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -160,11 +198,24 @@ export default function PriceForecastCard({
           const MoveIcon = isUp ? TrendingUp : isDown ? TrendingDown : Minus
           const horizonSub =
             data.horizon_label || (data.target_month ? getMonthLabel(data.target_month) : data.target_date)
+          const p50 = data.p50 ?? data.predicted_modal_inr ?? data.forecast_price
+          const p10 = data.p10 ?? data.expected_band?.p10 ?? data.low_inr
+          const p90 = data.p90 ?? data.expected_band?.p90 ?? data.high_inr
+          const cardModelType = data.model_type || priceForecast.model_type
+          const cardModelLabel = getModelLabel(cardModelType)
+          const cardIsQuantile = String(cardModelType || '').toLowerCase().includes('quantile')
+          const cardTrainedDate = formatTrainedDate(data.trained_at || priceForecast.trained_at)
+          const n10 = Number(p10)
+          const n50 = Number(p50)
+          const n90 = Number(p90)
+          const hasBand = Number.isFinite(n10) && Number.isFinite(n50) && Number.isFinite(n90) && n90 > n10
+          const medianPosPct = hasBand ? Math.max(6, Math.min(94, ((n50 - n10) / (n90 - n10)) * 100)) : 50
+
           return (
             <div
               key={key}
               data-testid={`forecast-horizon-${key}`}
-              className="bg-white rounded-xl border border-purple-100 p-3 space-y-1.5"
+              className="bg-white rounded-xl border border-purple-100 p-3 space-y-2"
             >
               <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
                 <span>{title}</span>
@@ -172,7 +223,7 @@ export default function PriceForecastCard({
               </div>
               <div className="flex items-baseline justify-between gap-2">
                 <p className="text-lg sm:text-xl font-extrabold text-gray-900">
-                  {formatInr(data.predicted_modal_inr)}
+                  {formatInr(p50)}
                   <span className="text-[11px] font-normal text-gray-500 ml-1">/{unitLabel}</span>
                 </p>
                 <span className={`inline-flex items-center gap-0.5 text-xs font-bold ${moveColor}`}>
@@ -180,12 +231,46 @@ export default function PriceForecastCard({
                   {formatPct(chg)}
                 </span>
               </div>
-              <p className="text-[11px] text-gray-500">
-                {t('markets_predicted_band', 'Expected band')}:{' '}
-                <strong className="text-gray-700">
-                  {formatInr(data.low_inr)} – {formatInr(data.high_inr)}
-                </strong>
-              </p>
+
+              {/* P10 – P90 Price Band with P50 Median marker */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-gray-600">
+                  <span className="font-semibold text-gray-500">P50 median</span>
+                  <span>
+                    P10–P90:{' '}
+                    <strong className="text-gray-800">
+                      {formatInr(p10)} – {formatInr(p90)}
+                    </strong>
+                  </span>
+                </div>
+                {hasBand && (
+                  <div className="relative h-1.5 bg-purple-100 rounded-full overflow-visible">
+                    <div
+                      className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-purple-700 border border-white shadow-xs"
+                      style={{ left: `${medianPosPct}%` }}
+                      title={`P50 median: ${formatInr(p50)}`}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Model & trained_at pill */}
+              <div className="flex flex-wrap items-center justify-between gap-1 pt-0.5">
+                <span
+                  className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                    cardIsQuantile
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  {cardModelLabel}
+                </span>
+                {cardTrainedDate && (
+                  <span className="text-[10px] text-gray-400">
+                    Trained {cardTrainedDate}
+                  </span>
+                )}
+              </div>
             </div>
           )
         })}
