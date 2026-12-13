@@ -1584,6 +1584,7 @@ class DairyCollectionSyncRequest(BaseModel):
     state_incentive: Optional[float] = 5.0
     total_amount: Optional[float] = None
     recipient_phone: Optional[str] = None
+    client_mutation_id: Optional[str] = None
 
 
 class DairyMemberUpsertRequest(BaseModel):
@@ -1615,6 +1616,7 @@ class AmcsSyncEntry(BaseModel):
     operator_name: Optional[str] = "AMCS Operator"
     confirmed: bool = True
     collection_date: Optional[str] = None
+    client_mutation_id: Optional[str] = None
 
 
 class AmcsBatchSyncRequest(BaseModel):
@@ -2146,12 +2148,67 @@ def send_daily_milk_sms(
             db.close()
 
 
-def _record_dairy_pour_and_send_sms(payload: DairyCollectionSyncRequest, db: Session) -> Dict[str, Any]:
+def _record_dairy_pour_and_send_sms(
+    payload: DairyCollectionSyncRequest,
+    db: Session,
+    idempotency_key: Optional[str] = None,
+) -> Dict[str, Any]:
     """
     Shared handler for /collection-sync and /scan-slip.
     Records the daily pour in `dairy_collection_logs` and dispatches ONLY a single-line SMS.
     Does NOT send any WhatsApp message or Sarvam AI voice note.
+    Supports idempotent offline queue replay via client_mutation_id / X-Idempotency-Key.
     """
+    mutation_id = (
+        (payload.client_mutation_id or "").strip()
+        or (idempotency_key or "").strip()
+        or None
+    )
+    if mutation_id:
+        existing = (
+            db.query(models.DairyCollectionLog)
+            .filter(models.DairyCollectionLog.client_mutation_id == mutation_id)
+            .first()
+        )
+        if existing:
+            month_prefix = (existing.collection_date or "")[:7]
+            month_total_val = (
+                db.query(func.coalesce(func.sum(models.DairyCollectionLog.total_amount), 0.0))
+                .filter(
+                    or_(models.DairyCollectionLog.is_locked == True, models.DairyCollectionLog.is_locked.is_(None)),
+                    func.upper(func.trim(models.DairyCollectionLog.farmer_id)) == (existing.farmer_id or "").strip().upper(),
+                    func.substr(func.trim(models.DairyCollectionLog.collection_date), 1, 7) == month_prefix,
+                )
+                .scalar()
+            )
+            return {
+                "success": True,
+                "idempotent_replay": True,
+                "client_mutation_id": existing.client_mutation_id,
+                "collection_log": {
+                    "id": existing.id,
+                    "collection_date": existing.collection_date,
+                    "shift": existing.shift,
+                    "farmer_id": existing.farmer_id,
+                    "society_code": existing.society_code,
+                    "operator_name": existing.operator_name,
+                    "litres": existing.litres,
+                    "fat_pct": existing.fat_pct,
+                    "snf_pct": existing.snf_pct,
+                    "base_rate": existing.base_rate,
+                    "state_incentive": existing.state_incentive,
+                    "total_amount": existing.total_amount,
+                    "settled_to_finance": bool(existing.settled_to_finance),
+                    "is_corrected": bool(existing.is_corrected),
+                    "is_locked": True if existing.is_locked is None else bool(existing.is_locked),
+                    "source_device": existing.source_device,
+                    "integrity_hash": existing.integrity_hash,
+                    "client_mutation_id": existing.client_mutation_id,
+                },
+                "month_total": round(float(month_total_val or 0.0), 2),
+                "sms_receipt": None,
+            }
+
     c_date = (payload.collection_date or _now_ist().strftime("%Y-%m-%d")).strip()
     shift = (payload.shift or "AM").strip().upper()
     if shift not in ("AM", "PM"):
@@ -2211,6 +2268,7 @@ def _record_dairy_pour_and_send_sms(payload: DairyCollectionSyncRequest, db: Ses
         is_locked=True,
         source_device=source_device,
         integrity_hash=integrity_hash,
+        client_mutation_id=mutation_id,
     )
     db.add(entry)
     db.commit()
@@ -2241,6 +2299,8 @@ def _record_dairy_pour_and_send_sms(payload: DairyCollectionSyncRequest, db: Ses
 
     return {
         "success": True,
+        "idempotent_replay": False,
+        "client_mutation_id": entry.client_mutation_id,
         "collection_log": {
             "id": entry.id,
             "collection_date": entry.collection_date,
@@ -2528,6 +2588,7 @@ def _process_amcs_entries(entries: List[AmcsSyncEntry], db: Session) -> Dict[str
                 fat_pct=fat_val,
                 snf_pct=snf_val,
                 recipient_phone=phone,
+                client_mutation_id=item.client_mutation_id,
             )
             saved = _record_dairy_pour_and_send_sms(sync_req, db)
             confirmed_count += 1
@@ -2640,6 +2701,7 @@ def _require_amcs_sync_or_demo_admin(
 @router.post("/amcs-sync", status_code=201)
 def sync_amcs_collection(
     payload: Union[AmcsBatchSyncRequest, List[AmcsSyncEntry], AmcsSyncEntry],
+    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key"),
     db: Session = Depends(get_db),
     _operator: Dict[str, Any] = Depends(_require_amcs_sync_or_demo_admin),
 ):
@@ -2657,6 +2719,9 @@ def sync_amcs_collection(
 
     if not entries:
         raise HTTPException(status_code=422, detail="At least one AMCS entry is required")
+
+    if x_idempotency_key and len(entries) == 1 and not entries[0].client_mutation_id:
+        entries[0].client_mutation_id = x_idempotency_key.strip()
 
     return _process_amcs_entries(entries, db)
 
@@ -2776,15 +2841,23 @@ def correct_dairy_pour(
 
 
 @router.post("/collection-sync", status_code=201)
-def sync_dairy_collection(payload: DairyCollectionSyncRequest, db: Session = Depends(get_db)):
+def sync_dairy_collection(
+    payload: DairyCollectionSyncRequest,
+    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key"),
+    db: Session = Depends(get_db),
+):
     """Record a daily milk pour and send a single-line SMS alert (no WhatsApp/voice)."""
-    return _record_dairy_pour_and_send_sms(payload, db)
+    return _record_dairy_pour_and_send_sms(payload, db, idempotency_key=x_idempotency_key)
 
 
 @router.post("/scan-slip", status_code=201)
-def scan_dairy_slip(payload: DairyCollectionSyncRequest, db: Session = Depends(get_db)):
+def scan_dairy_slip(
+    payload: DairyCollectionSyncRequest,
+    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key"),
+    db: Session = Depends(get_db),
+):
     """Record a scanned milk slip pour and send a single-line SMS alert (no WhatsApp/voice)."""
-    return _record_dairy_pour_and_send_sms(payload, db)
+    return _record_dairy_pour_and_send_sms(payload, db, idempotency_key=x_idempotency_key)
 
 
 def _ensure_multi_member_sample_pours(db: Session) -> None:

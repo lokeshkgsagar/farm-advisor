@@ -374,6 +374,7 @@ class FarmLedgerEntry(Base):
     unreadable_count = Column(Integer, nullable=False, default=0, server_default=text("0"))
     entry_source = Column(String(50), nullable=False, default="manual", server_default="manual")
     district = Column(String(150), nullable=True, index=True)
+    client_mutation_id = Column(String(100), nullable=True, unique=True, index=True)
     created_at = Column(DateTime, default=utc_now)
 
 
@@ -664,6 +665,7 @@ class DairyCollectionLog(Base):
     is_locked = Column(Boolean, nullable=False, default=True)
     source_device = Column(String(150), nullable=True, default="AMCS-IOT-SCALE")
     integrity_hash = Column(String(64), nullable=True)
+    client_mutation_id = Column(String(100), nullable=True, unique=True, index=True)
     created_at = Column(DateTime, default=utc_now)
 
 

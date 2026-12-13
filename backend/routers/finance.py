@@ -6,13 +6,14 @@ from typing import Any, Optional, List, Dict
 from datetime import datetime
 import json
 from collections import defaultdict
-from fastapi import APIRouter, Depends, Query, HTTPException
+from fastapi import APIRouter, Depends, Header, Query, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from database import get_db
 import models
-from routers.auth import require_role
+from routers.auth import _bearer_scheme, get_current_user, require_role
 from services import diversification_service, ledger_scanner_service
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
@@ -33,6 +34,7 @@ class LedgerEntryCreate(BaseModel):
     unreadable_count: Optional[int] = 0
     entry_source: Optional[str] = "manual"
     district: Optional[str] = None
+    client_mutation_id: Optional[str] = None
 
 
 REVIEW_ELIGIBLE_SUBCATEGORIES = {
@@ -245,10 +247,37 @@ def get_ledger(
 @router.post("/ledger")
 def add_ledger_entry(
     entry: LedgerEntryCreate,
+    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key"),
     db: Session = Depends(get_db),
     current_user: Dict[str, Any] = Depends(require_role("farmer")),
 ):
-    """Add a new transaction entry into the farm ledger."""
+    """Add a new transaction entry into the farm ledger (supports offline idempotent replay)."""
+    mutation_id = (
+        (entry.client_mutation_id or "").strip()
+        or (x_idempotency_key or "").strip()
+        or None
+    )
+    if mutation_id:
+        existing = (
+            db.query(models.FarmLedgerEntry)
+            .filter(models.FarmLedgerEntry.client_mutation_id == mutation_id)
+            .first()
+        )
+        if existing:
+            return {
+                "success": True,
+                "idempotent_replay": True,
+                "entry_id": existing.id,
+                "client_mutation_id": existing.client_mutation_id,
+                "entity_id": existing.entity_id,
+                "product_or_provider_name": existing.product_or_provider_name,
+                "detected_products": existing.detected_products or [],
+                "unreadable_count": int(existing.unreadable_count or 0),
+                "entry_source": existing.entry_source,
+                "district": existing.district,
+                "is_review_eligible": _is_review_eligible_entry(existing),
+            }
+
     resolved_entity_id = entry.entity_id
     clean_prod_name = entry.product_or_provider_name.strip() if entry.product_or_provider_name else None
     if resolved_entity_id is None and clean_prod_name:
@@ -299,13 +328,16 @@ def add_ledger_entry(
         unreadable_count=eff_unreadable,
         entry_source=eff_source,
         district=resolved_district,
+        client_mutation_id=mutation_id,
     )
     db.add(new_entry)
     db.commit()
     db.refresh(new_entry)
     return {
         "success": True,
+        "idempotent_replay": False,
         "entry_id": new_entry.id,
+        "client_mutation_id": new_entry.client_mutation_id,
         "entity_id": new_entry.entity_id,
         "product_or_provider_name": new_entry.product_or_provider_name,
         "detected_products": new_entry.detected_products or [],
@@ -465,6 +497,279 @@ def post_profit_comparison(
     return get_profit_comparison(soil_type=soil_type, temp_c=temp_c, db=db, current_user=current_user)
 
 
+KCC_SCALE_PER_ACRE: Dict[str, float] = {
+    "Paddy": 34000,
+    "Areca": 85000,
+    "Arecanut": 85000,
+    "Ginger": 95000,
+    "Corn": 26000,
+    "Maize": 26000,
+    "Sugarcane": 68000,
+    "Tomato": 55000,
+    "Vegetables": 50000,
+    "Onion": 40000,
+    "Banana": 85000,
+    "Mango": 45000,
+    "Tur": 24000,
+    "Groundnut": 28000,
+    "Cotton": 36000,
+    "Plantation": 85000,
+}
+
+KCC_LONG_DURATION_CROPS = {
+    "sugarcane",
+    "banana",
+    "areca",
+    "arecanut",
+    "plantation",
+    "coconut",
+    "coffee",
+    "tea",
+    "pepper",
+    "black pepper",
+    "mango",
+    "ginger",
+    "turmeric",
+    "rubber",
+}
+
+KCC_TENANT_OWNERSHIP_TYPES = {"tenant", "sharecropper", "oral_lessee"}
+
+
+class KccCalculationRequest(BaseModel):
+    crop: str = "Paddy"
+    acres: Optional[float] = Field(None, ge=0)
+    scale_of_finance_per_acre: Optional[float] = Field(None, ge=0)
+    allied_limit: float = Field(0.0, ge=0)
+    include_insurance_premium: bool = False
+    insurance_premium: float = Field(0.0, ge=0)
+    farmer_consent_insurance: bool = False
+    ownership_type: Optional[str] = None
+    phone_number: Optional[str] = None
+
+
+def _get_optional_current_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
+    db: Session = Depends(get_db),
+) -> Optional[Dict[str, Any]]:
+    if not credentials or credentials.scheme.lower() != "bearer" or not credentials.credentials:
+        return None
+    try:
+        return get_current_user(credentials=credentials, db=db)
+    except HTTPException:
+        return None
+
+
+def _resolve_kcc_crop_duration(crop_name: str) -> tuple[str, int]:
+    norm = (crop_name or "paddy").strip().lower()
+    if any(k in norm for k in KCC_LONG_DURATION_CROPS):
+        return "long_duration", 18
+    return "short_duration", 12
+
+
+def _lookup_farmer_rtc_context(
+    db: Session,
+    current_user: Optional[Dict[str, Any]] = None,
+    phone_number: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Read saved Sprint 2 RTC ownership_type and total_acres from UserLocation or WhatsAppUserSession."""
+    ownership: Optional[str] = None
+    total_acres: Optional[float] = None
+    source: Optional[str] = None
+
+    uid = str(current_user["id"]) if current_user and current_user.get("id") is not None else None
+    phone = (phone_number or (current_user.get("phone_number") if current_user else None) or "").strip() or None
+
+    if uid or phone:
+        loc_filters = []
+        if uid:
+            loc_filters.append(models.UserLocation.user_id == uid)
+        if phone:
+            loc_filters.append(models.UserLocation.phone_number == phone)
+        from sqlalchemy import or_ as _or
+
+        loc = db.query(models.UserLocation).filter(_or(*loc_filters)).first()
+        if loc:
+            if loc.rtc_ownership_type:
+                ownership = loc.rtc_ownership_type.strip().lower()
+            acres_val = float(loc.land_acres or 0.0) + (float(loc.land_guntas or 0.0) / 40.0)
+            if acres_val > 0:
+                total_acres = round(acres_val, 2)
+            elif loc.land_hectares and float(loc.land_hectares) > 0:
+                total_acres = round(float(loc.land_hectares) * 2.47105, 2)
+            if ownership or total_acres is not None:
+                source = "user_locations"
+
+    if (ownership is None or total_acres is None) and phone:
+        wa_session = (
+            db.query(models.WhatsAppUserSession)
+            .filter(models.WhatsAppUserSession.phone_number == phone)
+            .first()
+        )
+        if wa_session:
+            if ownership is None and wa_session.ownership_type:
+                ownership = wa_session.ownership_type.strip().lower()
+            if total_acres is None and wa_session.total_acres is not None and float(wa_session.total_acres) > 0:
+                total_acres = round(float(wa_session.total_acres), 2)
+            if source is None and (ownership or total_acres is not None):
+                source = "whatsapp_user_sessions"
+
+    return {"ownership_type": ownership, "total_acres": total_acres, "source": source}
+
+
+def calculate_kcc_2027_eligibility(
+    *,
+    crop: str,
+    acres: float,
+    scale_of_finance_per_acre: float,
+    allied_limit: float = 0.0,
+    insurance_premium: float = 0.0,
+    farmer_consent_insurance: bool = False,
+    ownership_type: Optional[str] = None,
+    rtc_source: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Compute KCC drawing limit and eligibility per RBI KCC Directions, 2026 (effective Jan 1, 2027)."""
+    eff_acres = max(0.0, float(acres or 0.0))
+    eff_scale = max(0.0, float(scale_of_finance_per_acre or 0.0))
+    eff_allied = max(0.0, float(allied_limit or 0.0))
+
+    base_crop_limit = round(eff_scale * eff_acres, 2)
+    # 10% post-harvest & household consumption counted ONLY ONCE even when crop + allied are combined
+    post_harvest_consumption_10pct = round(0.10 * base_crop_limit, 2)
+    maintenance_and_tech_20pct = round(0.20 * base_crop_limit, 2)
+
+    applied_insurance_premium = (
+        round(max(0.0, float(insurance_premium or 0.0)), 2)
+        if farmer_consent_insurance and float(insurance_premium or 0.0) > 0
+        else 0.0
+    )
+
+    raw_total = (
+        base_crop_limit
+        + post_harvest_consumption_10pct
+        + maintenance_and_tech_20pct
+        + eff_allied
+        + applied_insurance_premium
+    )
+    sanctioned_limit = int(round(raw_total / 1000.0) * 1000)
+
+    crop_season_type, repayment_window_months = _resolve_kcc_crop_duration(crop)
+
+    norm_ownership = (ownership_type or "owner").strip().lower()
+    is_tenant_like = norm_ownership in KCC_TENANT_OWNERSHIP_TYPES
+    documentation_pathway = (
+        "Panchayat / local administration cultivation certificate (self-affidavit accepted up to ₹50,000 where certification is difficult)"
+        if is_tenant_like
+        else "Bhoomi RTC / Pahani extract, FRUITS FID, Aadhaar, and bank passbook"
+    )
+
+    is_marginal = 0 < eff_acres <= 2.47
+    flexi_kcc_range = "₹10,000 – ₹50,000" if is_marginal else None
+
+    if sanctioned_limit <= 200000:
+        collateral_note = "Collateral-free up to ₹2,00,000."
+    elif sanctioned_limit <= 300000:
+        collateral_note = (
+            "Collateral-free up to ₹2,00,000; up to ₹3,00,000 with crop hypothecation and recovery tie-up."
+        )
+    else:
+        collateral_note = (
+            "Collateral-free up to ₹2,00,000 (₹3,00,000 with crop hypothecation + recovery tie-up); "
+            "mortgage/collateral required above ₹3,00,000."
+        )
+
+    subvention_note = (
+        "4% net effective rate (7% base minus 3% Prompt Repayment Incentive under MISS) "
+        "up to ₹3,00,000 (₹2,00,000 for allied-only). Any ₹5 lakh ceiling increase applies only once formally notified."
+    )
+
+    return {
+        "framework": "RBI KCC Directions, 2026 (effective Jan 1, 2027)",
+        "crop": crop,
+        "acres": round(eff_acres, 2),
+        "scale_of_finance_per_acre": round(eff_scale, 2),
+        "base_crop_limit": base_crop_limit,
+        "post_harvest_consumption_10pct": post_harvest_consumption_10pct,
+        "consumption_counted_once": True,
+        "maintenance_and_tech_20pct": maintenance_and_tech_20pct,
+        "maintenance_and_tech_covers": [
+            "asset maintenance",
+            "soil testing",
+            "real-time weather/digital advisory",
+            "drone spraying",
+            "organic/GAP certification",
+        ],
+        "allied_limit": round(eff_allied, 2),
+        "insurance_premium": applied_insurance_premium,
+        "insurance_requires_explicit_consent": True,
+        "raw_drawing_limit": round(raw_total, 2),
+        "sanctioned_limit": sanctioned_limit,
+        "rounded_to_nearest_inr": 1000,
+        "tenure_years": 6,
+        "crop_season_type": crop_season_type,
+        "repayment_window_months": repayment_window_months,
+        "eligible": True,
+        "ownership_type": norm_ownership,
+        "rtc_source": rtc_source,
+        "documentation_pathway": documentation_pathway,
+        "self_affidavit_limit": 50000 if is_tenant_like else None,
+        "is_marginal_farmer": is_marginal,
+        "flexi_kcc_range": flexi_kcc_range,
+        "collateral_free_limit": 200000,
+        "collateral_free_with_tie_up_limit": 300000,
+        "collateral_note": collateral_note,
+        "base_interest_rate_pct": 7.0,
+        "prompt_repayment_incentive_pct": 3.0,
+        "net_effective_rate_pct": 4.0,
+        "subvention_limit_crop": 300000,
+        "subvention_limit_allied_only": 200000,
+        "subvention_note": subvention_note,
+    }
+
+
+@router.post("/kcc/calculate")
+def calculate_kcc_limit(
+    req: KccCalculationRequest,
+    db: Session = Depends(get_db),
+    current_user: Optional[Dict[str, Any]] = Depends(_get_optional_current_user),
+):
+    """Calculate KCC drawing limit & eligibility under RBI KCC Directions, 2026 (effective Jan 1, 2027)."""
+    rtc_ctx = _lookup_farmer_rtc_context(
+        db=db,
+        current_user=current_user,
+        phone_number=req.phone_number,
+    )
+    eff_acres = req.acres if req.acres is not None else (rtc_ctx["total_acres"] or 0.0)
+    eff_ownership = req.ownership_type or rtc_ctx["ownership_type"] or "owner"
+
+    scale = req.scale_of_finance_per_acre
+    if scale is None:
+        crop_key = next(
+            (k for k in KCC_SCALE_PER_ACRE if k.lower() == (req.crop or "").strip().lower()),
+            None,
+        )
+        if crop_key is None:
+            crop_key = next(
+                (k for k in KCC_SCALE_PER_ACRE if k.lower() in (req.crop or "").strip().lower()),
+                None,
+            )
+        scale = KCC_SCALE_PER_ACRE.get(crop_key, 34000.0) if crop_key else 34000.0
+
+    ins_consent = bool(req.farmer_consent_insurance or req.include_insurance_premium)
+    ins_amount = req.insurance_premium if ins_consent else 0.0
+
+    return calculate_kcc_2027_eligibility(
+        crop=req.crop,
+        acres=eff_acres,
+        scale_of_finance_per_acre=scale,
+        allied_limit=req.allied_limit,
+        insurance_premium=ins_amount,
+        farmer_consent_insurance=ins_consent,
+        ownership_type=eff_ownership,
+        rtc_source=rtc_ctx["source"],
+    )
+
+
 @router.get("/advisory")
 @router.post("/advisory")
 def get_credit_advisory(req: Optional[AdvisoryRequest] = None):
@@ -490,11 +795,11 @@ def get_credit_advisory(req: Optional[AdvisoryRequest] = None):
                 "badge_color": "emerald",
                 "description": "Short-term production credit for seasonal farm expenses (seeds, fertilizer, labor) and working capital for dairy and fisheries.",
                 "key_highlights": [
-                    "7% standard interest subvention rate with 3% Prompt Repayment Incentive (PRI) = 4% net effective rate",
-                    "Collateral-free crop loan limit up to ₹2,00,000 for verified landholders",
-                    "Dedicated ₹2,00,000 sub-limit for Dairy & Animal Husbandry working capital",
-                    "Composite revolving credit card valid for 6 years with annual scale-of-finance review",
-                    "Zero processing fees on loans up to ₹3,00,000"
+                    "7% standard interest subvention rate with 3% Prompt Repayment Incentive (PRI) = 4% net effective rate up to ₹3,00,000 (₹2,00,000 for allied-only; any ₹5 lakh ceiling increase applies only once formally notified)",
+                    "Collateral-free crop loan limit up to ₹2,00,000 (up to ₹3,00,000 with crop hypothecation + recovery tie-up)",
+                    "RBI KCC Directions, 2026 (effective Jan 1, 2027): base crop limit + 10% post-harvest/consumption (counted once even with allied) + 20% maintenance & tech (soil testing, weather/digital advisory, drone spraying, organic/GAP certification)",
+                    "6-year composite KCC tenure; standardized repayment window of 12 months (short-duration) or 18 months (long-duration crops)",
+                    "Tenants, sharecroppers & oral lessees eligible via Panchayat cultivation certificate or self-affidavit up to ₹50,000; Marginal farmers (<= 2.47 acres) get Flexi KCC ₹10,000 – ₹50,000"
                 ],
                 "required_documents": [
                     "Aadhaar Card and Voter ID / Ration Card",

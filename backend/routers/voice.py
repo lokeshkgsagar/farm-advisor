@@ -16,7 +16,7 @@ from typing import List, Optional
 
 import edge_tts
 import httpx
-from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel
 
 import config
@@ -25,7 +25,7 @@ import location_service
 import models
 import success_rate_service
 from routers import business_portal
-from services import demand_intelligence, diversification_service
+from services import demand_intelligence, diversification_service, tts_cache, tts_normalizer
 
 logger = logging.getLogger("voice")
 
@@ -1237,83 +1237,22 @@ def _truncate_speech_text(cleaned: str, max_len: int = 2200) -> str:
 
 
 def clean_text_for_speech(text: str) -> str:
-    """Strip Markdown symbols, emojis, and extra whitespace; truncate at sentence boundary <= 2200 chars."""
-    return _truncate_speech_text(_strip_markdown_and_emojis(text))
+    """Strip Markdown symbols, URLs, emojis, and extra whitespace; truncate at sentence boundary <= 2200 chars."""
+    return tts_normalizer.clean_text_for_speech(text)
 
 
 def prepare_text_for_tts(text: str, language_code: str = "kn-IN") -> str:
     """
-    Sanitize text immediately before edge-tts synthesis so regional voices never skip
-    inline English words or misread hyphenated numeric ranges as 'minus'.
+    Sanitize text immediately before Sarvam AI or edge-tts synthesis so regional voices
+    never skip inline English words or misread hyphenated numeric/percent ranges.
     """
-    cleaned = _strip_markdown_and_emojis(text)
-    if not cleaned:
-        return ""
-
     norm = normalize_language_code(language_code, default="kn-IN")
     if norm == "auto":
-        norm = detect_language_from_text(cleaned, default="kn-IN")
+        norm = detect_language_from_text(text or "", default="kn-IN")
     short_lang = (norm or "en-IN").split("-")[0].lower()
-
-    # 1. Replace numeric hyphen/en-dash ranges (e.g. 2-3, 80-85, 2.5–3.5) with localized connector
-    range_repl = _TTS_RANGE_CONNECTORS.get(short_lang, _TTS_RANGE_CONNECTORS["en"])
-    cleaned = re.sub(
-        r"(?<![\d.\-–])(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)(?!\s*[-–]\s*\d)",
-        range_repl,
-        cleaned,
+    return tts_normalizer.normalize_text_for_tts(
+        text, norm, short_lang_override=short_lang
     )
-    # Multi-part numeric codes like 19-19-19 -> 19, 19, 19 (avoids "minus")
-    cleaned = re.sub(r"(\d+)\s*[-–]\s*(\d+)\s*[-–]\s*(\d+)", r"\1, \2, \3", cleaned)
-
-    # 2. Localize temperature degree markers like °C
-    celsius_label = _TTS_CELSIUS_LABELS.get(short_lang, _TTS_CELSIUS_LABELS["en"])
-    cleaned = re.sub(r"°\s*[Cc]\b", celsius_label, cleaned)
-
-    # 3. Map common agricultural units and acronyms into the target script for non-English voices
-    unit_map = _TTS_UNIT_MAPS.get(short_lang, {})
-    if short_lang != "en" and unit_map:
-        cleaned = _ATTACHED_UNIT_PATTERN.sub(
-            lambda m: f"{m.group(1)} {unit_map.get(m.group(2).lower(), m.group(2))}",
-            cleaned,
-        )
-        cleaned = re.sub(
-            r"\b([A-Za-z]+)\b",
-            lambda m: unit_map.get(m.group(1).lower(), m.group(1)),
-            cleaned,
-        )
-
-    # 4. Replace standalone '/' separators between words or units with localized 'per' or pause
-    per_word = _TTS_PER_CONNECTORS.get(short_lang, "per")
-    unit_denoms = {
-        "l", "ltr", "litre", "litres", "liter", "liters",
-        "acre", "acres", "ac", "hectare", "hectares", "ha",
-        "barrel", "barrels", "knapsack", "knapsacks", "tank", "tanks",
-        "quintal", "quintals", "tonne", "tonnes", "ton", "tons",
-        "kg", "kgs", "g", "ml", "day", "days", "week", "month",
-    }
-    if unit_map:
-        unit_denoms.update(unit_map.values())
-    denom_alts = "|".join(sorted((re.escape(u) for u in unit_denoms), key=len, reverse=True))
-    cleaned = re.sub(
-        rf"(?<!\d)\s*/\s*(?=(?:\d+\s*)?(?:{denom_alts})(?=\s|$|[.,;:!?)]))",
-        f" {per_word} ",
-        cleaned,
-        flags=re.IGNORECASE,
-    )
-    cleaned = re.sub(r"(?<!\d)\s*/\s*(?!\d)", ", ", cleaned)
-
-    # 5. Strip any stray leftover ASCII/English words when non-English is active
-    if short_lang != "en":
-        cleaned = re.sub(r"[A-Za-z]+", "", cleaned)
-        cleaned = re.sub(r"\(\s*\)|\[\s*\]", "", cleaned)
-        cleaned = re.sub(r"\s+[—–-]+\s+", ", ", cleaned)
-        cleaned = re.sub(r",\s*,+", ",", cleaned)
-        cleaned = re.sub(r"\s+([,.;:!?।])", r"\1", cleaned)
-        cleaned = re.sub(r"(?:^|\s)[.!?।]+(?=\s|$)", " ", cleaned)
-        cleaned = re.sub(r"^[,;:.!?।\s]+", "", cleaned)
-
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    return _truncate_speech_text(cleaned)
 
 
 _SARVAM_TTS_COOLDOWN_UNTIL: float = 0.0
@@ -1428,8 +1367,16 @@ _TTS_AUDIO_CACHE: "OrderedDict[tuple[str, str], tuple[str, str, str]]" = Ordered
 
 
 def clear_tts_cache() -> None:
-    """Clear the in-memory TTS audio cache (used by tests)."""
+    """Clear both the in-memory and persistent R2/disk TTS audio caches (used by tests)."""
     _TTS_AUDIO_CACHE.clear()
+    tts_cache.clear_cache()
+
+
+def _resolve_tts_voice_id(lang: str) -> str:
+    """Return the active voice identifier used as part of the persistent TTS cache key."""
+    if is_sarvam_tts_enabled():
+        return "bulbul:v3:priya"
+    return EDGE_TTS_VOICES.get(lang, language_config.get_edge_tts_voice(lang))
 
 
 def _tts_cache_key(lang: str, normalized_text: str) -> tuple[str, str]:
@@ -1665,18 +1612,43 @@ def _is_valid_b64_audio(audio_b64: Optional[str], min_bytes: int = MIN_TTS_AUDIO
         return False
 
 
-async def synthesize_tts_audio(text: str, language_code: str = "kn-IN") -> tuple[Optional[str], str, str, str]:
-    """Synthesize speech via Sarvam bulbul:v3 (WAV) with Edge-TTS (MP3) fallback and in-memory cache."""
+async def synthesize_tts_audio_with_cache(
+    text: str,
+    language_code: str = "kn-IN",
+) -> tuple[Optional[str], str, str, str, bool, Optional[str]]:
+    """
+    Synthesize speech via Sarvam bulbul:v3 (WAV) with Edge-TTS (MP3) fallback,
+    using the normalized text cache (in-memory + R2 / bounded local LRU disk).
+    Returns (audio_b64, audio_mime, provider, speech_text, cache_hit, cache_url).
+    """
     norm = normalize_language_code(language_code, default="kn-IN")
     lang = "kn-IN" if norm == "auto" else norm
     speech_text = prepare_text_for_tts(text, lang)
     if not speech_text:
-        return None, "audio/mpeg", "skipped", ""
+        return None, "audio/mpeg", "skipped", "", False, None
 
+    voice_id = _resolve_tts_voice_id(lang)
+
+    # 1. Persistent R2 / bounded local disk cache
+    disk_or_r2 = tts_cache.get_cached_audio(speech_text, lang, voice_id)
+    if disk_or_r2 and len(disk_or_r2.get("audio_bytes") or b"") >= MIN_TTS_AUDIO_BYTES:
+        b64_data = base64.b64encode(disk_or_r2["audio_bytes"]).decode("utf-8")
+        provider = disk_or_r2.get("provider") or "edge_tts"
+        audio_mime = disk_or_r2.get("audio_mime") or "audio/mpeg"
+        _store_cached_tts_audio(lang, speech_text, b64_data, audio_mime, provider)
+        logger.info(
+            "[TTS] Persistent cache HIT (backend=%s, lang=%s, voice=%s)",
+            disk_or_r2.get("backend"),
+            lang,
+            voice_id,
+        )
+        return b64_data, audio_mime, provider, speech_text, True, disk_or_r2.get("url")
+
+    # 2. In-memory cache
     cached = _get_cached_tts_audio(lang, speech_text)
     if cached and _is_valid_b64_audio(cached[0]):
-        logger.info("[TTS] Cache hit (lang=%s, provider=%s, chars=%d)", lang, cached[2], len(speech_text))
-        return cached[0], cached[1], cached[2], speech_text
+        logger.info("[TTS] Memory cache HIT (lang=%s, provider=%s, chars=%d)", lang, cached[2], len(speech_text))
+        return cached[0], cached[1], cached[2], speech_text, True, None
 
     audio_b64 = None
     out_audio_mime = "audio/mpeg"
@@ -1690,7 +1662,15 @@ async def synthesize_tts_audio(text: str, language_code: str = "kn-IN") -> tuple
             )
             if _is_valid_b64_audio(sarvam_b64):
                 _store_cached_tts_audio(lang, speech_text, sarvam_b64, "audio/wav", "sarvam")
-                return sarvam_b64, "audio/wav", "sarvam", speech_text
+                stored = tts_cache.store_cached_audio(
+                    speech_text,
+                    lang,
+                    voice_id,
+                    base64.b64decode(sarvam_b64),
+                    audio_mime="audio/wav",
+                    provider="sarvam",
+                )
+                return sarvam_b64, "audio/wav", "sarvam", speech_text, False, stored.get("url")
         except Exception as exc:
             if _is_sarvam_quota_error(exc):
                 activate_sarvam_tts_cooldown(str(exc))
@@ -1704,13 +1684,30 @@ async def synthesize_tts_audio(text: str, language_code: str = "kn-IN") -> tuple
         )
         if _is_valid_b64_audio(audio_b64):
             _store_cached_tts_audio(lang, speech_text, audio_b64, "audio/mpeg", "edge_tts")
-            return audio_b64, "audio/mpeg", "edge_tts", speech_text
+            edge_voice = EDGE_TTS_VOICES.get(lang, language_config.get_edge_tts_voice(lang))
+            stored = tts_cache.store_cached_audio(
+                speech_text,
+                lang,
+                edge_voice,
+                base64.b64decode(audio_b64),
+                audio_mime="audio/mpeg",
+                provider="edge_tts",
+            )
+            return audio_b64, "audio/mpeg", "edge_tts", speech_text, False, stored.get("url")
         tts_status = "error"
     except Exception as exc:
         logger.error("[TTS] edge-tts failed: %s", exc, exc_info=True)
         tts_status = "error"
 
-    return None, out_audio_mime, tts_status, speech_text
+    return None, out_audio_mime, tts_status, speech_text, False, None
+
+
+async def synthesize_tts_audio(text: str, language_code: str = "kn-IN") -> tuple[Optional[str], str, str, str]:
+    """Synthesize speech via Sarvam bulbul:v3 (WAV) with Edge-TTS (MP3) fallback and cache."""
+    audio_b64, audio_mime, provider, speech_text, _hit, _url = await synthesize_tts_audio_with_cache(
+        text, language_code
+    )
+    return audio_b64, audio_mime, provider, speech_text
 
 
 # ─────────────────────────── ENDPOINTS ───────────────────────────────────────
@@ -2296,7 +2293,7 @@ async def voice_query_alt(req: TextQueryRequest, background_tasks: BackgroundTas
 
 
 @router.post("/tts")
-async def text_to_speech(req: TtsRequest):
+async def text_to_speech(req: TtsRequest, response: Response):
     """Synthesize clean read-aloud audio via Sarvam bulbul:v3 with Edge-TTS fallback."""
     raw_text = (req.text or "").strip()
     if not raw_text:
@@ -2306,21 +2303,25 @@ async def text_to_speech(req: TtsRequest):
     if target_lang in ("auto", "unknown", ""):
         target_lang = detect_language_from_text(raw_text, default="kn-IN")
 
-    audio_b64, audio_mime, tts_provider, speech_text = await synthesize_tts_audio(
-        raw_text, target_lang
+    audio_b64, audio_mime, tts_provider, speech_text, cache_hit, cache_url = (
+        await synthesize_tts_audio_with_cache(raw_text, target_lang)
     )
     if not audio_b64:
         raise HTTPException(
             status_code=502,
             detail="TTS synthesis failed or returned insufficient audio.",
         )
-    return {
+    response.headers["X-TTS-Cache"] = "HIT" if cache_hit else "MISS"
+    payload = {
         "audio_base64": audio_b64,
         "audio_mime": audio_mime,
         "language": target_lang,
         "speech_text": speech_text,
         "tts_provider": tts_provider,
     }
+    if cache_url:
+        payload["cache_url"] = cache_url
+    return payload
 
 
 def _transcribe_audio_with_gemini_sync(audio_bytes: bytes, audio_mime: str, language_code: str) -> str:
