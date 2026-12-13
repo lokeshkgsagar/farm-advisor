@@ -1736,7 +1736,7 @@ export default function CameraScanner({ onConsultAgronomist = null, onBrowseShop
 
         {/* Result card */}
         {result && (
-          <div className={`${colors.bg} ${colors.border} border rounded-2xl p-3 sm:p-4 space-y-4`}>
+          <div className={`${colors.bg} ${colors.border} border rounded-2xl p-3 sm:p-4 pb-24 sm:pb-4 space-y-4`}>
             <div className="flex items-center gap-2 flex-wrap">
               <CheckCircle className={`w-4 h-4 ${colors.text} shrink-0`} />
               <span className={`text-xs font-bold uppercase tracking-wide ${colors.text} min-w-0 flex-1 leading-snug`}>
@@ -1786,31 +1786,31 @@ export default function CameraScanner({ onConsultAgronomist = null, onBrowseShop
               !isLowConfidenceOrUnclearScan(scanData, result.mode) &&
               (['crop', 'disease', 'soil'].includes(String(result?.mode || scanData?.detected_mode || '').toLowerCase()) ||
                 (!result?.mode && !scanData?.detected_mode && [1, 2, 4].includes(mode))) && (
-                <div className="flex items-center justify-between gap-2 bg-white/90 border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between bg-white/90 border border-emerald-200 rounded-xl px-3.5 py-3 w-full min-w-0 overflow-hidden">
                   <div className="flex items-center gap-2 min-w-0">
                     <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span className="text-xs text-gray-700 truncate">
+                    <span className="text-xs text-gray-700 leading-snug">
                       Need field-specific verification?
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center w-full sm:w-auto">
                     {onBrowseShopOffers && (
                       <button
                         type="button"
                         onClick={() => onBrowseShopOffers()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold transition-colors shrink-0"
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold transition-colors"
                       >
                         <span>Check Shop Stock &amp; Prices</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
+                        <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={() => onConsultAgronomist()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-bold transition-colors shrink-0"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-bold transition-colors"
                     >
                       <span>Consult Verified Agronomist</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                     </button>
                   </div>
                 </div>
@@ -1831,7 +1831,7 @@ export default function CameraScanner({ onConsultAgronomist = null, onBrowseShop
                 </div>
 
                 {/* Quick suggested follow-up chips */}
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2 pr-14 sm:pr-0">
                   {quickChips.map((chip, idx) => (
                     <button
                       key={idx}
