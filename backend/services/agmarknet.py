@@ -35,13 +35,14 @@ except Exception:
     IST_TZ = timezone(timedelta(hours=5, minutes=30))
 
 import httpx
-from sqlalchemy import case, insert, text, tuple_, update
+from sqlalchemy import case, func, insert, or_, text, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 import config
 import language_config
+from location_service import KARNATAKA_DISTRICT_COORDS
 from market_i18n import localize_storage_text, to_short_lang, translate_commodity_name, translate_unit
 import models
 from commodity_catalog import EXPANDED_ALIASES, find_catalog_entry, normalize_category
@@ -4297,6 +4298,339 @@ def _apply_db_quantile_forecasts(
     return price_forecast
 
 
+# Major Karnataka APMC/taluk coordinates for proximity ranking (falls back to location_service.KARNATAKA_DISTRICT_COORDS)
+KARNATAKA_APMC_COORDS: Dict[str, Tuple[float, float]] = {
+    "sagar": (14.1670, 75.0297),
+    "sagara": (14.1670, 75.0297),
+    "thirthahalli": (13.6880, 75.2428),
+    "tirthahalli": (13.6880, 75.2428),
+    "shikaripura": (14.2692, 75.3526),
+    "shikaripur": (14.2692, 75.3526),
+    "soraba": (14.3775, 75.0954),
+    "sorab": (14.3775, 75.0954),
+    "hosanagara": (13.9167, 75.0667),
+    "hosanagar": (13.9167, 75.0667),
+    "bhadravathi": (13.8485, 75.7050),
+    "bhadravati": (13.8485, 75.7050),
+    "honnali": (14.2426, 75.6472),
+    "channagiri": (14.0226, 75.9255),
+    "tarikere": (13.7086, 75.8147),
+    "kadur": (13.5535, 76.0128),
+    "birur": (13.6003, 75.9739),
+    "koppa": (13.5378, 75.3627),
+    "sringeri": (13.4170, 75.2528),
+    "narasimharajapura": (13.6186, 75.5150),
+    "nr pura": (13.6186, 75.5150),
+    "balehonnur": (13.3504, 75.4651),
+    "arsikere": (13.3143, 76.2562),
+    "tiptur": (13.2571, 76.4777),
+    "siddapur": (14.3422, 74.8899),
+    "siddapura": (14.3422, 74.8899),
+    "sirsi": (14.6196, 74.8354),
+    "yellapur": (14.9628, 74.7124),
+    "kumta": (14.4285, 74.4189),
+    "mundgod": (14.9704, 75.0376),
+    "byadgi": (14.6774, 75.4876),
+    "ranebennur": (14.6203, 75.6279),
+    "gangavathi": (15.4319, 76.5280),
+    "gangavati": (15.4319, 76.5280),
+    "koppal": (15.3547, 76.1548),
+    "sindhanur": (15.7686, 76.7547),
+    "manvi": (15.9977, 77.0499),
+    "srinivaspur": (13.3374, 78.2102),
+    "chintamani": (13.4017, 78.0551),
+    "chikkaballapur": (13.4355, 77.7315),
+    "yeshwanthpur": (13.0285, 77.5409),
+    "kr market": (12.9634, 77.5772),
+    "hubballi": (15.3647, 75.1240),
+    "karkala": (13.2156, 74.9962),
+    "puttur": (12.7687, 75.2071),
+    "bantwal": (12.8899, 75.0352),
+    "sulya": (12.5646, 75.3881),
+    "sullia": (12.5646, 75.3881),
+    "belthangady": (12.9896, 75.2804),
+    "moodabidri": (13.0685, 74.9958),
+    "chamarajanagar": (11.9261, 76.9437),
+    "chamarajanagara": (11.9261, 76.9437),
+}
+
+# Neighboring Karnataka districts used only when APMC/district coordinates are unavailable
+KARNATAKA_NEIGHBORING_DISTRICTS: Dict[str, Tuple[str, ...]] = {
+    "Shivamogga": ("Davanagere", "Chikkamagaluru", "Uttara Kannada", "Haveri", "Udupi"),
+    "Chikkamagaluru": ("Shivamogga", "Hassan", "Udupi", "Dakshina Kannada", "Chitradurga"),
+    "Uttara Kannada": ("Shivamogga", "Haveri", "Dharwad", "Belagavi", "Udupi"),
+    "Davanagere": ("Shivamogga", "Haveri", "Chitradurga", "Ballari"),
+    "Haveri": ("Shivamogga", "Davanagere", "Dharwad", "Gadag", "Uttara Kannada"),
+    "Udupi": ("Shivamogga", "Chikkamagaluru", "Dakshina Kannada", "Uttara Kannada"),
+    "Dakshina Kannada": ("Udupi", "Chikkamagaluru", "Hassan", "Kodagu"),
+    "Hassan": ("Chikkamagaluru", "Dakshina Kannada", "Kodagu", "Mysuru", "Mandya", "Tumakuru"),
+    "Tumakuru": ("Hassan", "Chitradurga", "Mandya", "Bengaluru Urban", "Kolar"),
+    "Koppal": ("Raichur", "Ballari", "Gadag", "Bagalkot"),
+    "Raichur": ("Koppal", "Ballari", "Yadgir", "Kalaburagi"),
+    "Dharwad": ("Haveri", "Gadag", "Belagavi", "Uttara Kannada"),
+    "Belagavi": ("Dharwad", "Bagalkot", "Uttara Kannada"),
+    "Mysuru": ("Mandya", "Hassan", "Kodagu", "Chamarajanagar"),
+}
+
+
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance in kilometers between two lat/lon points."""
+    r = 6371.0
+    p1 = math.radians(lat1)
+    p2 = math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2.0) ** 2
+    return 2.0 * r * math.asin(min(1.0, math.sqrt(a)))
+
+
+def _resolve_apmc_coords(market_name: Optional[str], district: Optional[str] = None) -> Optional[Tuple[float, float]]:
+    """Resolve (lat, lon) for a Karnataka APMC using APMC-level towns first, then district HQ coords."""
+    mkt_low = re.sub(r"[^a-z0-9\s]", " ", str(market_name or "").lower())
+    mkt_low = re.sub(r"\s+", " ", mkt_low).strip()
+    if mkt_low:
+        for key, coords in sorted(KARNATAKA_APMC_COORDS.items(), key=lambda kv: len(kv[0]), reverse=True):
+            if re.search(rf"\b{re.escape(key)}\b", mkt_low):
+                return coords
+        for key, val in sorted(KARNATAKA_DISTRICT_COORDS.items(), key=lambda kv: len(kv[0]), reverse=True):
+            if re.search(rf"\b{re.escape(key)}\b", mkt_low):
+                return (float(val[0]), float(val[1]))
+
+    if district:
+        norm_dist = normalize_district(district, fallback="")
+        for candidate in (norm_dist.lower(), str(district).strip().lower()):
+            if not candidate:
+                continue
+            if candidate in KARNATAKA_DISTRICT_COORDS:
+                val = KARNATAKA_DISTRICT_COORDS[candidate]
+                return (float(val[0]), float(val[1]))
+            if candidate in KARNATAKA_APMC_COORDS:
+                return KARNATAKA_APMC_COORDS[candidate]
+    return None
+
+
+def _variety_sql_candidates(canonical: str, selected_variety: str) -> List[str]:
+    """Return lowercase raw variety strings that normalize to selected_variety for lightweight SQL filtering."""
+    target_norm = normalize_variety(canonical, selected_variety) or selected_variety
+    candidates = {selected_variety.strip().lower(), target_norm.strip().lower()}
+    if canonical in ARECA_NUT_LEGACY_NAMES:
+        for alias, norm in ARECA_VARIETY_ALIASES.items():
+            if norm == target_norm:
+                candidates.add(alias.strip().lower())
+    elif canonical in PADDY_DB_NAMES or "paddy" in str(canonical or "").lower():
+        for alias, norm in PADDY_VARIETY_ALIASES.items():
+            if norm == target_norm:
+                candidates.add(alias.strip().lower())
+    return sorted(c for c in candidates if c)
+
+
+def get_nearest_mandi_comparison(
+    db: Session,
+    commodity: str,
+    current_market: str,
+    current_district: Optional[str],
+    variety: Optional[str],
+    current_modal_price: float,
+    state: str = "Karnataka",
+    today_ist: Optional[date] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Lightweight SQL lookup for the closest neighbor APMC trading the SAME commodity and normalized variety.
+    Uses a window-function subquery (1 row per APMC) so full historical tables are never loaded into RAM.
+    Prefers quotes from the last 30 days and falls back to the latest available quote if older.
+    """
+    if not current_modal_price or float(current_modal_price) <= 0:
+        return None
+
+    canonical = resolve_commodity_slug(commodity)
+    cat_entry = find_catalog_entry(canonical) or find_catalog_entry(commodity)
+    if cat_entry:
+        canonical = cat_entry["name"]
+
+    cur_mkt_clean = str(current_market or "").strip()
+    cur_dist_norm = normalize_district(current_district, fallback="") if current_district else ""
+    var_clean = str(variety or "").strip()
+    is_general = var_clean.lower() in {"", "general", "standard", "all", "untagged"}
+    norm_var = None if is_general else (normalize_variety(canonical, var_clean) or var_clean)
+
+    def _query_latest_per_apmc(min_date: Optional[date]) -> List[Any]:
+        filters = [
+            models.MarketPriceHistory.commodity.in_(_commodity_db_names(canonical)),
+            models.MarketPriceHistory.state == state,
+            models.MarketPriceHistory.source.in_(REAL_SOURCES),
+            models.MarketPriceHistory.modal_price_inr > 0,
+            func.lower(func.trim(models.MarketPriceHistory.market_name)) != cur_mkt_clean.lower(),
+        ]
+        if min_date is not None:
+            filters.append(models.MarketPriceHistory.arrival_date >= min_date)
+        if norm_var is not None:
+            sql_vars = _variety_sql_candidates(canonical, norm_var)
+            filters.append(func.lower(func.trim(models.MarketPriceHistory.variety)).in_(sql_vars))
+        else:
+            filters.append(
+                or_(
+                    models.MarketPriceHistory.variety.is_(None),
+                    func.trim(models.MarketPriceHistory.variety) == "",
+                )
+            )
+
+        rn = func.row_number().over(
+            partition_by=func.lower(func.trim(models.MarketPriceHistory.market_name)),
+            order_by=[
+                models.MarketPriceHistory.arrival_date.desc(),
+                models.MarketPriceHistory.recorded_at.desc(),
+            ],
+        ).label("rn")
+
+        subq = (
+            db.query(
+                models.MarketPriceHistory.market_name.label("market_name"),
+                models.MarketPriceHistory.district.label("district"),
+                models.MarketPriceHistory.variety.label("variety"),
+                models.MarketPriceHistory.modal_price_inr.label("modal_price_inr"),
+                models.MarketPriceHistory.arrival_date.label("arrival_date"),
+                rn,
+            )
+            .filter(*filters)
+            .subquery()
+        )
+        return (
+            db.query(
+                subq.c.market_name,
+                subq.c.district,
+                subq.c.variety,
+                subq.c.modal_price_inr,
+                subq.c.arrival_date,
+            )
+            .filter(subq.c.rn == 1)
+            .all()
+        )
+
+    ref_today = today_ist or get_ist_today()
+    cutoff_30d = ref_today - timedelta(days=30)
+    try:
+        rows = _query_latest_per_apmc(min_date=cutoff_30d)
+        if not rows:
+            rows = _query_latest_per_apmc(min_date=None)
+    except Exception as exc:
+        logger.warning("[Agmarknet] Nearest mandi query failed for (%s, %s, %s): %s", canonical, cur_mkt_clean, norm_var, exc)
+        return None
+
+    if not rows:
+        return None
+
+    cur_coords = _resolve_apmc_coords(cur_mkt_clean, cur_dist_norm)
+    neighbor_dists = set(KARNATAKA_NEIGHBORING_DISTRICTS.get(cur_dist_norm, ()))
+
+    ranked_candidates: List[Tuple[Tuple[int, int, int], Dict[str, Any]]] = []
+    for row in rows:
+        cand_market = str(row.market_name or "").strip()
+        if not cand_market or cand_market.lower() == cur_mkt_clean.lower():
+            continue
+        cand_var_norm = normalize_variety(canonical, row.variety)
+        if norm_var is not None and cand_var_norm != norm_var:
+            continue
+        if norm_var is None and cand_var_norm is not None:
+            continue
+        try:
+            cand_modal = float(row.modal_price_inr)
+        except (TypeError, ValueError):
+            continue
+        if cand_modal <= 0 or not is_valid_commodity_price_bounds(canonical, modal_price=cand_modal):
+            continue
+
+        cand_dist_norm = normalize_district(row.district, fallback="") if row.district else ""
+        cand_coords = _resolve_apmc_coords(cand_market, cand_dist_norm)
+        dist_km: Optional[int] = None
+        if cur_coords and cand_coords:
+            dist_km = int(round(_haversine_km(cur_coords[0], cur_coords[1], cand_coords[0], cand_coords[1])))
+            rank_key = (0, dist_km, -row.arrival_date.toordinal())
+        elif cur_dist_norm and cand_dist_norm and cand_dist_norm == cur_dist_norm:
+            rank_key = (1, 0, -row.arrival_date.toordinal())
+        elif cand_dist_norm and cand_dist_norm in neighbor_dists:
+            rank_key = (2, 0, -row.arrival_date.toordinal())
+        else:
+            rank_key = (3, 0, -row.arrival_date.toordinal())
+
+        ranked_candidates.append((
+            rank_key,
+            {
+                "neighbor_market": cand_market,
+                "neighbor_district": cand_dist_norm or None,
+                "distance_km": dist_km,
+                "variety": norm_var or "General",
+                "neighbor_modal_price": round(cand_modal, 2),
+                "neighbor_rate_date": row.arrival_date.isoformat(),
+                "rate_date_obj": row.arrival_date,
+            },
+        ))
+
+    if not ranked_candidates:
+        return None
+
+    ranked_candidates.sort(key=lambda item: item[0])
+    best = ranked_candidates[0][1]
+
+    cur_modal_f = round(float(current_modal_price), 2)
+    nbr_modal_f = float(best["neighbor_modal_price"])
+    diff_rs = round(nbr_modal_f - cur_modal_f, 2)
+    diff_pct = round((diff_rs / cur_modal_f) * 100.0, 1) if cur_modal_f > 0 else 0.0
+
+    clean_crop = clean_crop_display_name(canonical)
+    var_label = best["variety"]
+    cur_short = re.sub(r"\s+APMC\b.*$", "", cur_mkt_clean, flags=re.IGNORECASE).strip() or cur_mkt_clean
+    unit_en = cat_entry.get("unit", "quintal") if cat_entry else "quintal"
+    unit_kn = translate_unit(unit_en, "kn")
+    crop_kn = translate_commodity_name(canonical, "kn")
+    date_disp = best["rate_date_obj"].strftime("%d %b %Y")
+    dist_en = f", ~{best['distance_km']} km" if best["distance_km"] is not None else ""
+    dist_kn = f", ಸುಮಾರು {best['distance_km']} ಕಿ.ಮೀ." if best["distance_km"] is not None else ""
+
+    if diff_rs > 0:
+        comparison_en = (
+            f"Nearest mandi ({best['neighbor_market']}{dist_en}) is trading {clean_crop} ({var_label}) "
+            f"at ₹{nbr_modal_f:,.0f}/{unit_en} (+₹{diff_rs:,.0f} / +{abs(diff_pct):.1f}% higher than "
+            f"{cur_short} as of {date_disp})."
+        )
+        comparison_kn = (
+            f"ಹತ್ತಿರದ ಮಂಡಿ ({best['neighbor_market']}{dist_kn}) ನಲ್ಲಿ {crop_kn} ({var_label}) ದರ "
+            f"₹{nbr_modal_f:,.0f}/{unit_kn} ({cur_short} ಗಿಂತ +₹{diff_rs:,.0f} / +{abs(diff_pct):.1f}% ಹೆಚ್ಚು, ದಿನಾಂಕ {date_disp})."
+        )
+    elif diff_rs < 0:
+        comparison_en = (
+            f"Nearest mandi ({best['neighbor_market']}{dist_en}) is trading {clean_crop} ({var_label}) "
+            f"at ₹{nbr_modal_f:,.0f}/{unit_en} (-₹{abs(diff_rs):,.0f} / -{abs(diff_pct):.1f}% lower than "
+            f"{cur_short} as of {date_disp}) — selling locally is better."
+        )
+        comparison_kn = (
+            f"ಹತ್ತಿರದ ಮಂಡಿ ({best['neighbor_market']}{dist_kn}) ನಲ್ಲಿ {crop_kn} ({var_label}) ದರ "
+            f"₹{nbr_modal_f:,.0f}/{unit_kn} ({cur_short} ಗಿಂತ -₹{abs(diff_rs):,.0f} / -{abs(diff_pct):.1f}% ಕಡಿಮೆ, ದಿನಾಂಕ {date_disp}) — ಸ್ಥಳೀಯವಾಗಿ ಮಾರಾಟ ಮಾಡುವುದು ಉತ್ತಮ."
+        )
+    else:
+        comparison_en = (
+            f"Nearest mandi ({best['neighbor_market']}{dist_en}) is trading {clean_crop} ({var_label}) "
+            f"at ₹{nbr_modal_f:,.0f}/{unit_en} (same as {cur_short} as of {date_disp})."
+        )
+        comparison_kn = (
+            f"ಹತ್ತಿರದ ಮಂಡಿ ({best['neighbor_market']}{dist_kn}) ನಲ್ಲಿ {crop_kn} ({var_label}) ದರ "
+            f"₹{nbr_modal_f:,.0f}/{unit_kn} ({cur_short} ದರಕ್ಕೆ ಸಮ, ದಿನಾಂಕ {date_disp})."
+        )
+
+    return {
+        "neighbor_market": best["neighbor_market"],
+        "neighbor_district": best["neighbor_district"],
+        "distance_km": best["distance_km"],
+        "variety": var_label,
+        "neighbor_modal_price": nbr_modal_f,
+        "neighbor_rate_date": best["neighbor_rate_date"],
+        "current_modal_price": cur_modal_f,
+        "price_diff_rs": diff_rs,
+        "price_diff_pct": diff_pct,
+        "comparison_en": comparison_en,
+        "comparison_kn": comparison_kn,
+    }
+
+
 def get_mandi_variety_analytics(
     db: Session,
     commodity_name: str,
@@ -4422,6 +4756,7 @@ def get_mandi_variety_analytics(
                 cat_entry=cat_entry,
                 variety=selected_variety,
             ),
+            "nearest_mandi_comparison": None,
             "advice_suggestion": None,
         }
 
@@ -4537,11 +4872,32 @@ def get_mandi_variety_analytics(
         price_forecast["seasonal_trough_months"] = trough_months
         if local_pct is not None:
             price_forecast["historical_percentile"] = local_pct
-            if isinstance(price_forecast.get("hold_sell_advisory"), dict):
+        # Rebuild Hold vs. Sell Advisory strictly from the final (Quantile ML) forecasts & peak_months
+        f15_final = price_forecast.get("forecast_15d")
+        f30_final = price_forecast.get("forecast_30d")
+        f90_final = price_forecast.get("forecast_90d")
+        if isinstance(f15_final, dict) and isinstance(f30_final, dict) and isinstance(f90_final, dict):
+            price_forecast["hold_sell_advisory"] = _build_hold_sell_advisory(
+                canonical=canonical,
+                anchor_modal=latest_prices[1],
+                anchor_date=latest_date_obj,
+                forecast_15d=f15_final,
+                forecast_30d=f30_final,
+                forecast_90d=f90_final,
+                seasonal_peak_months=peak_months,
+                seasonal_trough_months=trough_months,
+                historical_percentile=local_pct if local_pct is not None else price_forecast.get("historical_percentile"),
+                language=norm_lang,
+                unit=unit_val,
+                cat_entry=cat_entry,
+                staleness=staleness,
+            )
+        elif isinstance(price_forecast.get("hold_sell_advisory"), dict):
+            if local_pct is not None:
                 price_forecast["hold_sell_advisory"]["historical_percentile"] = local_pct
                 price_forecast["hold_sell_advisory"]["historical_percentile_ordinal"] = format_ordinal(local_pct)
-                price_forecast["hold_sell_advisory"]["best_selling_months"] = peak_months
-                price_forecast["hold_sell_advisory"]["seasonal_trough_months"] = trough_months
+            price_forecast["hold_sell_advisory"]["best_selling_months"] = peak_months
+            price_forecast["hold_sell_advisory"]["seasonal_trough_months"] = trough_months
 
     # 1-Year & 6-Year summary stats for Advice & Suggestion
     modals_1y = [pt["modal_price_inr"] for pt in series_1y]
@@ -4648,6 +5004,17 @@ def get_mandi_variety_analytics(
 
     variety_spread = round(latest_prices[2] - latest_prices[0], 1)
 
+    nearest_mandi_comparison = get_nearest_mandi_comparison(
+        db=db,
+        commodity=canonical,
+        current_market=resolved_market,
+        current_district=resolved_district,
+        variety=selected_variety,
+        current_modal_price=latest_prices[1],
+        state=state,
+        today_ist=today_ist,
+    )
+
     return {
         "commodity": canonical,
         "commodity_slug": _slugify(canonical),
@@ -4693,5 +5060,6 @@ def get_mandi_variety_analytics(
         "expected_band": price_forecast.get("expected_band"),
         "forecast_price": price_forecast.get("forecast_price"),
         "mape": price_forecast.get("mape"),
+        "nearest_mandi_comparison": nearest_mandi_comparison,
         "advice_suggestion": advice_suggestion,
     }

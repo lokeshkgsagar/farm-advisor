@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   Calendar,
   Clock,
-  Lightbulb,
   MapPin,
   Sparkles,
   TrendingUp,
@@ -24,7 +23,7 @@ import { useI18n } from '../context/I18nContext'
 import { formatCompactInr } from './SeasonalPriceChart'
 import PriceForecastCard from './PriceForecastCard'
 import { cleanCropDisplayName } from '../utils/cropNames'
-import { formatOrdinal, formatSyncTimestamp } from '../utils/formatters'
+import { formatSyncTimestamp } from '../utils/formatters'
 
 const CURRENCY = '₹'
 const OUTLIER_MAX_RATIO = 3.5
@@ -92,7 +91,7 @@ export default function VarietyDetailView({
   unitLabel = 'quintal',
   onBack,
 }) {
-  const { t, getMonthLabel } = useI18n()
+  const { t } = useI18n()
   const [trendRange, setTrendRange] = useState('1y') // Strictly '1y' or '6y'
   const [historyDays, setHistoryDays] = useState(30) // 15 or 30
   const [data, setData] = useState(null)
@@ -145,30 +144,11 @@ export default function VarietyDetailView({
   }, [data, historyDays])
 
   const latestRates = data?.latest_rates || null
-  const advice = data?.advice_suggestion || null
   const priceForecast = data?.price_forecast || null
   const displayMarket = data?.market_name || marketName
   const displayDistrict = data?.district || mandi?.district || ''
   const displayVariety = data?.variety || variety
   const resolvedCropLabel = cleanCropDisplayName(displayCommodityName || data?.display_name || data?.commodity || cleanCrop)
-
-  const recAction = advice?.recommendation || 'stagger_sell'
-  const recBadgeClass =
-    recAction === 'sell'
-      ? 'bg-emerald-600 text-white'
-      : recAction === 'hold'
-      ? 'bg-amber-600 text-white'
-      : 'bg-indigo-600 text-white'
-
-  const peakMonths = useMemo(() => {
-    const list = Array.isArray(advice?.peak_selling_months) ? advice.peak_selling_months : []
-    return list.map((m) => getMonthLabel(m))
-  }, [advice?.peak_selling_months, getMonthLabel])
-
-  const offPeakMonths = useMemo(() => {
-    const list = Array.isArray(advice?.off_peak_months) ? advice.off_peak_months : []
-    return list.map((m) => getMonthLabel(m))
-  }, [advice?.off_peak_months, getMonthLabel])
 
   return (
     <div data-testid="variety-detail-view" className="space-y-5">
@@ -386,7 +366,7 @@ export default function VarietyDetailView({
             )}
           </div>
 
-          {/* 2. FORECAST & ADVISORY SECTION (DIRECTLY BELOW CHART) */}
+          {/* 2. FORECAST SECTION (DIRECTLY BELOW CHART) */}
           <div className="space-y-4" data-testid="variety-forecast-advisory-section">
             {priceForecast?.available ? (
               <PriceForecastCard
@@ -395,6 +375,8 @@ export default function VarietyDetailView({
                 isStale={Boolean(data?.is_stale ?? priceForecast?.is_stale)}
                 latestRateDate={data?.latest_rate_date || latestRates?.display_date || latestRates?.arrival_date}
                 staleWarning={data?.stale_warning || priceForecast?.stale_warning}
+                nearestMandiComparison={data?.nearest_mandi_comparison || null}
+                lang={lang}
               />
             ) : (
               <div className="space-y-3">
@@ -434,74 +416,9 @@ export default function VarietyDetailView({
                 </div>
               </div>
             )}
-
-            {/* Advice & Suggestion Subsection */}
-            {advice && (
-              <div
-                data-testid="advice-suggestion-panel"
-                className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/80 via-white to-teal-50/60 p-4 sm:p-5 shadow-sm space-y-3"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-emerald-100">
-                  <div className="flex items-center gap-2">
-                    <Lightbulb className="w-4 h-4 text-emerald-700 shrink-0" />
-                    <h4 className="font-bold text-gray-900 text-sm sm:text-base">
-                      {t('markets_advice_suggestion_title', 'Advice & Suggestion')}
-                    </h4>
-                  </div>
-                  <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${recBadgeClass}`}>
-                    {advice.action_label}
-                  </span>
-                </div>
-
-                <p className="text-xs sm:text-sm text-gray-800 leading-relaxed">{advice.summary}</p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                  <div className="bg-white rounded-xl border border-emerald-100 p-3 space-y-1">
-                    <span className="text-[11px] font-bold text-emerald-800 uppercase tracking-wide block">
-                      {t('markets_peak_selling_months', 'Peak Selling Months')}
-                    </span>
-                    <p className="font-bold text-gray-900">
-                      {peakMonths.length > 0 ? peakMonths.join(', ') : '—'}
-                    </p>
-                  </div>
-                  <div className="bg-white rounded-xl border border-amber-100 p-3 space-y-1">
-                    <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wide block">
-                      {t('markets_off_peak_months', 'Off-Peak Months')}
-                    </span>
-                    <p className="font-bold text-gray-900">
-                      {offPeakMonths.length > 0 ? offPeakMonths.join(', ') : '—'}
-                    </p>
-                  </div>
-                  <div className="bg-white rounded-xl border border-purple-100 p-3 space-y-1">
-                    <span className="text-[11px] font-bold text-purple-800 uppercase tracking-wide block">
-                      {t('markets_current_price_percentile', 'Current Price Percentile')}
-                    </span>
-                    <p className="font-bold text-purple-900" data-testid="advice-percentile-value">
-                      {(() => {
-                        const pct = priceForecast?.historical_percentile ?? advice.current_price_percentile
-                        if (pct == null || !Number.isFinite(Number(pct))) return '—'
-                        const ordinal =
-                          advice.current_price_percentile_ordinal ||
-                          priceForecast?.hold_sell_advisory?.historical_percentile_ordinal ||
-                          formatOrdinal(pct)
-                        return `${ordinal} %ile`
-                      })()}
-                    </p>
-                  </div>
-                </div>
-
-                {Array.isArray(advice.bullets) && advice.bullets.length > 0 && (
-                  <ul className="space-y-1 text-xs text-gray-600 list-disc pl-4">
-                    {advice.bullets.map((b, idx) => (
-                      <li key={idx}>{b}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
           </div>
 
-          {/* 3. PRICE HISTORY TABLE (DIRECTLY BELOW FORECAST & ADVICE) */}
+          {/* 3. PRICE HISTORY TABLE (DIRECTLY BELOW FORECAST) */}
           <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 shadow-sm space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-gray-100">
               <div>

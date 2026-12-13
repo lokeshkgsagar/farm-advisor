@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react'
-import { AlertTriangle, Calendar, ShieldCheck, Sparkles, TrendingDown, TrendingUp, Minus } from 'lucide-react'
+import { AlertTriangle, Calendar, MapPin, ShieldCheck, Sparkles, TrendingDown, TrendingUp, Minus } from 'lucide-react'
 import { useI18n } from '../context/I18nContext'
 import { formatOrdinal } from '../utils/formatters'
 
@@ -32,14 +32,25 @@ function formatTrainedDate(rawTs) {
   return dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
+function formatIsoDate(rawDate) {
+  if (!rawDate) return ''
+  const dt = new Date(`${String(rawDate).slice(0, 10)}T00:00:00`)
+  if (Number.isNaN(dt.getTime())) return String(rawDate)
+  return dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
 export default function PriceForecastCard({
   priceForecast = null,
   unitLabel = 'quintal',
   isStale = null,
   latestRateDate = null,
   staleWarning = null,
+  nearestMandiComparison = null,
+  lang: langProp = null,
 }) {
-  const { t, getMonthLabel } = useI18n()
+  const { t, getMonthLabel, lang: ctxLang } = useI18n()
+  const activeLang = langProp || ctxLang || 'en'
+  const isKannada = activeLang === 'kn'
 
   const horizons = useMemo(() => {
     if (!priceForecast || !priceForecast.available) return []
@@ -85,6 +96,11 @@ export default function PriceForecastCard({
   const percentile = Number(priceForecast.historical_percentile)
   const hasPercentile = Number.isFinite(percentile)
   const advisory = priceForecast.hold_sell_advisory || null
+  const nearestComparison = nearestMandiComparison ?? priceForecast.nearest_mandi_comparison ?? null
+  const hasNearestComparison =
+    Boolean(nearestComparison?.neighbor_market) &&
+    Number.isFinite(Number(nearestComparison?.neighbor_modal_price)) &&
+    Number(nearestComparison?.neighbor_modal_price) > 0
   const percentileOrdinal = hasPercentile
     ? advisory?.historical_percentile_ordinal ||
       advisory?.current_price_percentile_ordinal ||
@@ -324,7 +340,7 @@ export default function PriceForecastCard({
 
       {/* Hold vs. Sell Advisory */}
       {advisory && (
-        <div className="bg-white rounded-xl border border-purple-200/80 p-3 space-y-1.5" data-testid="hold-sell-advisory-card">
+        <div className="bg-white rounded-xl border border-purple-200/80 p-3 space-y-2" data-testid="hold-sell-advisory-card">
           <div className="flex flex-wrap items-center gap-2">
             <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${actionBadgeClass}`}>
               {advisory.action_label}
@@ -339,6 +355,80 @@ export default function PriceForecastCard({
             )}
           </div>
           <p className="text-xs text-gray-700 leading-relaxed">{advisory.rationale}</p>
+
+          {hasNearestComparison && (() => {
+            const diffRs = Number(nearestComparison.price_diff_rs || 0)
+            const diffPct = Number(nearestComparison.price_diff_pct || 0)
+            const hasDist =
+              nearestComparison.distance_km != null &&
+              Number.isFinite(Number(nearestComparison.distance_km))
+            const dateLabel = formatIsoDate(nearestComparison.neighbor_rate_date)
+            const isHigher = diffRs > 0
+            const isLower = diffRs < 0
+            const diffPillClass = isHigher
+              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+              : isLower
+              ? 'bg-amber-50 text-amber-900 border-amber-200'
+              : 'bg-slate-50 text-slate-700 border-slate-200'
+            const absRs = Math.round(Math.abs(diffRs)).toLocaleString('en-IN')
+            const absPct = Math.abs(diffPct).toFixed(1)
+            const diffText = isHigher
+              ? isKannada
+                ? `+${CURRENCY}${absRs} (+${absPct}%) ಹೆಚ್ಚು`
+                : `+${CURRENCY}${absRs} (+${absPct}%) higher`
+              : isLower
+              ? isKannada
+                ? `-${CURRENCY}${absRs} (-${absPct}%) ಕಡಿಮೆ — ಸ್ಥಳೀಯ ಮಂಡಿಯಲ್ಲಿ ಉತ್ತಮ ದರ`
+                : `-${CURRENCY}${absRs} (-${absPct}%) lower — local mandi pays better`
+              : isKannada
+              ? `${CURRENCY}0 (0.0%) ಸ್ಥಳೀಯ ಮಂಡಿ ದರಕ್ಕೆ ಸಮ`
+              : `${CURRENCY}0 (0.0%) same as local mandi`
+
+            return (
+              <div
+                data-testid="nearest-mandi-comparison"
+                className="pt-2 border-t border-purple-100/90 flex items-start gap-2 text-xs text-gray-700"
+              >
+                <MapPin className="w-3.5 h-3.5 text-purple-600 shrink-0 mt-0.5" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                    <strong className="text-gray-900">
+                      {isKannada
+                        ? 'ಹತ್ತಿರದ ಮಂಡಿ ಹೋಲಿಕೆ (ಅದೇ ತಳಿ):'
+                        : 'Nearest Mandi Comparison (Same Variety):'}
+                    </strong>
+                    <span className="font-semibold text-gray-800 break-words">
+                      {nearestComparison.neighbor_market}
+                      {hasDist
+                        ? isKannada
+                          ? ` (~${Math.round(Number(nearestComparison.distance_km))} ಕಿ.ಮೀ.)`
+                          : ` (~${Math.round(Number(nearestComparison.distance_km))} km)`
+                        : ''}
+                    </span>
+                    {nearestComparison.variety && (
+                      <span className="text-[11px] font-medium text-gray-600 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded-full">
+                        {nearestComparison.variety}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                    <span className="text-gray-800 font-semibold">
+                      {formatInr(nearestComparison.neighbor_modal_price)}/{unitLabel}
+                      {dateLabel ? (
+                        <span className="font-normal text-gray-500"> · {dateLabel}</span>
+                      ) : null}
+                    </span>
+                    <span
+                      data-testid="nearest-mandi-diff-pill"
+                      className={`inline-flex items-center text-[11px] font-bold px-2 py-0.5 rounded-full border ${diffPillClass}`}
+                    >
+                      {diffText}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )
+          })()}
         </div>
       )}
     </div>
