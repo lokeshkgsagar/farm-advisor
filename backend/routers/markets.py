@@ -84,6 +84,7 @@ def sync_daily_agmarknet(
     payload: Optional[SyncDailyRequest] = Body(default=None),
     state: Optional[str] = Query("Karnataka", description="Indian state name"),
     limit: int = Query(500, ge=1, le=1000),
+    compact: bool = Query(default=False, description="Return minimal <500B JSON payload for cron runners"),
     x_cron_secret: Optional[str] = Header(default=None, alias="X-Cron-Secret"),
     authorization: Optional[str] = Header(default=None, alias="Authorization"),
     cron_secret: Optional[str] = Query(default=None),
@@ -103,12 +104,34 @@ def sync_daily_agmarknet(
     req = payload or SyncDailyRequest()
     target_state = resolve_state(state=req.state or state or "Karnataka")
     eff_limit = max(1, min(int(req.limit or limit or 500), 1000))
-    return agmarknet.sync_daily_delta(
+    res = agmarknet.sync_daily_delta(
         db=db,
         state=target_state,
         limit=eff_limit,
         records=req.records,
     )
+    logger.info(
+        "[Agmarknet SyncDaily] state=%s ok=%s status=%s records_fetched=%d synced_count=%d commodities_updated=%d error=%s",
+        target_state,
+        bool(res.get("ok")),
+        res.get("status"),
+        int(res.get("records_fetched") or 0),
+        int(res.get("synced_count") or 0),
+        int(res.get("commodities_updated") or 0),
+        res.get("error"),
+    )
+    if compact:
+        raw_err = res.get("error")
+        compact_err = (str(raw_err)[:160] if raw_err else None)
+        return {
+            "ok": bool(res.get("ok")),
+            "status": str(res.get("status") or "unknown"),
+            "records_fetched": int(res.get("records_fetched") or 0),
+            "synced_count": int(res.get("synced_count") or 0),
+            "commodities_updated": int(res.get("commodities_updated") or 0),
+            "error": compact_err,
+        }
+    return res
 
 
 @router.post("/sync-live")

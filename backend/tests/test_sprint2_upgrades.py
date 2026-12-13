@@ -543,6 +543,22 @@ def test_whatsapp_3step_onboarding_state_machine_en_and_kn_and_daily_dispatch(sp
         assert "    " not in val
         assert "http" not in val.lower()
 
+    # F) compact=1 on /api/alerts/dispatch-daily returns < 500 bytes minimal summary
+    r_compact_alert = client.post(
+        "/api/alerts/dispatch-daily?compact=1",
+        headers={"X-Cron-Secret": "sprint2-cron-secret"},
+        json={"target_date": "2026-12-10", "dry_run": False},
+    )
+    assert r_compact_alert.status_code == 200
+    assert len(r_compact_alert.content) < 500
+    ca = r_compact_alert.json()
+    assert set(ca.keys()) == {"ok", "status", "sent", "skipped", "failed"}
+    assert ca["ok"] is True
+    assert ca["status"] == "dispatched"
+    assert isinstance(ca["sent"], int)
+    assert isinstance(ca["skipped"], int)
+    assert isinstance(ca["failed"], int)
+
 
 # ---------------------------------------------------------------------------
 # 4. VISION SCAN -> DEMAND RADAR ("Hassan, Karnataka") + SHOP MATCH
@@ -1002,6 +1018,33 @@ def test_sync_daily_live_on_demand_returns_synced_and_upstream_blocked_statuses(
     assert d_synced["status"] == "synced"
     assert d_synced["synced_count"] == 1
     assert agmarknet.is_data_gov_circuit_open() is False
+
+    # 3. compact=1 on /api/markets/sync-daily returns < 500 bytes for both synced and upstream_blocked
+    r_compact_synced = client.post(
+        "/api/markets/sync-daily?compact=1",
+        headers={"X-Cron-Secret": "agmarknet-daily-cron-secret"},
+    )
+    assert r_compact_synced.status_code == 200
+    assert len(r_compact_synced.content) < 500
+    cs = r_compact_synced.json()
+    assert set(cs.keys()) == {"ok", "status", "records_fetched", "synced_count", "commodities_updated", "error"}
+    assert cs["ok"] is True
+    assert cs["status"] == "synced"
+    assert cs["synced_count"] == 1
+    assert cs["error"] is None
+
+    upstream_state["blocked"] = True
+    r_compact_blocked = client.post(
+        "/api/markets/sync-daily?compact=1",
+        headers={"X-Cron-Secret": "agmarknet-daily-cron-secret"},
+    )
+    assert r_compact_blocked.status_code == 200
+    assert len(r_compact_blocked.content) < 500
+    cb = r_compact_blocked.json()
+    assert set(cb.keys()) == {"ok", "status", "records_fetched", "synced_count", "commodities_updated", "error"}
+    assert cb["ok"] is False
+    assert cb["status"] == "upstream_blocked"
+    assert isinstance(cb["error"], str)
 
 
 def test_sprint2_alembic_migration_is_strictly_idempotent(tmp_path, monkeypatch):

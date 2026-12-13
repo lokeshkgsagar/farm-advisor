@@ -1641,6 +1641,7 @@ def _verify_cron_secret(
 @router.post("/dispatch-daily")
 async def trigger_dispatch_daily(
     payload: Optional[DispatchAlertsRequest] = None,
+    compact: bool = Query(default=False, description="Return minimal <500B JSON payload for cron runners"),
     x_cron_secret: Optional[str] = Header(default=None, alias="X-Cron-Secret"),
     authorization: Optional[str] = Header(default=None, alias="Authorization"),
     cron_secret: Optional[str] = Query(default=None),
@@ -1673,6 +1674,14 @@ async def trigger_dispatch_daily(
             dry_run=req.dry_run,
             force_resend=req.force_resend,
         )
+        if compact:
+            return {
+                "ok": bool(result["ok"]),
+                "status": str(result.get("status") or "dispatched"),
+                "sent": int(result["dispatched"]),
+                "skipped": int(result["skipped_duplicates"]),
+                "failed": int(result["failed"]),
+            }
         return _build_compact_daily_summary(
             alert_date=result["alert_date"],
             dispatched=result["dispatched"],
@@ -1685,6 +1694,17 @@ async def trigger_dispatch_daily(
         raise
     except Exception as exc:
         logger.error("[Daily Dispatch Endpoint ERROR] date=%s | exc=%s", date_ist, exc, exc_info=True)
+        if compact:
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "ok": False,
+                    "status": "error",
+                    "sent": 0,
+                    "skipped": 0,
+                    "failed": 1,
+                },
+            )
         return JSONResponse(
             status_code=500,
             content=_build_compact_daily_summary(
