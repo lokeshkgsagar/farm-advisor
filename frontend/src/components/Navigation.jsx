@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { useI18n, LANGUAGES } from '../context/I18nContext'
 import { useLocationContext, getDisplayLocationName } from '../context/LocationContext'
+import { isPartnerPortalRole, isFarmerPortalRole } from '../context/AuthContext'
 import { useOnlineStatus } from './OfflineBanner'
 import { flushOfflineQueue, subscribeOfflineQueue } from '../utils/offlineQueue'
 
@@ -133,6 +134,8 @@ export default function Navigation({
     selectDistrict,
   } = useLocationContext()
 
+  const isFarmerPortal = isFarmerPortalRole(portalRole)
+  const isPartnerPortal = isPartnerPortalRole(portalRole)
   const bottomItems = NAV_ITEMS.slice(0, 5)  // first 5 in bottom bar
   const roleMeta = ROLE_BADGE_META[portalRole] || ROLE_BADGE_META.farmer
   const RoleIcon = roleMeta.icon
@@ -143,9 +146,9 @@ export default function Navigation({
       {/* Top app bar */}
       <header className="bg-white border-b border-gray-200 px-2.5 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 shadow-xs sticky top-0 z-50 w-full max-w-full min-w-0">
         <div
-          className="flex items-center gap-2 cursor-pointer min-w-0 max-w-full"
+          className={`flex items-center gap-2 min-w-0 max-w-full ${isFarmerPortal ? 'cursor-pointer' : 'cursor-default'}`}
           onClick={() => {
-            if (portalRole === 'farmer') onTabChange('home')
+            if (isFarmerPortal) onTabChange('home')
           }}
         >
           <div className="w-8 h-8 rounded-lg bg-green-600 flex items-center justify-center shrink-0">
@@ -240,8 +243,9 @@ export default function Navigation({
             </div>
           )}
 
-          {/* Compact Live Location Pill */}
-          <div className="relative min-w-0 mr-auto sm:mr-0">
+          {/* Compact Live Location Pill (Farmer/non-partner portals only) */}
+          {!isPartnerPortal && (
+            <div className="relative min-w-0 mr-auto sm:mr-0">
             <button
               onClick={() => {
                 setLocMenuOpen(!locMenuOpen)
@@ -336,7 +340,8 @@ export default function Navigation({
                 </div>
               </>
             )}
-          </div>
+            </div>
+          )}
 
           {/* Language Selector Dropdown */}
           <div className="relative shrink-0">
@@ -384,38 +389,42 @@ export default function Navigation({
             )}
           </div>
 
-          {/* Quick WhatsApp Bot Shortcut Pill */}
-          <button
-            onClick={() => onTabChange('whatsapp')}
-            className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 ${
-              activeTab === 'whatsapp'
-                ? 'bg-emerald-700 text-white'
-                : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
-            }`}
-            title="Open WhatsApp AI Advisory Simulator"
-          >
-            <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">{t('whatsapp')}</span>
-          </button>
+          {/* Quick WhatsApp Bot Shortcut Pill (Farmer/non-partner portals only) */}
+          {!isPartnerPortal && (
+            <button
+              onClick={() => onTabChange('whatsapp')}
+              className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 ${
+                activeTab === 'whatsapp'
+                  ? 'bg-emerald-700 text-white'
+                  : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
+              }`}
+              title="Open WhatsApp AI Advisory Simulator"
+            >
+              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">{t('whatsapp')}</span>
+            </button>
+          )}
 
-          {/* Notification Bell Button */}
-          <button
-            onClick={onOpenNotifications || (() => onTabChange('notifications'))}
-            className="relative p-1.5 sm:p-2 text-gray-600 hover:text-green-700 hover:bg-green-50 rounded-lg transition-colors shrink-0"
-            aria-label="Notifications"
-            title="Open Scheme & Relief Notifications"
-          >
-            <Bell className="w-5 h-5" />
-            {unreadNotificationsCount > 0 && (
-              <span className="absolute top-0.5 right-0.5 sm:top-1 sm:right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">
-                {unreadNotificationsCount}
-              </span>
-            )}
-          </button>
+          {/* Notification Bell Button (Farmer/non-partner portals only) */}
+          {!isPartnerPortal && (
+            <button
+              onClick={onOpenNotifications || (() => onTabChange('notifications'))}
+              className="relative p-1.5 sm:p-2 text-gray-600 hover:text-green-700 hover:bg-green-50 rounded-lg transition-colors shrink-0"
+              aria-label="Notifications"
+              title="Open Scheme & Relief Notifications"
+            >
+              <Bell className="w-5 h-5" />
+              {unreadNotificationsCount > 0 && (
+                <span className="absolute top-0.5 right-0.5 sm:top-1 sm:right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">
+                  {unreadNotificationsCount}
+                </span>
+              )}
+            </button>
+          )}
 
           <button
             onClick={() => setDrawerOpen(true)}
-            className="p-1.5 sm:p-2 text-gray-500 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors shrink-0"
+            className={`p-1.5 sm:p-2 text-gray-500 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors shrink-0 ${isPartnerPortal ? 'md:hidden' : ''}`}
             aria-label="Open menu"
           >
             <Menu className="w-5 h-5" />
@@ -424,12 +433,12 @@ export default function Navigation({
       </header>
 
       {/* Main content */}
-      <main className="flex-1 w-full min-w-0 overflow-y-auto overflow-x-hidden pb-24 sm:pb-20">
+      <main className={`flex-1 w-full min-w-0 overflow-y-auto overflow-x-hidden ${isFarmerPortal ? 'pb-24 sm:pb-20' : 'pb-8'}`}>
         {children}
       </main>
 
       {/* Bottom navigation bar (mobile, Farmer view) */}
-      {portalRole === 'farmer' && (
+      {isFarmerPortal && (
         <nav className="fixed bottom-0 left-0 right-0 z-20 bg-white border-t border-gray-200 safe-area-pb">
           <div className="flex items-center justify-around px-2 py-1">
             {bottomItems.map(item => {
@@ -528,56 +537,93 @@ export default function Navigation({
               </div>
             )}
 
-            {/* Drawer nav items */}
-            <nav className="flex-1 py-3 overflow-y-auto">
-              {portalRole === 'farmer' && onOpenLandModal && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDrawerOpen(false)
-                    onOpenLandModal()
-                  }}
-                  className="w-full flex items-center gap-3 px-4 py-3 text-left transition-colors bg-emerald-50/70 hover:bg-emerald-100/80 text-emerald-900 border-b border-emerald-100"
-                >
-                  <FileText className="w-5 h-5 flex-shrink-0 text-emerald-700" />
-                  <div className="flex-1">
-                    <p className="text-sm font-bold">My Land (RTC)</p>
-                    <p className="text-xs text-emerald-700">ಪಹಣಿ / Landholding &amp; FRUITS ID</p>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-emerald-500" />
-                </button>
-              )}
-              {NAV_ITEMS.map(item => {
-                const Icon = item.icon
-                const isActive = activeTab === item.id
-                const itemLabel = t(item.id, item.label)
-                const subLabel = item.id === 'help_contacts' || item.id === 'livestock_pets'
-                  ? t(`${item.id}_sub`, item.labelKn)
-                  : item.labelKn
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => { onTabChange(item.id); setDrawerOpen(false) }}
-                    className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors
-                      ${isActive ? 'bg-green-50 border-r-4 border-green-600 text-green-700' : 'text-gray-600 hover:bg-gray-50'}`}
-                  >
-                    <Icon className="w-5 h-5 flex-shrink-0" />
-                    <div className="flex-1">
-                      <p className="text-sm font-medium">{itemLabel}</p>
-                      <p className="text-xs text-gray-400">{subLabel}</p>
-                    </div>
-                    {!item.active && (
-                      <span className="text-[10px] bg-amber-100 text-amber-600 px-1.5 py-0.5 rounded font-medium">Soon</span>
-                    )}
-                    <ChevronRight className="w-4 h-4 text-gray-300" />
-                  </button>
-                )
-              })}
-            </nav>
+            {/* Drawer nav items (Farmer/non-partner) or Language selector (Partner mobile drawer) */}
+            {isPartnerPortal ? (
+              <div className="flex-1 p-3.5 overflow-y-auto space-y-2">
+                <div className="text-[10px] uppercase font-bold text-gray-400 px-1">
+                  {t('select_language')}
+                </div>
+                <div className="space-y-1">
+                  {LANGUAGES.map((l) => (
+                    <button
+                      key={l.code}
+                      type="button"
+                      onClick={() => {
+                        setLang(l.code)
+                        setDrawerOpen(false)
+                      }}
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs text-left transition-colors ${
+                        lang === l.code
+                          ? 'bg-emerald-50 text-emerald-700 font-bold border border-emerald-200'
+                          : 'text-gray-700 hover:bg-gray-50 border border-transparent'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span>{l.flag}</span>
+                        <span>{l.name}</span>
+                      </div>
+                      {lang === l.code ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      ) : (
+                        <span className="text-[10px] text-gray-400">{l.label}</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <>
+                <nav className="flex-1 py-3 overflow-y-auto">
+                  {isFarmerPortal && onOpenLandModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDrawerOpen(false)
+                        onOpenLandModal()
+                      }}
+                      className="w-full flex items-center gap-3 px-4 py-3 text-left transition-colors bg-emerald-50/70 hover:bg-emerald-100/80 text-emerald-900 border-b border-emerald-100"
+                    >
+                      <FileText className="w-5 h-5 flex-shrink-0 text-emerald-700" />
+                      <div className="flex-1">
+                        <p className="text-sm font-bold">My Land (RTC)</p>
+                        <p className="text-xs text-emerald-700">ಪಹಣಿ / Landholding &amp; FRUITS ID</p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-emerald-500" />
+                    </button>
+                  )}
+                  {NAV_ITEMS.map(item => {
+                    const Icon = item.icon
+                    const isActive = activeTab === item.id
+                    const itemLabel = t(item.id, item.label)
+                    const subLabel = item.id === 'help_contacts' || item.id === 'livestock_pets'
+                      ? t(`${item.id}_sub`, item.labelKn)
+                      : item.labelKn
+                    return (
+                      <button
+                        key={item.id}
+                        onClick={() => { onTabChange(item.id); setDrawerOpen(false) }}
+                        className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors
+                          ${isActive ? 'bg-green-50 border-r-4 border-green-600 text-green-700' : 'text-gray-600 hover:bg-gray-50'}`}
+                      >
+                        <Icon className="w-5 h-5 flex-shrink-0" />
+                        <div className="flex-1">
+                          <p className="text-sm font-medium">{itemLabel}</p>
+                          <p className="text-xs text-gray-400">{subLabel}</p>
+                        </div>
+                        {!item.active && (
+                          <span className="text-[10px] bg-amber-100 text-amber-600 px-1.5 py-0.5 rounded font-medium">Soon</span>
+                        )}
+                        <ChevronRight className="w-4 h-4 text-gray-300" />
+                      </button>
+                    )
+                  })}
+                </nav>
 
-            <div className="px-4 py-3 border-t text-xs text-gray-400 text-center">
-              Karnataka Farmer Advisory · Indic Multilingual
-            </div>
+                <div className="px-4 py-3 border-t text-xs text-gray-400 text-center">
+                  Karnataka Farmer Advisory · Indic Multilingual
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

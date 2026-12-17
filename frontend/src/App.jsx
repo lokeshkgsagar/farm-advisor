@@ -5,7 +5,7 @@ import Navigation, { ComingSoonPage, NAV_ITEMS } from './components/Navigation'
 import { schemesApi, profileApi } from './api/client'
 import { I18nProvider, useI18n } from './context/I18nContext'
 import { LocationProvider, useLocation } from './context/LocationContext'
-import { AuthProvider, useAuth, normalizeBackendRole } from './context/AuthContext'
+import { AuthProvider, useAuth, normalizeBackendRole, isPartnerPortalRole, isFarmerPortalRole } from './context/AuthContext'
 import ErrorBoundary from './components/ErrorBoundary'
 
 const VoiceAssistant = lazy(() => import('./components/VoiceAssistant'))
@@ -116,6 +116,8 @@ function AppContent() {
 
   const isAdminSession = isAuthenticated && role === 'admin'
   const effectivePortalRole = isAdminSession ? adminInspectPortal : portalRole
+  const isFarmerPortal = isFarmerPortalRole(effectivePortalRole)
+  const isPartnerPortal = isPartnerPortalRole(effectivePortalRole)
 
   // Reset admin portal inspector to Admin Overview whenever an admin signs in
   useEffect(() => {
@@ -167,7 +169,7 @@ function AppContent() {
 
   // Check farmer RTC & landholding profile on startup (only when authenticated as an actual farmer)
   useEffect(() => {
-    if (!isAuthenticated || role === 'admin' || effectivePortalRole !== 'farmer' || !farmerProfileUserId) return
+    if (!isAuthenticated || role === 'admin' || !isFarmerPortal || !farmerProfileUserId) return
     const controller = new AbortController()
     profileApi.getLandholding({ user_id: farmerProfileUserId, phone_number: user?.phone_number }, controller.signal)
       .then(res => {
@@ -181,11 +183,11 @@ function AppContent() {
       })
       .catch(() => {})
     return () => controller.abort()
-  }, [isAuthenticated, portalRole, farmerProfileUserId, user?.phone_number])
+  }, [isAuthenticated, role, isFarmerPortal, farmerProfileUserId, user?.phone_number])
 
-  // Fetch eligible scheme count whenever location, language, or profile changes
+  // Fetch eligible scheme count whenever location, language, or profile changes (Farmer portal only)
   useEffect(() => {
-    if (!isAuthenticated || !farmerProfileUserId) return
+    if (!isAuthenticated || !isFarmerPortal || !farmerProfileUserId) return
     const controller = new AbortController()
     const langParam = activeLang.includes('-') ? activeLang : `${activeLang}-IN`
     schemesApi.getEligibleSchemes(
@@ -195,7 +197,7 @@ function AppContent() {
       .then(res => setUnreadNotificationsCount(res.data.eligible_count ?? res.data.total ?? 0))
       .catch(() => {})
     return () => controller.abort()
-  }, [isAuthenticated, farmerProfileUserId, state, district, location_name, activeLang, profileVersion])
+  }, [isAuthenticated, isFarmerPortal, farmerProfileUserId, state, district, location_name, activeLang, profileVersion])
 
   const syncMarketsQueryParams = (isMarkets, cropName = null) => {
     if (typeof window === 'undefined') return
@@ -246,7 +248,7 @@ function AppContent() {
 
   const handleTabChange = (tabId, options = null) => {
     if (tabId === 'whatsapp') {
-      setIsWhatsAppModalOpen(true)
+      if (!isPartnerPortal) setIsWhatsAppModalOpen(true)
     } else {
       if (tabId === 'help_contacts' && options?.category) {
         setHelpCategoryFilter({ category: options.category, nonce: Date.now() })
@@ -397,8 +399,12 @@ function AppContent() {
       onSwitchRole={isAdminSession ? () => setAdminInspectPortal('admin') : handleSwitchRoleOrAccount}
       onLogout={() => logout('')}
       unreadNotificationsCount={unreadNotificationsCount}
-      onOpenNotifications={() => setIsNotificationOpen(true)}
-      onOpenLandModal={() => setIsLandModalOpen(true)}
+      onOpenNotifications={() => {
+        if (!isPartnerPortal) setIsNotificationOpen(true)
+      }}
+      onOpenLandModal={() => {
+        if (isFarmerPortal) setIsLandModalOpen(true)
+      }}
     >
       <OfflineBanner />
 
@@ -437,8 +443,8 @@ function AppContent() {
         </div>
       )}
 
-      {/* Sticky ticker at very top (inside shell, below app header) */}
-      {effectivePortalRole !== 'admin' && (
+      {/* Sticky ticker at very top (Farmer portal only) */}
+      {isFarmerPortal && (
         <ErrorBoundary sectionName="Commodity Ticker">
           <CommodityTicker
             onSelectCommodity={handleSelectCommodity}
@@ -455,7 +461,7 @@ function AppContent() {
       </ErrorBoundary>
 
       {/* WhatsApp AI Simulator Modal wired to /api/whatsapp/simulate */}
-      {isWhatsAppModalOpen && (
+      {!isPartnerPortal && isWhatsAppModalOpen && (
         <Suspense fallback={null}>
           <WhatsAppSimulatorModal
             isOpen={isWhatsAppModalOpen}
@@ -465,7 +471,7 @@ function AppContent() {
       )}
 
       {/* Slide-over Notification Drawer for Schemes, Relief & Insurance */}
-      {isNotificationOpen && (
+      {!isPartnerPortal && isNotificationOpen && (
         <Suspense fallback={null}>
           <NotificationDrawer
             isOpen={isNotificationOpen}
@@ -480,7 +486,7 @@ function AppContent() {
       )}
 
       {/* Farmer RTC (Pahani) Landholding Modal with OCR Upload & Manual Edit */}
-      {isLandModalOpen && (
+      {isFarmerPortal && isLandModalOpen && (
         <Suspense fallback={null}>
           <RTCLandholdingModal
             isOpen={isLandModalOpen}
@@ -504,14 +510,16 @@ function AppContent() {
         </Suspense>
       )}
 
-      {/* Floating multilingual voice assistant (Sprint 1 component, always available) */}
-      <Suspense fallback={null}>
-        <VoiceAssistant
-          initialQuery={voiceQueryTrigger?.prompt}
-          initialTrigger={voiceQueryTrigger}
-          autoOpen={!!voiceQueryTrigger}
-        />
-      </Suspense>
+      {/* Floating multilingual voice assistant (Farmer/non-partner portals only) */}
+      {!isPartnerPortal && (
+        <Suspense fallback={null}>
+          <VoiceAssistant
+            initialQuery={voiceQueryTrigger?.prompt}
+            initialTrigger={voiceQueryTrigger}
+            autoOpen={!!voiceQueryTrigger}
+          />
+        </Suspense>
+      )}
     </Navigation>
   )
 }

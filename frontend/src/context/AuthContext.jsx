@@ -33,6 +33,21 @@ export function normalizeBackendRole(rawRole) {
   return null
 }
 
+export const PARTNER_PORTAL_ROLES = [
+  'shop_owner',
+  'milk_collection_center',
+  'collection_center',
+  'service_provider',
+]
+
+export function isPartnerPortalRole(portalRole) {
+  return PARTNER_PORTAL_ROLES.includes(portalRole)
+}
+
+export function isFarmerPortalRole(portalRole) {
+  return portalRole === 'farmer'
+}
+
 const AuthContext = createContext(null)
 
 function readStoredUser() {
