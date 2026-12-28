@@ -1,0 +1,2202 @@
+[
+  {
+    "comm_code": "1",
+    "var_code": "25",
+    "comm_name_raw": "Wheat / ಗೋಧಿ",
+    "var_name_raw": "Mexican / ಮೆಕ್ಸಿಕನ್",
+    "krama_commodity": "Wheat",
+    "krama_variety": "Mexican"
+  },
+  {
+    "comm_code": "1",
+    "var_code": "70",
+    "comm_name_raw": "Wheat / ಗೋಧಿ",
+    "var_name_raw": "Sona / ಸೋನ",
+    "krama_commodity": "Wheat",
+    "krama_variety": "Sona"
+  },
+  {
+    "comm_code": "1",
+    "var_code": "71",
+    "comm_name_raw": "Wheat / ಗೋಧಿ",
+    "var_name_raw": "Red / ಕೆಂಪು",
+    "krama_commodity": "Wheat",
+    "krama_variety": "Red"
+  },
+  {
+    "comm_code": "1",
+    "var_code": "72",
+    "comm_name_raw": "Wheat / ಗೋಧಿ",
+    "var_name_raw": "White / ಬಿಳಿ",
+    "krama_commodity": "Wheat",
+    "krama_variety": "White"
+  },
+  {
+    "comm_code": "1",
+    "var_code": "73",
+    "comm_name_raw": "Wheat / ಗೋಧಿ",
+    "var_name_raw": "H.D. / ಹೈಬ್ರಿಡ್",
+    "krama_commodity": "Wheat",
+    "krama_variety": "H.D."
+  },
+  {
+    "comm_code": "1",
+    "var_code": "75",
+    "comm_name_raw": "Wheat / ಗೋಧಿ",
+    "var_name_raw": "Jawari / ಜವರಿ",
+    "krama_commodity": "Wheat",
+    "krama_variety": "Jawari"
+  },
+  {
+    "comm_code": "1",
+    "var_code": "76",
+    "comm_name_raw": "Wheat / ಗೋಧಿ",
+    "var_name_raw": "Local / ಸ್ಥಳೀಯ",
+    "krama_commodity": "Wheat",
+    "krama_variety": "Local"
+  },
+  {
+    "comm_code": "1",
+    "var_code": "80",
+    "comm_name_raw": "Wheat / ಗೋಧಿ",
+    "var_name_raw": "Medium / ಸಾಧಾರಣ",
+    "krama_commodity": "Wheat",
+    "krama_variety": "Medium"
+  },
+  {
+    "comm_code": "1",
+    "var_code": "82",
+    "comm_name_raw": "Wheat / ಗೋಧಿ",
+    "var_name_raw": "Mill Wheat / ಗಿರಣಿ ಗೋಧಿ",
+    "krama_commodity": "Wheat",
+    "krama_variety": "Mill Wheat"
+  },
+  {
+    "comm_code": "1",
+    "var_code": "999",
+    "comm_name_raw": "Wheat / ಗೋಧಿ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Wheat",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "2",
+    "var_code": "1",
+    "comm_name_raw": "Paddy / ಭತ್ತ",
+    "var_name_raw": "Paddy / ಭತ್ತ-1",
+    "krama_commodity": "Paddy",
+    "krama_variety": "Paddy"
+  },
+  {
+    "comm_code": "2",
+    "var_code": "12",
+    "comm_name_raw": "Paddy / ಭತ್ತ",
+    "var_name_raw": "I.R. 64 / ಐ.ಆರ್.64",
+    "krama_commodity": "Paddy",
+    "krama_variety": "I.R. 64"
+  },
+  {
+    "comm_code": "2",
+    "var_code": "61",
+    "comm_name_raw": "Paddy / ಭತ್ತ",
+    "var_name_raw": "Sanna Bhatta / ಸಣ್ಣ ಭತ್ತ",
+    "krama_commodity": "Paddy",
+    "krama_variety": "Sanna Bhatta"
+  },
+  {
+    "comm_code": "2",
+    "var_code": "62",
+    "comm_name_raw": "Paddy / ಭತ್ತ",
+    "var_name_raw": "Paddy Sona / ಭತ್ತ ಸೋನ",
+    "krama_commodity": "Paddy",
+    "krama_variety": "Paddy Sona"
+  },
+  {
+    "comm_code": "2",
+    "var_code": "74",
+    "comm_name_raw": "Paddy / ಭತ್ತ",
+    "var_name_raw": "Sona Mahsuri / ಸೋನ ಮಸೂರಿ",
+    "krama_commodity": "Paddy",
+    "krama_variety": "Sona Mahsuri"
+  },
+  {
+    "comm_code": "2",
+    "var_code": "78",
+    "comm_name_raw": "Paddy / ಭತ್ತ",
+    "var_name_raw": "Rajahamsa / ರಾಜಹಂಸ",
+    "krama_commodity": "Paddy",
+    "krama_variety": "Rajahamsa"
+  },
+  {
+    "comm_code": "2",
+    "var_code": "95",
+    "comm_name_raw": "Paddy / ಭತ್ತ",
+    "var_name_raw": "Jaya / ಜಯ",
+    "krama_commodity": "Paddy",
+    "krama_variety": "Jaya"
+  },
+  {
+    "comm_code": "2",
+    "var_code": "102",
+    "comm_name_raw": "Paddy / ಭತ್ತ",
+    "var_name_raw": "Padma / ಪದ್ಮ",
+    "krama_commodity": "Paddy",
+    "krama_variety": "Padma"
+  },
+  {
+    "comm_code": "2",
+    "var_code": "112",
+    "comm_name_raw": "Paddy / ಭತ್ತ",
+    "var_name_raw": "Paddy Dappa / ಭತ್ತ ದಪ್ಪ",
+    "krama_commodity": "Paddy",
+    "krama_variety": "Paddy Dappa"
+  },
+  {
+    "comm_code": "2",
+    "var_code": "116",
+    "comm_name_raw": "Paddy / ಭತ್ತ",
+    "var_name_raw": "Paddy Fine Variety / ಉತ್ತಮ",
+    "krama_commodity": "Paddy",
+    "krama_variety": "Paddy Fine Variety"
+  },
+  {
+    "comm_code": "2",
+    "var_code": "117",
+    "comm_name_raw": "Paddy / ಭತ್ತ",
+    "var_name_raw": "Paddy Medium Variety / ಸಾಧಾರಣ",
+    "krama_commodity": "Paddy",
+    "krama_variety": "Paddy Medium Variety"
+  },
+  {
+    "comm_code": "2",
+    "var_code": "118",
+    "comm_name_raw": "Paddy / ಭತ್ತ",
+    "var_name_raw": "Paddy Coarse Variety / ದಪ್ಪ",
+    "krama_commodity": "Paddy",
+    "krama_variety": "Paddy Coarse Variety"
+  },
+  {
+    "comm_code": "2",
+    "var_code": "120",
+    "comm_name_raw": "Paddy / ಭತ್ತ",
+    "var_name_raw": "Hansa / ಹಂಸ",
+    "krama_commodity": "Paddy",
+    "krama_variety": "Hansa"
+  },
+  {
+    "comm_code": "2",
+    "var_code": "250",
+    "comm_name_raw": "Paddy / ಭತ್ತ",
+    "var_name_raw": "Sona Masuri Old  / ಹಳೇ ಸೋನ ಮಸೂರಿ",
+    "krama_commodity": "Paddy",
+    "krama_variety": "Sona Masuri Old"
+  },
+  {
+    "comm_code": "2",
+    "var_code": "251",
+    "comm_name_raw": "Paddy / ಭತ್ತ",
+    "var_name_raw": "Sona Masuri New / ಹೊಸ ಸೋನ ಮಸೂರಿ",
+    "krama_commodity": "Paddy",
+    "krama_variety": "Sona Masuri New"
+  },
+  {
+    "comm_code": "2",
+    "var_code": "302",
+    "comm_name_raw": "Paddy / ಭತ್ತ",
+    "var_name_raw": "Paddy RNR New / ಭತ್ತದ ಆರ್ಎನ್ಆರ್ ಹೊಸದು",
+    "krama_commodity": "Paddy",
+    "krama_variety": "Paddy RNR New"
+  },
+  {
+    "comm_code": "2",
+    "var_code": "303",
+    "comm_name_raw": "Paddy / ಭತ್ತ",
+    "var_name_raw": "Paddy RNR Old / ಭತ್ತದ ಆರ್ಎನ್ಆರ್ ಹಳೆಯದು",
+    "krama_commodity": "Paddy",
+    "krama_variety": "Paddy RNR Old"
+  },
+  {
+    "comm_code": "3",
+    "var_code": "43",
+    "comm_name_raw": "Rice / ಅಕ್ಕಿ",
+    "var_name_raw": "Coarse / ದಪ್ಪ",
+    "krama_commodity": "Rice",
+    "krama_variety": "Coarse"
+  },
+  {
+    "comm_code": "3",
+    "var_code": "45",
+    "comm_name_raw": "Rice / ಅಕ್ಕಿ",
+    "var_name_raw": "CR 1009 (Coarse) Boiled / ಸಿ.ಆರ್.1009 (ಸಾಧಾರಣ )",
+    "krama_commodity": "Rice",
+    "krama_variety": "CR 1009 (Coarse) Boiled"
+  },
+  {
+    "comm_code": "3",
+    "var_code": "71",
+    "comm_name_raw": "Rice / ಅಕ್ಕಿ",
+    "var_name_raw": "Fine / ಉತ್ತಮ",
+    "krama_commodity": "Rice",
+    "krama_variety": "Fine"
+  },
+  {
+    "comm_code": "3",
+    "var_code": "74",
+    "comm_name_raw": "Rice / ಅಕ್ಕಿ",
+    "var_name_raw": "Govt. Quality / ಸರಕಾರಿ ಗುಣಮಟ್ಟ",
+    "krama_commodity": "Rice",
+    "krama_variety": "Govt. Quality"
+  },
+  {
+    "comm_code": "3",
+    "var_code": "90",
+    "comm_name_raw": "Rice / ಅಕ್ಕಿ",
+    "var_name_raw": "IR 20 / ಐ.ಆರ್.20",
+    "krama_commodity": "Rice",
+    "krama_variety": "IR 20"
+  },
+  {
+    "comm_code": "3",
+    "var_code": "99",
+    "comm_name_raw": "Rice / ಅಕ್ಕಿ",
+    "var_name_raw": "Boiled Rice / ಬಾಯ್ಲಡ್ ರೈಸ್",
+    "krama_commodity": "Rice",
+    "krama_variety": "Boiled Rice"
+  },
+  {
+    "comm_code": "3",
+    "var_code": "121",
+    "comm_name_raw": "Rice / ಅಕ್ಕಿ",
+    "var_name_raw": "Medium / ಮಧ್ಯಮ",
+    "krama_commodity": "Rice",
+    "krama_variety": "Medium"
+  },
+  {
+    "comm_code": "3",
+    "var_code": "150",
+    "comm_name_raw": "Rice / ಅಕ್ಕಿ",
+    "var_name_raw": "Sona Masuri Old  / ಹಳೇ ಸೋನ ಮಸೂರಿ",
+    "krama_commodity": "Rice",
+    "krama_variety": "Sona Masuri Old"
+  },
+  {
+    "comm_code": "3",
+    "var_code": "156",
+    "comm_name_raw": "Rice / ಅಕ್ಕಿ",
+    "var_name_raw": "I. R. - 64 / ಐ.ಆರ್.64",
+    "krama_commodity": "Rice",
+    "krama_variety": "I. R. - 64"
+  },
+  {
+    "comm_code": "3",
+    "var_code": "182",
+    "comm_name_raw": "Rice / ಅಕ್ಕಿ",
+    "var_name_raw": "Jaya / ಜಯ",
+    "krama_commodity": "Rice",
+    "krama_variety": "Jaya"
+  },
+  {
+    "comm_code": "3",
+    "var_code": "190",
+    "comm_name_raw": "Rice / ಅಕ್ಕಿ",
+    "var_name_raw": "Basumathi / ಬಾಸುಮತಿ",
+    "krama_commodity": "Rice",
+    "krama_variety": "Basumathi"
+  },
+  {
+    "comm_code": "3",
+    "var_code": "197",
+    "comm_name_raw": "Rice / ಅಕ್ಕಿ",
+    "var_name_raw": "Sona / ಸೋನ",
+    "krama_commodity": "Rice",
+    "krama_variety": "Sona"
+  },
+  {
+    "comm_code": "3",
+    "var_code": "227",
+    "comm_name_raw": "Rice / ಅಕ್ಕಿ",
+    "var_name_raw": "Hassan Dappa / ಹಾಸನ್ ದಪ್ಪ",
+    "krama_commodity": "Rice",
+    "krama_variety": "Hassan Dappa"
+  },
+  {
+    "comm_code": "3",
+    "var_code": "247",
+    "comm_name_raw": "Rice / ಅಕ್ಕಿ",
+    "var_name_raw": "Broken Rice / ನುಚ್ಚಕ್ಕಿ",
+    "krama_commodity": "Rice",
+    "krama_variety": "Broken Rice"
+  },
+  {
+    "comm_code": "3",
+    "var_code": "249",
+    "comm_name_raw": "Rice / ಅಕ್ಕಿ",
+    "var_name_raw": "Dappa / ದಪ್ಪ",
+    "krama_commodity": "Rice",
+    "krama_variety": "Dappa"
+  },
+  {
+    "comm_code": "3",
+    "var_code": "999",
+    "comm_name_raw": "Rice / ಅಕ್ಕಿ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Rice",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "4",
+    "var_code": "8",
+    "comm_name_raw": "Maize / ಮೆಕ್ಕೆಜೋಳ",
+    "var_name_raw": "Hybrid/Local / ಹೈಬ್ರಿಡ್ ಸ್ಥಳೀಯ",
+    "krama_commodity": "Maize",
+    "krama_variety": "Hybrid"
+  },
+  {
+    "comm_code": "4",
+    "var_code": "9",
+    "comm_name_raw": "Maize / ಮೆಕ್ಕೆಜೋಳ",
+    "var_name_raw": "Local / ಸ್ಥಳೀಯ",
+    "krama_commodity": "Maize",
+    "krama_variety": "Local"
+  },
+  {
+    "comm_code": "4",
+    "var_code": "18",
+    "comm_name_raw": "Maize / ಮೆಕ್ಕೆಜೋಳ",
+    "var_name_raw": "Yellow / ಹಳದಿ",
+    "krama_commodity": "Maize",
+    "krama_variety": "Yellow"
+  },
+  {
+    "comm_code": "4",
+    "var_code": "36",
+    "comm_name_raw": "Maize / ಮೆಕ್ಕೆಜೋಳ",
+    "var_name_raw": "Sweet Corn (For Biscuits) / ಸ್ವೀಟ್ ಕಾರನ್",
+    "krama_commodity": "Maize",
+    "krama_variety": "Sweet Corn (For Biscuits)"
+  },
+  {
+    "comm_code": "4",
+    "var_code": "37",
+    "comm_name_raw": "Maize / ಮೆಕ್ಕೆಜೋಳ",
+    "var_name_raw": "Popcorn / ಜೋಳದ ಅರಳು",
+    "krama_commodity": "Maize",
+    "krama_variety": "Popcorn"
+  },
+  {
+    "comm_code": "4",
+    "var_code": "999",
+    "comm_name_raw": "Maize / ಮೆಕ್ಕೆಜೋಳ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Maize",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "5",
+    "var_code": "2",
+    "comm_name_raw": "Jowar / ಜೋಳ",
+    "var_name_raw": "Jowar ( White) / ಜೋಳ ಬಿಳಿ",
+    "krama_commodity": "Jowar",
+    "krama_variety": "Jowar ( White)"
+  },
+  {
+    "comm_code": "5",
+    "var_code": "4",
+    "comm_name_raw": "Jowar / ಜೋಳ",
+    "var_name_raw": "Local / ಸ್ಥಳೀಯ",
+    "krama_commodity": "Jowar",
+    "krama_variety": "Local"
+  },
+  {
+    "comm_code": "5",
+    "var_code": "7",
+    "comm_name_raw": "Jowar / ಜೋಳ",
+    "var_name_raw": "Jowar Hybrid / ಹೈಬ್ರಿಡ್ ಜೋಳ",
+    "krama_commodity": "Jowar",
+    "krama_variety": "Jowar Hybrid"
+  },
+  {
+    "comm_code": "5",
+    "var_code": "13",
+    "comm_name_raw": "Jowar / ಜೋಳ",
+    "var_name_raw": "Bijapur / ಬಿಜಾಪುರ",
+    "krama_commodity": "Jowar",
+    "krama_variety": "Bijapur"
+  },
+  {
+    "comm_code": "5",
+    "var_code": "19",
+    "comm_name_raw": "Jowar / ಜೋಳ",
+    "var_name_raw": "Hybrid / ಹೈಬ್ರಿಡ್",
+    "krama_commodity": "Jowar",
+    "krama_variety": "Hybrid"
+  },
+  {
+    "comm_code": "28",
+    "var_code": "8",
+    "comm_name_raw": "Bajra / ಸಜ್ಜೆ",
+    "var_name_raw": "Hybrid / ಹೈಬ್ರಿಡ್",
+    "krama_commodity": "Bajra",
+    "krama_variety": "Hybrid"
+  },
+  {
+    "comm_code": "28",
+    "var_code": "10",
+    "comm_name_raw": "Bajra / ಸಜ್ಜೆ",
+    "var_name_raw": "Local / ಸ್ಥಳೀಯ",
+    "krama_commodity": "Bajra",
+    "krama_variety": "Local"
+  },
+  {
+    "comm_code": "28",
+    "var_code": "999",
+    "comm_name_raw": "Bajra / ಸಜ್ಜೆ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Bajra",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "30",
+    "var_code": "1",
+    "comm_name_raw": "Ragi / ರಾಗಿ",
+    "var_name_raw": "Fine / ಉತ್ತಮ",
+    "krama_commodity": "Ragi",
+    "krama_variety": "Fine"
+  },
+  {
+    "comm_code": "30",
+    "var_code": "2",
+    "comm_name_raw": "Ragi / ರಾಗಿ",
+    "var_name_raw": "Local / ಸ್ಥಳೀಯ",
+    "krama_commodity": "Ragi",
+    "krama_variety": "Local"
+  },
+  {
+    "comm_code": "30",
+    "var_code": "3",
+    "comm_name_raw": "Ragi / ರಾಗಿ",
+    "var_name_raw": "Red / ಕೆಂಪು",
+    "krama_commodity": "Ragi",
+    "krama_variety": "Red"
+  },
+  {
+    "comm_code": "30",
+    "var_code": "4",
+    "comm_name_raw": "Ragi / ರಾಗಿ",
+    "var_name_raw": "Hybrid / ಹೈಬ್ರಿಡ್",
+    "krama_commodity": "Ragi",
+    "krama_variety": "Hybrid"
+  },
+  {
+    "comm_code": "30",
+    "var_code": "7",
+    "comm_name_raw": "Ragi / ರಾಗಿ",
+    "var_name_raw": "Medium / ಮಧ್ಯಮ",
+    "krama_commodity": "Ragi",
+    "krama_variety": "Medium"
+  },
+  {
+    "comm_code": "30",
+    "var_code": "999",
+    "comm_name_raw": "Ragi / ರಾಗಿ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Ragi",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "121",
+    "var_code": "1",
+    "comm_name_raw": "Navane / ನವಣೆ",
+    "var_name_raw": "Navane Hybrid / ನವಣೆ ಹೈಬ್ರಿಡ್",
+    "krama_commodity": "Navane",
+    "krama_variety": "Navane Hybrid"
+  },
+  {
+    "comm_code": "121",
+    "var_code": "999",
+    "comm_name_raw": "Navane / ನವಣೆ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Navane",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "122",
+    "var_code": "1",
+    "comm_name_raw": "Same/Savi / ಸಾಮೆ/ಸಾವಿ",
+    "var_name_raw": "Same/Savi Local / ಸಾಮೆ / ಸಾವಿ",
+    "krama_commodity": "Same",
+    "krama_variety": "Same"
+  },
+  {
+    "comm_code": "278",
+    "var_code": "1",
+    "comm_name_raw": "Dry Grapes / ಒಣದ್ರಾಕ್ಷಿ",
+    "var_name_raw": "Dry Grapes / ಒಣದ್ರಾಕ್ಷಿ",
+    "krama_commodity": "Dry Grapes",
+    "krama_variety": "Dry Grapes"
+  },
+  {
+    "comm_code": "15",
+    "var_code": "5",
+    "comm_name_raw": "Cotton / ಹತ್ತಿ",
+    "var_name_raw": "Suyodhar / ಸುಯೋಧರ್",
+    "krama_commodity": "Cotton",
+    "krama_variety": "Suyodhar"
+  },
+  {
+    "comm_code": "15",
+    "var_code": "20",
+    "comm_name_raw": "Cotton / ಹತ್ತಿ",
+    "var_name_raw": "NH-44 COTTON / ಎನ್.ಹಚ್.44 ಹತ್ತಿ",
+    "krama_commodity": "Cotton",
+    "krama_variety": "NH-44 COTTON"
+  },
+  {
+    "comm_code": "15",
+    "var_code": "25",
+    "comm_name_raw": "Cotton / ಹತ್ತಿ",
+    "var_name_raw": "BANNI / ಬನಿ",
+    "krama_commodity": "Cotton",
+    "krama_variety": "BANNI"
+  },
+  {
+    "comm_code": "15",
+    "var_code": "26",
+    "comm_name_raw": "Cotton / ಹತ್ತಿ",
+    "var_name_raw": "HYBRID-44 / ಹೈಬ್ರಿಡ್-44",
+    "krama_commodity": "Cotton",
+    "krama_variety": "HYBRID-44"
+  },
+  {
+    "comm_code": "15",
+    "var_code": "32",
+    "comm_name_raw": "Cotton / ಹತ್ತಿ",
+    "var_name_raw": "Jaydhar / ಜಯಧರ್",
+    "krama_commodity": "Cotton",
+    "krama_variety": "Jaydhar"
+  },
+  {
+    "comm_code": "15",
+    "var_code": "57",
+    "comm_name_raw": "Cotton / ಹತ್ತಿ",
+    "var_name_raw": "Jayadhar (Ginned) / ಜಯಧರ್ (ಜಿನ್ನಡ್)",
+    "krama_commodity": "Cotton",
+    "krama_variety": "Jayadhar (Ginned)"
+  },
+  {
+    "comm_code": "15",
+    "var_code": "75",
+    "comm_name_raw": "Cotton / ಹತ್ತಿ",
+    "var_name_raw": "D.C.H. / ಡಿ.ಸಿ.ಹೆಚ್.",
+    "krama_commodity": "Cotton",
+    "krama_variety": "D.C.H."
+  },
+  {
+    "comm_code": "15",
+    "var_code": "79",
+    "comm_name_raw": "Cotton / ಹತ್ತಿ",
+    "var_name_raw": "(*)",
+    "krama_commodity": "Cotton",
+    "krama_variety": ""
+  },
+  {
+    "comm_code": "15",
+    "var_code": "999",
+    "comm_name_raw": "Cotton / ಹತ್ತಿ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Cotton",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "280",
+    "var_code": "999",
+    "comm_name_raw": "Lint  / ಅರಳೆ",
+    "var_name_raw": "Others / ಇತರೆ",
+    "krama_commodity": "Lint",
+    "krama_variety": "Others"
+  },
+  {
+    "comm_code": "228",
+    "var_code": "999",
+    "comm_name_raw": "Rose / ಗುಲಾಬಿ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Rose",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "231",
+    "var_code": "999",
+    "comm_name_raw": "Crysanthamum / ಸೇವಂತಿಗೆ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Crysanthamum",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "235",
+    "var_code": "999",
+    "comm_name_raw": "Marygold /",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Marygold",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "208",
+    "var_code": "1",
+    "comm_name_raw": "Tamarind Seed / ಹುಣಸೇಬೀಜ",
+    "var_name_raw": "Tamarind Seed / ಹುಣಸೆ ಬೀಜ",
+    "krama_commodity": "Tamarind Seed",
+    "krama_variety": "Tamarind Seed"
+  },
+  {
+    "comm_code": "261",
+    "var_code": "1",
+    "comm_name_raw": "Tamarind Fruit / ಹುಣಸೇಹಣ್ಣು",
+    "var_name_raw": "Tamarind Fruit / ಹುಣಸೆಹಣ್ಣು",
+    "krama_commodity": "Tamarind Fruit",
+    "krama_variety": "Tamarind Fruit"
+  },
+  {
+    "comm_code": "17",
+    "var_code": "10",
+    "comm_name_raw": "Apple / ಸೇಬು",
+    "var_name_raw": "Kasmir/Shimla - II / ಕಾಶ್ಮೀರ್ / ಸಿಮ್ಲಾ-11",
+    "krama_commodity": "Apple",
+    "krama_variety": "Kasmir"
+  },
+  {
+    "comm_code": "17",
+    "var_code": "23",
+    "comm_name_raw": "Apple / ಸೇಬು",
+    "var_name_raw": "Apple / ಸೇಬು",
+    "krama_commodity": "Apple",
+    "krama_variety": "Apple"
+  },
+  {
+    "comm_code": "18",
+    "var_code": "6",
+    "comm_name_raw": "Orange / ಕಿತ್ತಳೆ",
+    "var_name_raw": "Orange / ಕಿತ್ತಳೆ",
+    "krama_commodity": "Orange",
+    "krama_variety": "Orange"
+  },
+  {
+    "comm_code": "19",
+    "var_code": "5",
+    "comm_name_raw": "Banana / ಬಾಳೆಹಣ್ಣು",
+    "var_name_raw": "Medium / ಮಧ್ಯಮ",
+    "krama_commodity": "Banana",
+    "krama_variety": "Medium"
+  },
+  {
+    "comm_code": "19",
+    "var_code": "9",
+    "comm_name_raw": "Banana / ಬಾಳೆಹಣ್ಣು",
+    "var_name_raw": "Nendra Bale / ನೇಂದ್ರಬಾಳೆ",
+    "krama_commodity": "Banana",
+    "krama_variety": "Nendra Bale"
+  },
+  {
+    "comm_code": "19",
+    "var_code": "11",
+    "comm_name_raw": "Banana / ಬಾಳೆಹಣ್ಣು",
+    "var_name_raw": "Pachha Bale / ಪಚ್ಚಬಾಳೆ",
+    "krama_commodity": "Banana",
+    "krama_variety": "Pachha Bale"
+  },
+  {
+    "comm_code": "19",
+    "var_code": "12",
+    "comm_name_raw": "Banana / ಬಾಳೆಹಣ್ಣು",
+    "var_name_raw": "Elakki Bale / ಏಲಕ್ಕಿ ಬಾಳೆ",
+    "krama_commodity": "Banana",
+    "krama_variety": "Elakki Bale"
+  },
+  {
+    "comm_code": "19",
+    "var_code": "13",
+    "comm_name_raw": "Banana / ಬಾಳೆಹಣ್ಣು",
+    "var_name_raw": "Nauti Bale / ನಾಟಿ ಬಾಳೆ",
+    "krama_commodity": "Banana",
+    "krama_variety": "Nauti Bale"
+  },
+  {
+    "comm_code": "19",
+    "var_code": "999",
+    "comm_name_raw": "Banana / ಬಾಳೆಹಣ್ಣು",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Banana",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "21",
+    "var_code": "1",
+    "comm_name_raw": "Pine Apple / ಅನಾನಸ್",
+    "var_name_raw": "Pine Apple / ಅನಾನಸ್",
+    "krama_commodity": "Pine Apple",
+    "krama_variety": "Pine Apple"
+  },
+  {
+    "comm_code": "22",
+    "var_code": "2",
+    "comm_name_raw": "Grapes / ದ್ರಾಕ್ಷಿ",
+    "var_name_raw": "Black / ಕಪ್ಪು",
+    "krama_commodity": "Grapes",
+    "krama_variety": "Black"
+  },
+  {
+    "comm_code": "22",
+    "var_code": "4",
+    "comm_name_raw": "Grapes / ದ್ರಾಕ್ಷಿ",
+    "var_name_raw": "White / ಬಿಳಿ",
+    "krama_commodity": "Grapes",
+    "krama_variety": "White"
+  },
+  {
+    "comm_code": "71",
+    "var_code": "1",
+    "comm_name_raw": "Chikoos (Sapota) / ಸಪೋಟ",
+    "var_name_raw": "Sapota / ಸಪೋಟ",
+    "krama_commodity": "Chikoos (Sapota)",
+    "krama_variety": "Sapota"
+  },
+  {
+    "comm_code": "72",
+    "var_code": "1",
+    "comm_name_raw": "Papaya / ಪಪ್ಪಾಯಿ",
+    "var_name_raw": "Papaya / ಪಪ್ಪಾಯಿ",
+    "krama_commodity": "Papaya",
+    "krama_variety": "Papaya"
+  },
+  {
+    "comm_code": "73",
+    "var_code": "1",
+    "comm_name_raw": "Water Melon / ಕಲ್ಲಂಗಡಿ",
+    "var_name_raw": "Water Melon / ಕಲ್ಲಂಗಡಿ",
+    "krama_commodity": "Water Melon",
+    "krama_variety": "Water Melon"
+  },
+  {
+    "comm_code": "77",
+    "var_code": "1",
+    "comm_name_raw": "Mousambi / ಮೂಸಂಬಿ",
+    "var_name_raw": "Mousambi / ಮೊಸಂಬಿ",
+    "krama_commodity": "Mousambi",
+    "krama_variety": "Mousambi"
+  },
+  {
+    "comm_code": "185",
+    "var_code": "4",
+    "comm_name_raw": "Guava / ಸೀಬೆಹಣ್ಣು",
+    "var_name_raw": "Guava / ಸೀಬೆಕಾಯಿ",
+    "krama_commodity": "Guava",
+    "krama_variety": "Guava"
+  },
+  {
+    "comm_code": "187",
+    "var_code": "1",
+    "comm_name_raw": "Karbuja / ಕರಬೂಜ",
+    "var_name_raw": "Karbhuja / ಕರ್ಬೂಜ",
+    "krama_commodity": "Karbuja",
+    "krama_variety": "Karbhuja"
+  },
+  {
+    "comm_code": "189",
+    "var_code": "1",
+    "comm_name_raw": "Borehannu / ಬೋರೆಹಣ್ಣು",
+    "var_name_raw": "Borehannu / ಬೋರೆಹಣ್ಣು",
+    "krama_commodity": "Borehannu",
+    "krama_variety": "Borehannu"
+  },
+  {
+    "comm_code": "190",
+    "var_code": "1",
+    "comm_name_raw": "Pomagranate / ದಾಳಿಂಬೆ",
+    "var_name_raw": "Pomogranate / ದಾಳಿಂಬೆ",
+    "krama_commodity": "Pomagranate",
+    "krama_variety": "Pomogranate"
+  },
+  {
+    "comm_code": "201",
+    "var_code": "1",
+    "comm_name_raw": "Seethaphal / ಸೀತಾಫಲ",
+    "var_name_raw": "Seethaphal / ಸೀತಾಫಲ",
+    "krama_commodity": "Seethaphal",
+    "krama_variety": "Seethaphal"
+  },
+  {
+    "comm_code": "212",
+    "var_code": "1",
+    "comm_name_raw": "Cow (For Each) / ಹಸು",
+    "var_name_raw": "Cow / ಆಕಳು",
+    "krama_commodity": "Cow (For Each)",
+    "krama_variety": "Cow"
+  },
+  {
+    "comm_code": "213",
+    "var_code": "1",
+    "comm_name_raw": "Ox (For Each) / ಎತ್ತು",
+    "var_name_raw": "Ox / ಎತ್ತು",
+    "krama_commodity": "Ox (For Each)",
+    "krama_variety": "Ox"
+  },
+  {
+    "comm_code": "214",
+    "var_code": "1",
+    "comm_name_raw": "Bull (For Each) / ಹೋರಿ",
+    "var_name_raw": "Bull / ಹೋರಿ",
+    "krama_commodity": "Bull (For Each)",
+    "krama_variety": "Bull"
+  },
+  {
+    "comm_code": "215",
+    "var_code": "999",
+    "comm_name_raw": "Calf (For Each) / ಕರು",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Calf (For Each)",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "216",
+    "var_code": "1",
+    "comm_name_raw": "He Baffalo (For Each) / ಕೋಣ",
+    "var_name_raw": "He Baffelo / ಕೋಣ",
+    "krama_commodity": "He Baffalo (For Each)",
+    "krama_variety": "He Baffelo"
+  },
+  {
+    "comm_code": "217",
+    "var_code": "1",
+    "comm_name_raw": "She Baffalo (For Each) / ಎಮ್ಮೆ",
+    "var_name_raw": "She Baffelo / ಎಮ್ಮೆ",
+    "krama_commodity": "She Baffalo (For Each)",
+    "krama_variety": "She Baffelo"
+  },
+  {
+    "comm_code": "218",
+    "var_code": "2",
+    "comm_name_raw": "Sheep (For Each) / ಕುರಿ",
+    "var_name_raw": "Sheep Medium / ಕುರಿ ಮಧ್ಯಮ",
+    "krama_commodity": "Sheep (For Each)",
+    "krama_variety": "Sheep Medium"
+  },
+  {
+    "comm_code": "219",
+    "var_code": "1",
+    "comm_name_raw": "Goat (For Each) / ಮೇಕೆ",
+    "var_name_raw": "Goat / ಆಡು",
+    "krama_commodity": "Goat (For Each)",
+    "krama_variety": "Goat"
+  },
+  {
+    "comm_code": "282",
+    "var_code": "1",
+    "comm_name_raw": "Ram (For Each) / ಟಗರು",
+    "var_name_raw": "Ram / ಟಗರು",
+    "krama_commodity": "Ram (For Each)",
+    "krama_variety": "Ram"
+  },
+  {
+    "comm_code": "10",
+    "var_code": "1",
+    "comm_name_raw": "Groundnut / ನೆಲಗಡಲೆ (ಶೇಂಗಾ)",
+    "var_name_raw": "Big (With Shell) / ಶೇಂಗಾ",
+    "krama_commodity": "Groundnut",
+    "krama_variety": "Big (With Shell)"
+  },
+  {
+    "comm_code": "10",
+    "var_code": "4",
+    "comm_name_raw": "Groundnut / ನೆಲಗಡಲೆ (ಶೇಂಗಾ)",
+    "var_name_raw": "Gungri (With Shell) / ಗುಂಗ್ರಿ",
+    "krama_commodity": "Groundnut",
+    "krama_variety": "Gungri (With Shell)"
+  },
+  {
+    "comm_code": "10",
+    "var_code": "15",
+    "comm_name_raw": "Groundnut / ನೆಲಗಡಲೆ (ಶೇಂಗಾ)",
+    "var_name_raw": "Balli/Habbu / ಶೇಂಗಾ ಹಬ್ಬು",
+    "krama_commodity": "Groundnut",
+    "krama_variety": "Balli"
+  },
+  {
+    "comm_code": "10",
+    "var_code": "16",
+    "comm_name_raw": "Groundnut / ನೆಲಗಡಲೆ (ಶೇಂಗಾ)",
+    "var_name_raw": "Gejje / ಶೇಂಗಾ ಗೆಜ್ಜೆ",
+    "krama_commodity": "Groundnut",
+    "krama_variety": "Gejje"
+  },
+  {
+    "comm_code": "10",
+    "var_code": "19",
+    "comm_name_raw": "Groundnut / ನೆಲಗಡಲೆ (ಶೇಂಗಾ)",
+    "var_name_raw": "Natte / ನಾಟಿ",
+    "krama_commodity": "Groundnut",
+    "krama_variety": "Natte"
+  },
+  {
+    "comm_code": "10",
+    "var_code": "20",
+    "comm_name_raw": "Groundnut / ನೆಲಗಡಲೆ (ಶೇಂಗಾ)",
+    "var_name_raw": "Hybrid / ಹೈಬ್ರಿಡ್",
+    "krama_commodity": "Groundnut",
+    "krama_variety": "Hybrid"
+  },
+  {
+    "comm_code": "11",
+    "var_code": "8",
+    "comm_name_raw": "Sesamum / ಎಳ್ಳು",
+    "var_name_raw": "White / ಬಿಳಿ",
+    "krama_commodity": "Sesamum",
+    "krama_variety": "White"
+  },
+  {
+    "comm_code": "11",
+    "var_code": "9",
+    "comm_name_raw": "Sesamum / ಎಳ್ಳು",
+    "var_name_raw": "Black / ಕಪ್ಪು",
+    "krama_commodity": "Sesamum",
+    "krama_variety": "Black"
+  },
+  {
+    "comm_code": "12",
+    "var_code": "999",
+    "comm_name_raw": "Mustard / ಸಾಸುವೆ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Mustard",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "13",
+    "var_code": "1",
+    "comm_name_raw": "Soyabeen / ಸೋಯಾಬಿನ್",
+    "var_name_raw": "Yellow / ಹಳದಿ",
+    "krama_commodity": "Soyabeen",
+    "krama_variety": "Yellow"
+  },
+  {
+    "comm_code": "13",
+    "var_code": "5",
+    "comm_name_raw": "Soyabeen / ಸೋಯಾಬಿನ್",
+    "var_name_raw": "Soyabeen / ಸೋಯಾಬಿನ್",
+    "krama_commodity": "Soyabeen",
+    "krama_variety": "Soyabeen"
+  },
+  {
+    "comm_code": "14",
+    "var_code": "3",
+    "comm_name_raw": "Sunflower / ಸೂರ್ಯ ಕಾಂತಿ",
+    "var_name_raw": "Sunflower / ಸೂರ್ಯಪಾನ",
+    "krama_commodity": "Sunflower",
+    "krama_variety": "Sunflower"
+  },
+  {
+    "comm_code": "14",
+    "var_code": "11",
+    "comm_name_raw": "Sunflower / ಸೂರ್ಯ ಕಾಂತಿ",
+    "var_name_raw": "Local / ಸ್ಥಳೀಯ",
+    "krama_commodity": "Sunflower",
+    "krama_variety": "Local"
+  },
+  {
+    "comm_code": "14",
+    "var_code": "12",
+    "comm_name_raw": "Sunflower / ಸೂರ್ಯ ಕಾಂತಿ",
+    "var_name_raw": "Hybrid / ಹೈಬ್ರಿಡ್",
+    "krama_commodity": "Sunflower",
+    "krama_variety": "Hybrid"
+  },
+  {
+    "comm_code": "59",
+    "var_code": "4",
+    "comm_name_raw": "Safflower / ಕುಸುಬೆ",
+    "var_name_raw": "Safflower / ಸಾಫ್ ಫ್ಲವರ್",
+    "krama_commodity": "Safflower",
+    "krama_variety": "Safflower"
+  },
+  {
+    "comm_code": "118",
+    "var_code": "999",
+    "comm_name_raw": "Gingelly / ಎಳ್ಳು",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Gingelly",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "123",
+    "var_code": "1",
+    "comm_name_raw": "Castor Seed / ಹರಳು ಬೀಜ",
+    "var_name_raw": "Castor seed / ಕ್ಯಾಸ್ಟೊರ್ ಸೀಡ್",
+    "krama_commodity": "Castor Seed",
+    "krama_variety": "Castor seed"
+  },
+  {
+    "comm_code": "129",
+    "var_code": "1",
+    "comm_name_raw": "Copra / ಕೊಬ್ಬರಿ",
+    "var_name_raw": "Copra / ಕೊಬ್ಬರಿ",
+    "krama_commodity": "Copra",
+    "krama_variety": "Copra"
+  },
+  {
+    "comm_code": "129",
+    "var_code": "2",
+    "comm_name_raw": "Copra / ಕೊಬ್ಬರಿ",
+    "var_name_raw": "Medium / ಮಧ್ಯಮ",
+    "krama_commodity": "Copra",
+    "krama_variety": "Medium"
+  },
+  {
+    "comm_code": "129",
+    "var_code": "5",
+    "comm_name_raw": "Copra / ಕೊಬ್ಬರಿ",
+    "var_name_raw": "Ball / ಬಾಲ್",
+    "krama_commodity": "Copra",
+    "krama_variety": "Ball"
+  },
+  {
+    "comm_code": "129",
+    "var_code": "6",
+    "comm_name_raw": "Copra / ಕೊಬ್ಬರಿ",
+    "var_name_raw": "Milling / ಮಿಲ್ಲಿಂಗ್",
+    "krama_commodity": "Copra",
+    "krama_variety": "Milling"
+  },
+  {
+    "comm_code": "129",
+    "var_code": "999",
+    "comm_name_raw": "Copra / ಕೊಬ್ಬರಿ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Copra",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "268",
+    "var_code": "1",
+    "comm_name_raw": "Groundnut Seed / ಕಡಲೆಕಾಯಿ ಬೀಜ",
+    "var_name_raw": "Ground Nut Seed / ಕಡ್ಲೆಕಾಯಿ ಬೀಜ",
+    "krama_commodity": "Groundnut Seed",
+    "krama_variety": "Ground Nut Seed"
+  },
+  {
+    "comm_code": "279",
+    "var_code": "1",
+    "comm_name_raw": "Gurellu / ಗುರೆಳ್ಳು",
+    "var_name_raw": "Gurellu / ಗುರೆಳ್ಳು",
+    "krama_commodity": "Gurellu",
+    "krama_variety": "Gurellu"
+  },
+  {
+    "comm_code": "37",
+    "var_code": "1",
+    "comm_name_raw": "Coconut (Per 1000) / ತೆಂಗಿನಕಾಯಿ",
+    "var_name_raw": "IISort  without Husk / ll ಸರಟ್ ವಿತೌಟ್ ಹಸ್ಕ್",
+    "krama_commodity": "Coconut (Per 1000)",
+    "krama_variety": "IISort without Husk"
+  },
+  {
+    "comm_code": "37",
+    "var_code": "6",
+    "comm_name_raw": "Coconut (Per 1000) / ತೆಂಗಿನಕಾಯಿ",
+    "var_name_raw": "Coconut / ತೆಂಗಿನಕಾಯಿ",
+    "krama_commodity": "Coconut (Per 1000)",
+    "krama_variety": "Coconut"
+  },
+  {
+    "comm_code": "37",
+    "var_code": "7",
+    "comm_name_raw": "Coconut (Per 1000) / ತೆಂಗಿನಕಾಯಿ",
+    "var_name_raw": "Big / ದೊಡ್ಡದು",
+    "krama_commodity": "Coconut (Per 1000)",
+    "krama_variety": "Big"
+  },
+  {
+    "comm_code": "37",
+    "var_code": "8",
+    "comm_name_raw": "Coconut (Per 1000) / ತೆಂಗಿನಕಾಯಿ",
+    "var_name_raw": "Medium / ಮಧ್ಯಮ",
+    "krama_commodity": "Coconut (Per 1000)",
+    "krama_variety": "Medium"
+  },
+  {
+    "comm_code": "37",
+    "var_code": "999",
+    "comm_name_raw": "Coconut (Per 1000) / ತೆಂಗಿನಕಾಯಿ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Coconut (Per 1000)",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "151",
+    "var_code": "1",
+    "comm_name_raw": "Jaggery / ಬೆಲ್ಲ",
+    "var_name_raw": "Achhu / ಅಚ್ಚು",
+    "krama_commodity": "Jaggery",
+    "krama_variety": "Achhu"
+  },
+  {
+    "comm_code": "151",
+    "var_code": "2",
+    "comm_name_raw": "Jaggery / ಬೆಲ್ಲ",
+    "var_name_raw": "Mudde / ಮುದ್ದೆ",
+    "krama_commodity": "Jaggery",
+    "krama_variety": "Mudde"
+  },
+  {
+    "comm_code": "151",
+    "var_code": "3",
+    "comm_name_raw": "Jaggery / ಬೆಲ್ಲ",
+    "var_name_raw": "Unde / ಉಂಡೆ",
+    "krama_commodity": "Jaggery",
+    "krama_variety": "Unde"
+  },
+  {
+    "comm_code": "151",
+    "var_code": "5",
+    "comm_name_raw": "Jaggery / ಬೆಲ್ಲ",
+    "var_name_raw": "Yellow / ಹಳದಿ",
+    "krama_commodity": "Jaggery",
+    "krama_variety": "Yellow"
+  },
+  {
+    "comm_code": "151",
+    "var_code": "7",
+    "comm_name_raw": "Jaggery / ಬೆಲ್ಲ",
+    "var_name_raw": "Kurikatu / ಕುರಿಕಟ್ಟು",
+    "krama_commodity": "Jaggery",
+    "krama_variety": "Kurikatu"
+  },
+  {
+    "comm_code": "151",
+    "var_code": "16",
+    "comm_name_raw": "Jaggery / ಬೆಲ್ಲ",
+    "var_name_raw": "PENTI / ಪೆಂಟಿ",
+    "krama_commodity": "Jaggery",
+    "krama_variety": "PENTI"
+  },
+  {
+    "comm_code": "151",
+    "var_code": "999",
+    "comm_name_raw": "Jaggery / ಬೆಲ್ಲ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Jaggery",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "200",
+    "var_code": "1",
+    "comm_name_raw": "Tender Coconut / ಎಳನೀರು",
+    "var_name_raw": "Tender Coconut / ಎಳನೀರು",
+    "krama_commodity": "Tender Coconut",
+    "krama_variety": "Tender Coconut"
+  },
+  {
+    "comm_code": "296",
+    "var_code": "1",
+    "comm_name_raw": "Coco Brooms / ತೆಂಗಿನ ಕಡ್ಡಿ (ಸೀಗು)",
+    "var_name_raw": "Coco Brooms / ತೆಂಗಿನ ಕಡ್ಡಿ (ಸೀಗು)",
+    "krama_commodity": "Coco Brooms",
+    "krama_variety": "Coco Brooms"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "1",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Red / ಕೆಂಪು",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Red"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "3",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Sippegotu / ಸಿಪ್ಪೆಗೋಟು",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Sippegotu"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "4",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Bilegotu / ಬಿಳೆ ಗೋಟು",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Bilegotu"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "5",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Api / ಅಪಿ",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Api"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "6",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Kempugotu / ಕೆಂಪುಗೋಟು",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Kempugotu"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "7",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Coca / ಕೋಕ",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Coca"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "8",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Bette / ಬೆಟ್ಟೆ",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Bette"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "9",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Saraku / ಸರಕು",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Saraku"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "10",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Gorabalu / ಗೊರಬಲು",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Gorabalu"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "12",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Pudi / ಪುಡಿ",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Pudi"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "13",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Churu / ಚೂರು",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Churu"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "14",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Tattibettee / ತಟ್ಟಿಬೆಟ್ಟೆ",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Tattibettee"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "15",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Chippu / ಚಿಪ್ಪು",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Chippu"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "16",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Rashi / ರಾಶಿ",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Rashi"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "18",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Factory / ಫ್ಯಾಕ್ಟರಿ",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Factory"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "20",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "New Variety / ನ್ಯೂ ವೆರೈಟಿ",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "New Variety"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "21",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "EDI / ಈಡಿ",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "EDI"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "23",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Raw / ರಾ",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Raw"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "24",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Old Variety / ವೋಲ್ಡ್ ವೆರೈಟಿ",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Old Variety"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "25",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Chali / ಚಾಲಿ",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Chali"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "27",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "ARECANUT-HUSK / ಅರೆಕಾನಟ್ ಹಸ್ಕ್",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "ARECANUT-HUSK"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "28",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Hosa Chali / ಹೊಸ ಚಾಲಿ",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Hosa Chali"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "29",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Hale Chali / ಹಳೆ ಚಾಲಿ",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Hale Chali"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "30",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Hannadike / ಹಣ್ಣಡಿಕೆ",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Hannadike"
+  },
+  {
+    "comm_code": "140",
+    "var_code": "999",
+    "comm_name_raw": "Arecanut / ಅಡಿಕೆ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Arecanut",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "143",
+    "var_code": "4",
+    "comm_name_raw": "Betal Leaves / ವೀಳ್ಯೆದೆಲೆ",
+    "var_name_raw": "Local / ಸ್ಥಳೀಯ",
+    "krama_commodity": "Betal Leaves",
+    "krama_variety": "Local"
+  },
+  {
+    "comm_code": "6",
+    "var_code": "1",
+    "comm_name_raw": "Bengalgram / ಕಡಲೆಕಾಳು",
+    "var_name_raw": "Average(Whole) / ಆವರೇಜ್ (ಇಡಿ)",
+    "krama_commodity": "Bengalgram",
+    "krama_variety": "Average(Whole)"
+  },
+  {
+    "comm_code": "6",
+    "var_code": "22",
+    "comm_name_raw": "Bengalgram / ಕಡಲೆಕಾಳು",
+    "var_name_raw": "Jawari/Local / ಜವರಿ / ಸ್ಥಳಿಯ",
+    "krama_commodity": "Bengalgram",
+    "krama_variety": "Jawari"
+  },
+  {
+    "comm_code": "6",
+    "var_code": "999",
+    "comm_name_raw": "Bengalgram / ಕಡಲೆಕಾಳು",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Bengalgram",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "7",
+    "var_code": "6",
+    "comm_name_raw": "Redgram / ಕೆಂಪು ತೊಗರಿಬೇಳೆ",
+    "var_name_raw": "Ordinary (Split) / ಸಾಮಾನ್ಯ (ಒಡೆದ)",
+    "krama_commodity": "Redgram",
+    "krama_variety": "Ordinary (Split)"
+  },
+  {
+    "comm_code": "8",
+    "var_code": "10",
+    "comm_name_raw": "Blackgram / ಉದ್ದಿನಕಾಳು",
+    "var_name_raw": "Black Gram (Whole) / ಉದ್ದಿನ ಕಾಳು",
+    "krama_commodity": "Blackgram",
+    "krama_variety": "Black Gram (Whole)"
+  },
+  {
+    "comm_code": "9",
+    "var_code": "1",
+    "comm_name_raw": "Greengram / ಹೆಸರುಕಾಳು",
+    "var_name_raw": "Green Gram (Whole) / ಹೆಸರುಕಾಳು",
+    "krama_commodity": "Greengram",
+    "krama_variety": "Green Gram (Whole)"
+  },
+  {
+    "comm_code": "9",
+    "var_code": "4",
+    "comm_name_raw": "Greengram / ಹೆಸರುಕಾಳು",
+    "var_name_raw": "Local (Whole) / ಸ್ಥಳೀಯ (ವೋಲ್)",
+    "krama_commodity": "Greengram",
+    "krama_variety": "Local (Whole)"
+  },
+  {
+    "comm_code": "9",
+    "var_code": "17",
+    "comm_name_raw": "Greengram / ಹೆಸರುಕಾಳು",
+    "var_name_raw": "Jawari/Local / ಜವರಿ / ಸ್ಥಳಿಯ",
+    "krama_commodity": "Greengram",
+    "krama_variety": "Jawari"
+  },
+  {
+    "comm_code": "9",
+    "var_code": "18",
+    "comm_name_raw": "Greengram / ಹೆಸರುಕಾಳು",
+    "var_name_raw": "Medium / ಮಧ್ಯಮ",
+    "krama_commodity": "Greengram",
+    "krama_variety": "Medium"
+  },
+  {
+    "comm_code": "50",
+    "var_code": "1",
+    "comm_name_raw": "Green Peas / ಬಟಾಣಿ",
+    "var_name_raw": "Green Peas / ಹಸಿ ಬಟಾಣಿ",
+    "krama_commodity": "Green Peas",
+    "krama_variety": "Green Peas"
+  },
+  {
+    "comm_code": "91",
+    "var_code": "1",
+    "comm_name_raw": "Avare / ಅವರೆ",
+    "var_name_raw": "Avare (Whole) / ಅವರೆ (ವೋಲ್)",
+    "krama_commodity": "Avare",
+    "krama_variety": "Avare (Whole)"
+  },
+  {
+    "comm_code": "92",
+    "var_code": "1",
+    "comm_name_raw": "Cowpea / ಅಲಸಂದೆ",
+    "var_name_raw": "Cowpea (Whole) / ಕೌಪಿಯಾ (ವೋಲ್)",
+    "krama_commodity": "Cowpea",
+    "krama_variety": "Cowpea (Whole)"
+  },
+  {
+    "comm_code": "93",
+    "var_code": "1",
+    "comm_name_raw": "Mataki / ಮಡಿಕೆ (ಮಟಕಿ)",
+    "var_name_raw": "Mataki (W) / ಮಟಕಿ (ವೋಲ್)",
+    "krama_commodity": "Mataki",
+    "krama_variety": "Mataki (W)"
+  },
+  {
+    "comm_code": "95",
+    "var_code": "1",
+    "comm_name_raw": "Moath / ಮೋತ್",
+    "var_name_raw": "Moath (W) / ಮೋತ್ (ವೋಲ್)",
+    "krama_commodity": "Moath",
+    "krama_variety": "Moath (W)"
+  },
+  {
+    "comm_code": "114",
+    "var_code": "1",
+    "comm_name_raw": "Horse Gram / ಹುರುಳಿ ಕಾಳು",
+    "var_name_raw": "Horse gram (Whole) / ಹುರುಳಿಕಾಳು (ವೋಲ್)",
+    "krama_commodity": "Horse Gram",
+    "krama_variety": "Horse gram (Whole)"
+  },
+  {
+    "comm_code": "260",
+    "var_code": "1",
+    "comm_name_raw": "Tur Dal / ತೊಗರಿ ಬೇಳೆ",
+    "var_name_raw": "Tur Dal / ತೊಗರಿಬೇಳೆ",
+    "krama_commodity": "Tur Dal",
+    "krama_variety": "Tur Dal"
+  },
+  {
+    "comm_code": "263",
+    "var_code": "1",
+    "comm_name_raw": "Bengal Gramdal / ಕಡಲೆಬೇಳೆ",
+    "var_name_raw": "Bengal Gram Dal / ಕಡ್ಲೆಬೇಳೆ",
+    "krama_commodity": "Bengal Gramdal",
+    "krama_variety": "Bengal Gram Dal"
+  },
+  {
+    "comm_code": "264",
+    "var_code": "1",
+    "comm_name_raw": "Black Gramdal / ಉದ್ದಿನಬೇಳೆ",
+    "var_name_raw": "Black Gram Dal / ಉದ್ದಿನಬೇಳೆ",
+    "krama_commodity": "Black Gramdal",
+    "krama_variety": "Black Gram Dal"
+  },
+  {
+    "comm_code": "265",
+    "var_code": "1",
+    "comm_name_raw": "Green Gramdal / ಹೆಸರುಬೇಳೆ",
+    "var_name_raw": "Green Gram Dal / ಹೆಸರುಬೇಳೆ",
+    "krama_commodity": "Green Gramdal",
+    "krama_variety": "Green Gram Dal"
+  },
+  {
+    "comm_code": "269",
+    "var_code": "1",
+    "comm_name_raw": "Avaredal / ಅವರೆಬೇಳೆ",
+    "var_name_raw": "Avare Dal / ಅವರೆಬೇಳೆ",
+    "krama_commodity": "Avaredal",
+    "krama_variety": "Avare Dal"
+  },
+  {
+    "comm_code": "275",
+    "var_code": "1",
+    "comm_name_raw": "Tur / ತೊಗರಿ",
+    "var_name_raw": "Tur / ತೊಗರಿ",
+    "krama_commodity": "Tur",
+    "krama_variety": "Tur"
+  },
+  {
+    "comm_code": "275",
+    "var_code": "2",
+    "comm_name_raw": "Tur / ತೊಗರಿ",
+    "var_name_raw": "White / ಬಿಳಿ",
+    "krama_commodity": "Tur",
+    "krama_variety": "White"
+  },
+  {
+    "comm_code": "275",
+    "var_code": "4",
+    "comm_name_raw": "Tur / ತೊಗರಿ",
+    "var_name_raw": "Red / ಕೆಂಪು",
+    "krama_commodity": "Tur",
+    "krama_variety": "Red"
+  },
+  {
+    "comm_code": "281",
+    "var_code": "1",
+    "comm_name_raw": "Alasande Gram / ಅಲಸಂದೆ ಕಾಳು",
+    "var_name_raw": "Alasande Gram / ಅಲಸಂದೆಕಾಳು",
+    "krama_commodity": "Alasande Gram",
+    "krama_variety": "Alasande Gram"
+  },
+  {
+    "comm_code": "295",
+    "var_code": "1",
+    "comm_name_raw": "Chennangidal / ಚೆನ್ನಂಗಿ ದಾಲ್",
+    "var_name_raw": "Chennagidal / ಚನ್ನಂಗಿಬೇಳೆ",
+    "krama_commodity": "Chennangidal",
+    "krama_variety": "Chennagidal"
+  },
+  {
+    "comm_code": "25",
+    "var_code": "3",
+    "comm_name_raw": "Garlic / ಬೆಳ್ಳುಳ್ಳಿ",
+    "var_name_raw": "Garlic / ಬೆಳ್ಳುಳ್ಳಿ",
+    "krama_commodity": "Garlic",
+    "krama_variety": "Garlic"
+  },
+  {
+    "comm_code": "25",
+    "var_code": "999",
+    "comm_name_raw": "Garlic / ಬೆಳ್ಳುಳ್ಳಿ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Garlic",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "26",
+    "var_code": "999",
+    "comm_name_raw": "Chilly Red / ಕೆಂಪು  ಮೆಣಸಿನಕಾಯಿ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Chilly Red",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "27",
+    "var_code": "1",
+    "comm_name_raw": "Ginger / ಶುಂಠಿ",
+    "var_name_raw": "Dry / ಒಣ",
+    "krama_commodity": "Ginger",
+    "krama_variety": "Dry"
+  },
+  {
+    "comm_code": "27",
+    "var_code": "999",
+    "comm_name_raw": "Ginger / ಶುಂಠಿ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Ginger",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "38",
+    "var_code": "1",
+    "comm_name_raw": "Pepper / ಮೆಣಸು",
+    "var_name_raw": "Black Pepper / ಕರಿಮೆಣಸು",
+    "krama_commodity": "Pepper",
+    "krama_variety": "Black Pepper"
+  },
+  {
+    "comm_code": "38",
+    "var_code": "999",
+    "comm_name_raw": "Pepper / ಮೆಣಸು",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Pepper",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "39",
+    "var_code": "7",
+    "comm_name_raw": "Turmeric / ಅರಿಶಿನ",
+    "var_name_raw": "Local / ಸ್ಥಳೀಯ",
+    "krama_commodity": "Turmeric",
+    "krama_variety": "Local"
+  },
+  {
+    "comm_code": "39",
+    "var_code": "10",
+    "comm_name_raw": "Turmeric / ಅರಿಶಿನ",
+    "var_name_raw": "Turmeric Stick / ಟರ್ಮರಿಕ್ ಸ್ಟಿಕ್",
+    "krama_commodity": "Turmeric",
+    "krama_variety": "Turmeric Stick"
+  },
+  {
+    "comm_code": "47",
+    "var_code": "1",
+    "comm_name_raw": "Methi Seeds / ಮೆಂತ್ಯ ಬೇಜ",
+    "var_name_raw": "Methiseeds / ಮೆಂತ್ಯ ಬೀಜ",
+    "krama_commodity": "Methi Seeds",
+    "krama_variety": "Methiseeds"
+  },
+  {
+    "comm_code": "108",
+    "var_code": "1",
+    "comm_name_raw": "Coriander Seed / ಧನಿಯಾ (ಕೊತ್ತಂಬರಿ ಬೀಜ)",
+    "var_name_raw": "Coriander Seed / ಧನಿಯಾ ಬೀಜ",
+    "krama_commodity": "Coriander Seed",
+    "krama_variety": "Coriander Seed"
+  },
+  {
+    "comm_code": "132",
+    "var_code": "1",
+    "comm_name_raw": "Dry Chillies / ಒಣ ಮೆಣಸಿನಕಾಯಿ",
+    "var_name_raw": "Byadgi / ಬ್ಯಾಡಗಿ",
+    "krama_commodity": "Dry Chillies",
+    "krama_variety": "Byadgi"
+  },
+  {
+    "comm_code": "132",
+    "var_code": "7",
+    "comm_name_raw": "Dry Chillies / ಒಣ ಮೆಣಸಿನಕಾಯಿ",
+    "var_name_raw": "Dabbi / ಡಬ್ಬಿ",
+    "krama_commodity": "Dry Chillies",
+    "krama_variety": "Dabbi"
+  },
+  {
+    "comm_code": "132",
+    "var_code": "9",
+    "comm_name_raw": "Dry Chillies / ಒಣ ಮೆಣಸಿನಕಾಯಿ",
+    "var_name_raw": "Kaddi / ಕಡ್ಡಿ",
+    "krama_commodity": "Dry Chillies",
+    "krama_variety": "Kaddi"
+  },
+  {
+    "comm_code": "132",
+    "var_code": "10",
+    "comm_name_raw": "Dry Chillies / ಒಣ ಮೆಣಸಿನಕಾಯಿ",
+    "var_name_raw": "Local / ಸ್ಥಳೀಯ",
+    "krama_commodity": "Dry Chillies",
+    "krama_variety": "Local"
+  },
+  {
+    "comm_code": "132",
+    "var_code": "11",
+    "comm_name_raw": "Dry Chillies / ಒಣ ಮೆಣಸಿನಕಾಯಿ",
+    "var_name_raw": "Hybrid / ಹೈಬ್ರಿಡ್",
+    "krama_commodity": "Dry Chillies",
+    "krama_variety": "Hybrid"
+  },
+  {
+    "comm_code": "132",
+    "var_code": "12",
+    "comm_name_raw": "Dry Chillies / ಒಣ ಮೆಣಸಿನಕಾಯಿ",
+    "var_name_raw": "Guntur / ಗುಂಟೂರು",
+    "krama_commodity": "Dry Chillies",
+    "krama_variety": "Guntur"
+  },
+  {
+    "comm_code": "132",
+    "var_code": "999",
+    "comm_name_raw": "Dry Chillies / ಒಣ ಮೆಣಸಿನಕಾಯಿ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Dry Chillies",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "23",
+    "var_code": "2",
+    "comm_name_raw": "Onion / ಈರುಳ್ಳಿ",
+    "var_name_raw": "Bombay (U.P.) / ಬಾಂಬೆ (ಯು.ಪಿ.)",
+    "krama_commodity": "Onion",
+    "krama_variety": "Bombay (U.P.)"
+  },
+  {
+    "comm_code": "23",
+    "var_code": "9",
+    "comm_name_raw": "Onion / ಈರುಳ್ಳಿ",
+    "var_name_raw": "Bellary Red / ಬಳ್ಳಾರಿ ಸಣ್ಣ",
+    "krama_commodity": "Onion",
+    "krama_variety": "Bellary Red"
+  },
+  {
+    "comm_code": "23",
+    "var_code": "11",
+    "comm_name_raw": "Onion / ಈರುಳ್ಳಿ",
+    "var_name_raw": "Bangalore Small / ಬೆಂಗಳೂರು ಸಣ್ಣ",
+    "krama_commodity": "Onion",
+    "krama_variety": "Bangalore Small"
+  },
+  {
+    "comm_code": "23",
+    "var_code": "12",
+    "comm_name_raw": "Onion / ಈರುಳ್ಳಿ",
+    "var_name_raw": "Pusa-Red / ಪುಸ-ಕೆಂಪು",
+    "krama_commodity": "Onion",
+    "krama_variety": "Pusa-Red"
+  },
+  {
+    "comm_code": "23",
+    "var_code": "13",
+    "comm_name_raw": "Onion / ಈರುಳ್ಳಿ",
+    "var_name_raw": "Local / ಸ್ಥಳೀಯ",
+    "krama_commodity": "Onion",
+    "krama_variety": "Local"
+  },
+  {
+    "comm_code": "23",
+    "var_code": "15",
+    "comm_name_raw": "Onion / ಈರುಳ್ಳಿ",
+    "var_name_raw": "Onion / ಈರುಳ್ಳಿ",
+    "krama_commodity": "Onion",
+    "krama_variety": "Onion"
+  },
+  {
+    "comm_code": "23",
+    "var_code": "16",
+    "comm_name_raw": "Onion / ಈರುಳ್ಳಿ",
+    "var_name_raw": "Puna / ಪೂನ",
+    "krama_commodity": "Onion",
+    "krama_variety": "Puna"
+  },
+  {
+    "comm_code": "23",
+    "var_code": "999",
+    "comm_name_raw": "Onion / ಈರುಳ್ಳಿ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Onion",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "24",
+    "var_code": "14",
+    "comm_name_raw": "Potato / ಆಲೂಗಡ್ಡೆ",
+    "var_name_raw": "Local / ಸ್ಥಳೀಯ",
+    "krama_commodity": "Potato",
+    "krama_variety": "Local"
+  },
+  {
+    "comm_code": "24",
+    "var_code": "15",
+    "comm_name_raw": "Potato / ಆಲೂಗಡ್ಡೆ",
+    "var_name_raw": "Potato / ಆಲೂಗಡ್ಡೆ",
+    "krama_commodity": "Potato",
+    "krama_variety": "Potato"
+  },
+  {
+    "comm_code": "24",
+    "var_code": "999",
+    "comm_name_raw": "Potato / ಆಲೂಗಡ್ಡೆ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Potato",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "34",
+    "var_code": "7",
+    "comm_name_raw": "Cauliflower / ಹೂಕೋಸು",
+    "var_name_raw": "Local / ಸ್ಥಳೀಯ",
+    "krama_commodity": "Cauliflower",
+    "krama_variety": "Local"
+  },
+  {
+    "comm_code": "34",
+    "var_code": "8",
+    "comm_name_raw": "Cauliflower / ಹೂಕೋಸು",
+    "var_name_raw": "Cauliflower / ಹೂಕೋಸು",
+    "krama_commodity": "Cauliflower",
+    "krama_variety": "Cauliflower"
+  },
+  {
+    "comm_code": "35",
+    "var_code": "1",
+    "comm_name_raw": "Brinjal / ಬದನೆಕಾಯಿ",
+    "var_name_raw": "Round / ರೌಂಡ್",
+    "krama_commodity": "Brinjal",
+    "krama_variety": "Round"
+  },
+  {
+    "comm_code": "35",
+    "var_code": "2",
+    "comm_name_raw": "Brinjal / ಬದನೆಕಾಯಿ",
+    "var_name_raw": "Round/Long / ರೌಂಡ್ / ಲಾಂಗ್",
+    "krama_commodity": "Brinjal",
+    "krama_variety": "Round"
+  },
+  {
+    "comm_code": "35",
+    "var_code": "9",
+    "comm_name_raw": "Brinjal / ಬದನೆಕಾಯಿ",
+    "var_name_raw": "Brinjal / ಬದನೆಕಾಯಿ",
+    "krama_commodity": "Brinjal",
+    "krama_variety": "Brinjal"
+  },
+  {
+    "comm_code": "35",
+    "var_code": "999",
+    "comm_name_raw": "Brinjal / ಬದನೆಕಾಯಿ",
+    "var_name_raw": "Other / ಇತರೆ",
+    "krama_commodity": "Brinjal",
+    "krama_variety": "Other"
+  },
+  {
+    "comm_code": "43",
+    "var_code": "2",
+    "comm_name_raw": "Coriander / ಧನಿಯಾ",
+    "var_name_raw": "Local / ಸ್ಥಳೀಯ",
+    "krama_commodity": "Coriander",
+    "krama_variety": "Local"
+  },
+  {
+    "comm_code": "43",
+    "var_code": "4",
+    "comm_name_raw": "Coriander / ಧನಿಯಾ",
+    "var_name_raw": "Coriander / ಧನಿಯಾ",
+    "krama_commodity": "Coriander",
+    "krama_variety": "Coriander"
+  },
+  {
+    "comm_code": "78",
+    "var_code": "4",
+    "comm_name_raw": "Tomato / ಟೊಮ್ಯಾಟೊ",
+    "var_name_raw": "Hybrid / ಹೈಬ್ರಿಡ್",
+    "krama_commodity": "Tomato",
+    "krama_variety": "Hybrid"
+  },
+  {
+    "comm_code": "78",
+    "var_code": "5",
+    "comm_name_raw": "Tomato / ಟೊಮ್ಯಾಟೊ",
+    "var_name_raw": "Tomato / ಟೊಮ್ಯೂಟೊ",
+    "krama_commodity": "Tomato",
+    "krama_variety": "Tomato"
+  },
+  {
+    "comm_code": "81",
+    "var_code": "1",
+    "comm_name_raw": "Bitter Gourd / ಹಾಗಲಕಾಯಿ",
+    "var_name_raw": "Bitter Gourd / ಹಾಗಲಕಾಯಿ",
+    "krama_commodity": "Bitter Gourd",
+    "krama_variety": "Bitter Gourd"
+  },
+  {
+    "comm_code": "82",
+    "var_code": "1",
+    "comm_name_raw": "Bottle Gourd / ಸೋರೆಕಾಯಿ",
+    "var_name_raw": "Bottle Gourd / ಸೋರೆಕಾಯಿ",
+    "krama_commodity": "Bottle Gourd",
+    "krama_variety": "Bottle Gourd"
+  },
+  {
+    "comm_code": "83",
+    "var_code": "2",
+    "comm_name_raw": "Ash Gourd / ಬೂದುಕುಂಬಳ ಕಾಯಿ",
+    "var_name_raw": "Ashgourd / ಬೂದುಕುಂಬಳ",
+    "krama_commodity": "Ash Gourd",
+    "krama_variety": "Ashgourd"
+  },
+  {
+    "comm_code": "87",
+    "var_code": "1",
+    "comm_name_raw": "Green Chilly / ಹಸಿರು ಮೆಣಸಿನಕಾಯಿ",
+    "var_name_raw": "Green Chilly / ಹಸಿರು ಮೆಣಸಿನಕಾಯಿ",
+    "krama_commodity": "Green Chilly",
+    "krama_variety": "Green Chilly"
+  },
+  {
+    "comm_code": "88",
+    "var_code": "1",
+    "comm_name_raw": "Chilly Capsicum / ಬಜ್ಜಿ ಮೆಣಸಿನಕಾಯಿ",
+    "var_name_raw": "Chilly Capsicum / ದಪ್ಪ ಮೆಣಸಿನಕಾಯಿ",
+    "krama_commodity": "Chilly Capsicum",
+    "krama_variety": "Chilly Capsicum"
+  },
+  {
+    "comm_code": "89",
+    "var_code": "1",
+    "comm_name_raw": "Cowpea (Veg) / ಅಲಸಂದೆಕಾಯಿ",
+    "var_name_raw": "Cowpea (Veg) / ಅಲಸಂದಿಕಾಯಿ",
+    "krama_commodity": "Cowpea (Veg)",
+    "krama_variety": "Cowpea (Veg)"
+  },
+  {
+    "comm_code": "90",
+    "var_code": "1",
+    "comm_name_raw": "Banana Green / ಬಾಳೆಕಾಯಿ",
+    "var_name_raw": "Banana - Green (Balekai) / ಬಾಳೇಕಾಯಿ",
+    "krama_commodity": "Banana Green",
+    "krama_variety": "Banana - Green (Balekai)"
+  },
+  {
+    "comm_code": "94",
+    "var_code": "1",
+    "comm_name_raw": "Beans / ಹುರುಳಿಕಾಯಿ",
+    "var_name_raw": "Beans (Whole) / ಬೀನ್ಸ್ (ವೋಲ್)",
+    "krama_commodity": "Beans",
+    "krama_variety": "Beans (Whole)"
+  },
+  {
+    "comm_code": "103",
+    "var_code": "1",
+    "comm_name_raw": "Green Ginger / ಹಸಿ ಶುಂಠಿ",
+    "var_name_raw": "Green Ginger / ಹಸಿ ಶುಂಠಿ",
+    "krama_commodity": "Green Ginger",
+    "krama_variety": "Green Ginger"
+  },
+  {
+    "comm_code": "152",
+    "var_code": "3",
+    "comm_name_raw": "Sweet Potato / ಸಿಹಿ ಗೆಣಸು",
+    "var_name_raw": "Sweet Potato / ಗೆಣಸು",
+    "krama_commodity": "Sweet Potato",
+    "krama_variety": "Sweet Potato"
+  },
+  {
+    "comm_code": "153",
+    "var_code": "2",
+    "comm_name_raw": "Carrot / ಕ್ಯಾರೆಟ್",
+    "var_name_raw": "Carrot / ಕ್ಯಾರೆಟ್",
+    "krama_commodity": "Carrot",
+    "krama_variety": "Carrot"
+  },
+  {
+    "comm_code": "153",
+    "var_code": "999",
+    "comm_name_raw": "Carrot / ಕ್ಯಾರೆಟ್",
+    "var_name_raw": "Others / ಇತರೆ",
+    "krama_commodity": "Carrot",
+    "krama_variety": "Others"
+  },
+  {
+    "comm_code": "154",
+    "var_code": "1",
+    "comm_name_raw": "Cabbage / ಎಲೆಕೋಸು",
+    "var_name_raw": "Cabbage / ಎಲೆಕೋಸು",
+    "krama_commodity": "Cabbage",
+    "krama_variety": "Cabbage"
+  },
+  {
+    "comm_code": "155",
+    "var_code": "1",
+    "comm_name_raw": "Ladies Finger / ಬೆಂಡೇಕಾಯಿ",
+    "var_name_raw": "Ladies Finger / ಬೆಂಡೆಕಾಯಿ",
+    "krama_commodity": "Ladies Finger",
+    "krama_variety": "Ladies Finger"
+  },
+  {
+    "comm_code": "156",
+    "var_code": "1",
+    "comm_name_raw": "Snakeguard / ಪಡವಲಕಾಯಿ",
+    "var_name_raw": "Snakeguard / ಪಡವಲಕಾಯಿ",
+    "krama_commodity": "Snakeguard",
+    "krama_variety": "Snakeguard"
+  },
+  {
+    "comm_code": "157",
+    "var_code": "1",
+    "comm_name_raw": "Beetroot / ಬೀಟ್ರೂಟ್",
+    "var_name_raw": "Beetroot / ಬೀಟ್ ರೂಟ್",
+    "krama_commodity": "Beetroot",
+    "krama_variety": "Beetroot"
+  },
+  {
+    "comm_code": "158",
+    "var_code": "1",
+    "comm_name_raw": "White Pumpkin / ಬೂದುಕುಂಬಳ ಕಾಯಿ",
+    "var_name_raw": "White Pumpkin / ಬೂದು ಕುಂಬಳಕಾಯಿ",
+    "krama_commodity": "White Pumpkin",
+    "krama_variety": "White Pumpkin"
+  },
+  {
+    "comm_code": "159",
+    "var_code": "1",
+    "comm_name_raw": "Cucumbar / ಸೌತೆಕಾಯಿ",
+    "var_name_raw": "Cucumbar / ಸೌತೆಕಾಯಿ",
+    "krama_commodity": "Cucumbar",
+    "krama_variety": "Cucumbar"
+  },
+  {
+    "comm_code": "160",
+    "var_code": "1",
+    "comm_name_raw": "Ridgeguard / ಹೀರೇಕಾಯಿ",
+    "var_name_raw": "Ridgeguard / ಹೀರೆಕಾಯಿ",
+    "krama_commodity": "Ridgeguard",
+    "krama_variety": "Ridgeguard"
+  },
+  {
+    "comm_code": "161",
+    "var_code": "1",
+    "comm_name_raw": "Raddish / ಮುೂಲಂಗಿ",
+    "var_name_raw": "Raddish / ಮೂಲಂಗಿ",
+    "krama_commodity": "Raddish",
+    "krama_variety": "Raddish"
+  },
+  {
+    "comm_code": "162",
+    "var_code": "1",
+    "comm_name_raw": "Thondekai / ತೊಂಡೆಕಾಯಿ",
+    "var_name_raw": "Thondekai / ತೊಂಡೇಕಾಯಿ",
+    "krama_commodity": "Thondekai",
+    "krama_variety": "Thondekai"
+  },
+  {
+    "comm_code": "164",
+    "var_code": "1",
+    "comm_name_raw": "Capsicum /  ದಪ್ಪ ಮೆಣಸಿನಕಾಯಿ",
+    "var_name_raw": "Capsicum / ದಪ್ಪ ಮೆಣಸಿನಕಾಯಿ",
+    "krama_commodity": "Capsicum",
+    "krama_variety": "Capsicum"
+  },
+  {
+    "comm_code": "165",
+    "var_code": "3",
+    "comm_name_raw": "Green Avare (W) / ಅವರೇಕಾಯಿ",
+    "var_name_raw": "Green Avare (W) / ಅವರೆಕಾಯಿ (ಇಡಿ)",
+    "krama_commodity": "Green Avare (W)",
+    "krama_variety": "Green Avare (W)"
+  },
+  {
+    "comm_code": "166",
+    "var_code": "1",
+    "comm_name_raw": "Alasandikai / ಅಲಸಂದಿಕಾಯಿ",
+    "var_name_raw": "Alasandikai / ಅಲಸಂದಿಕಾಯಿ",
+    "krama_commodity": "Alasandikai",
+    "krama_variety": "Alasandikai"
+  },
+  {
+    "comm_code": "168",
+    "var_code": "1",
+    "comm_name_raw": "Drum Stick / ನುಗ್ಗೆಕಾಯಿ",
+    "var_name_raw": "Drumstick / ನುಗ್ಗೆಕಾಯಿ",
+    "krama_commodity": "Drum Stick",
+    "krama_variety": "Drumstick"
+  },
+  {
+    "comm_code": "169",
+    "var_code": "1",
+    "comm_name_raw": "Chapparada Avare / ಚಪ್ಪರದವರೆ",
+    "var_name_raw": "Chapparada Avarekai / ಚಪ್ಪರದ ಅವರೆಕಾಯಿ",
+    "krama_commodity": "Chapparada Avare",
+    "krama_variety": "Chapparada Avarekai"
+  },
+  {
+    "comm_code": "170",
+    "var_code": "1",
+    "comm_name_raw": "Thogarikai / ತೊಗರಿಕಾಯಿ",
+    "var_name_raw": "Thogarikai / ತೊಗರಿಕಾಯಿ",
+    "krama_commodity": "Thogarikai",
+    "krama_variety": "Thogarikai"
+  },
+  {
+    "comm_code": "171",
+    "var_code": "1",
+    "comm_name_raw": "Leafy Vegetables / ಸೊಪ್ಪುಗಳು",
+    "var_name_raw": "Leafy Vegetables / ಸೊಪ್ಪುಗಳು",
+    "krama_commodity": "Leafy Vegetables",
+    "krama_variety": "Leafy Vegetables"
+  },
+  {
+    "comm_code": "173",
+    "var_code": "1",
+    "comm_name_raw": "Sweet Pumpkin / ಸಿಹಿ ಕುಂಬಳಕಾಯಿ",
+    "var_name_raw": "Sweet Pumpkin / ಸಿಹಿಕುಂಬಳಕಾಯಿ",
+    "krama_commodity": "Sweet Pumpkin",
+    "krama_variety": "Sweet Pumpkin"
+  },
+  {
+    "comm_code": "174",
+    "var_code": "1",
+    "comm_name_raw": "Peas Wet / ಹಸಿ ಬಟಾಣಿ",
+    "var_name_raw": "Peas Wet / ಹಸಿ ಬಟಾಣಿ",
+    "krama_commodity": "Peas Wet",
+    "krama_variety": "Peas Wet"
+  },
+  {
+    "comm_code": "176",
+    "var_code": "1",
+    "comm_name_raw": "Seemebadanekai / ಸೀಮೆ ಬದನೆಕಾಯಿ",
+    "var_name_raw": "Seemebadanekai / ಸೀಮೆಬದನೆಕಾಯಿ",
+    "krama_commodity": "Seemebadanekai",
+    "krama_variety": "Seemebadanekai"
+  },
+  {
+    "comm_code": "177",
+    "var_code": "1",
+    "comm_name_raw": "Knool Khol / ನವಿಲುಕೋಸು",
+    "var_name_raw": "Knool Khol / ನವಿಲುಕೋಸು",
+    "krama_commodity": "Knool Khol",
+    "krama_variety": "Knool Khol"
+  },
+  {
+    "comm_code": "178",
+    "var_code": "1",
+    "comm_name_raw": "Suvarnagadde / ಸುವಣಗೆಡ್ಡೆ",
+    "var_name_raw": "Suvarnagadde / ಸುವರ್ಣ ಗೆಡ್ಡೆ",
+    "krama_commodity": "Suvarnagadde",
+    "krama_variety": "Suvarnagadde"
+  },
+  {
+    "comm_code": "180",
+    "var_code": "1",
+    "comm_name_raw": "Lime (Lemon) / ನಿಂಬೆಹಣ್ಣು",
+    "var_name_raw": "Lime (Lemon) / ನಿಂಬೆಹಣ್ಣು",
+    "krama_commodity": "Lime (Lemon)",
+    "krama_variety": "Lime (Lemon)"
+  },
+  {
+    "comm_code": "224",
+    "var_code": "1",
+    "comm_name_raw": "Bunch Beans / ಗೋರಿಕಾಯಿ",
+    "var_name_raw": "Bunch Beans / ಗೋರಿಕಾಯಿ",
+    "krama_commodity": "Bunch Beans",
+    "krama_variety": "Bunch Beans"
+  }
+]

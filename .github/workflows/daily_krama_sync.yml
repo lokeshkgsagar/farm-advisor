@@ -1,0 +1,46 @@
+﻿name: Daily KRAMA Karnataka Mandi Sync
+
+on:
+  schedule:
+    - cron: "30 14 * * *"   # 8:00 PM IST daily
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "Optional YYYY-MM-DD override (leave blank for today IST)"
+        required: false
+        default: ""
+      commodity:
+        description: "Optional DB commodity filter (leave blank for all 29)"
+        required: false
+        default: ""
+
+jobs:
+  sync-krama:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install lightweight sync dependencies
+        run: pip install httpx beautifulsoup4 sqlalchemy psycopg2-binary python-dotenv
+
+      - name: Sync KRAMA prices via Mumbai Relay into Neon
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          KRAMA_RELAY_BASE: https://agmarknet-relay.lokeshkagodu.workers.dev/krama
+          RELAY_SECRET: ${{ secrets.RELAY_SECRET }}
+          INPUT_DATE: ${{ github.event.inputs.date }}
+          INPUT_COMMODITY: ${{ github.event.inputs.commodity }}
+        run: |
+          ARGS=()
+          if [ -n "$INPUT_DATE" ]; then
+            ARGS+=(--date "$INPUT_DATE")
+          fi
+          if [ -n "$INPUT_COMMODITY" ]; then
+            ARGS+=(--commodity "$INPUT_COMMODITY")
+          fi
+          python backend/scripts/run_krama_sync.py "${ARGS[@]}"
