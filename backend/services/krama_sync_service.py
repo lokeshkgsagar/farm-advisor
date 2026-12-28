@@ -350,21 +350,21 @@ async def _fetch_with_retry(
     url: str,
     params: dict[str, str],
     headers: dict[str, str],
-    retries: int = 4,
+    retries: int = 2,
 ) -> str:
     last_exc: Exception | None = None
     for attempt in range(1, retries + 1):
         try:
             resp = await client.get(url, params=params, headers=headers)
             if resp.status_code in {502, 503, 504, 522, 524} and attempt < retries:
-                await asyncio.sleep(2.5 * attempt)
+                await asyncio.sleep(2.0)
                 continue
             resp.raise_for_status()
             return resp.text
         except Exception as exc:
             last_exc = exc
             if attempt < retries:
-                await asyncio.sleep(2.5 * attempt)
+                await asyncio.sleep(2.0)
     raise RuntimeError(f"KRAMA fetch failed after {retries} attempts: {last_exc}")
 
 
@@ -399,11 +399,35 @@ def _bulk_upsert(db: Session, rows: list[dict[str, Any]], batch_size: int = 200)
     return total
 
 
+async def _commit_batch(
+    rows: list[dict[str, Any]],
+    db: Session | None,
+    session_factory: Any,
+) -> int:
+    if not rows:
+        return 0
+    if db is not None:
+        return _bulk_upsert(db, rows)
+    for attempt in range(2):
+        write_db = session_factory()
+        try:
+            return _bulk_upsert(write_db, rows)
+        except Exception:
+            write_db.rollback()
+            if attempt == 1:
+                raise
+            await asyncio.sleep(2.0)
+        finally:
+            write_db.close()
+    return 0
+
+
 async def sync_krama_daily(
     db: Session | None = None,
     target_date: date | None = None,
     session_factory: Any = None,
-    delay_sec: float = 1.0,
+    delay_sec: float = 0.25,
+    concurrency: int = 4,
     max_varieties: int | None = None,
     commodity_filter: str | None = None,
     max_age_days: int = 14,
@@ -452,24 +476,30 @@ async def sync_krama_daily(
             lookup_db.close()
     else:
         raise ValueError("Provide either db or session_factory")
-    all_rows: list[dict[str, Any]] = []
-    failed_varieties = 0
 
-    async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
-        for idx, item in enumerate(tracked):
-            canonical_var = _resolve_variety(
-                item["db_commodity"], item["krama_variety"], variety_lookup
-            )
-            params = {
-                "Rep": "Var",
-                "CommCode": item["comm_code"],
-                "VarCode": item["var_code"],
-                "Date": date_str,
-                "CommName": item["krama_commodity"],
-                "VarName": item["krama_variety"],
-            }
+    sem = asyncio.Semaphore(max(1, concurrency))
+    limits = httpx.Limits(max_connections=concurrency + 4, max_keepalive_connections=concurrency)
+    total_parsed = 0
+    total_upserted = 0
+    failed_varieties = 0
+    sample_rows: list[dict[str, Any]] = []
+    started = datetime.now(timezone.utc)
+
+    async def fetch_one(client: httpx.AsyncClient, item: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
+        canonical_var = _resolve_variety(
+            item["db_commodity"], item["krama_variety"], variety_lookup
+        )
+        params = {
+            "Rep": "Var",
+            "CommCode": item["comm_code"],
+            "VarCode": item["var_code"],
+            "Date": date_str,
+            "CommName": item["krama_commodity"],
+            "VarName": item["krama_variety"],
+        }
+        async with sem:
             try:
-                html = await _fetch_with_retry(client, endpoint, params, headers)
+                html = await _fetch_with_retry(client, endpoint, params, headers, retries=2)
                 parsed = parse_krama_html(
                     html,
                     db_commodity=item["db_commodity"],
@@ -477,57 +507,75 @@ async def sync_krama_daily(
                     market_lookup=market_lookup,
                     cutoff_date=cutoff_date,
                 )
-                all_rows.extend(parsed)
+                return parsed, False
             except Exception as exc:
-                failed_varieties += 1
                 logger.warning(
                     "KRAMA failed for %s (%s): %s",
                     item["krama_commodity"],
                     item["krama_variety"],
                     exc,
                 )
+                return [], True
+            finally:
+                if delay_sec > 0:
+                    await asyncio.sleep(delay_sec)
 
-            if idx < len(tracked) - 1:
-                await asyncio.sleep(delay_sec)
+    chunk_size = 25
+    print(
+        f"[krama-sync] Starting {len(tracked)} varieties for {run_date} "
+        f"(concurrency={concurrency}, via={'mumbai_relay' if (use_relay and relay_secret) else 'direct'})",
+        flush=True,
+    )
 
-    deduped: dict[tuple, dict[str, Any]] = {}
-    for row in all_rows:
-        key = (
-            row["commodity"],
-            row["state"],
-            row["market_name"],
-            row["arrival_date"],
-            row["variety"],
-        )
-        deduped[key] = row
-    clean_rows = list(deduped.values())
+    async with httpx.AsyncClient(timeout=18.0, follow_redirects=True, limits=limits) as client:
+        for start in range(0, len(tracked), chunk_size):
+            chunk = tracked[start : start + chunk_size]
+            results = await asyncio.gather(*(fetch_one(client, item) for item in chunk))
 
-    upserted = 0
-    if not dry_run and clean_rows:
-        if db is not None:
-            upserted = _bulk_upsert(db, clean_rows)
-        elif session_factory is not None:
-            for attempt in range(2):
-                write_db = session_factory()
-                try:
-                    upserted = _bulk_upsert(write_db, clean_rows)
-                    break
-                except Exception:
-                    write_db.rollback()
-                    if attempt == 1:
-                        raise
-                    await asyncio.sleep(2.0)
-                finally:
-                    write_db.close()
+            deduped: dict[tuple, dict[str, Any]] = {}
+            chunk_failed = 0
+            for parsed_rows, is_failed in results:
+                if is_failed:
+                    chunk_failed += 1
+                for row in parsed_rows:
+                    key = (
+                        row["commodity"],
+                        row["state"],
+                        row["market_name"],
+                        row["arrival_date"],
+                        row["variety"],
+                    )
+                    deduped[key] = row
+
+            clean_chunk = list(deduped.values())
+            failed_varieties += chunk_failed
+            total_parsed += len(clean_chunk)
+
+            if len(sample_rows) < 8:
+                sample_rows.extend(clean_chunk[: 8 - len(sample_rows)])
+
+            chunk_upserted = 0
+            if not dry_run and clean_chunk:
+                chunk_upserted = await _commit_batch(clean_chunk, db, session_factory)
+                total_upserted += chunk_upserted
+
+            done = min(start + len(chunk), len(tracked))
+            elapsed = int((datetime.now(timezone.utc) - started).total_seconds())
+            print(
+                f"[krama-sync] {done}/{len(tracked)} varieties | "
+                f"batch_rows={len(clean_chunk)} | upserted_total={total_upserted} | "
+                f"failed_total={failed_varieties} | elapsed={elapsed}s",
+                flush=True,
+            )
 
     return {
-        "ok": len(clean_rows) > 0,
+        "ok": total_parsed > 0,
         "source": "krama_daily",
         "via": "mumbai_relay" if (use_relay and relay_secret) else "direct",
         "date": run_date.isoformat(),
         "varieties_checked": len(tracked),
-        "rows_parsed": len(clean_rows),
-        "upserted": upserted,
+        "rows_parsed": total_parsed,
+        "upserted": total_upserted,
         "failed_varieties": failed_varieties,
         "dry_run": dry_run,
         "sample": [
@@ -539,6 +587,6 @@ async def sync_krama_daily(
                 "date": r["arrival_date"].isoformat(),
                 "modal": r["modal_price_inr"],
             }
-            for r in clean_rows[:8]
+            for r in sample_rows
         ],
     }

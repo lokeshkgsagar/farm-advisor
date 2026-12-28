@@ -17,7 +17,7 @@ on:
 jobs:
   sync-krama:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -30,6 +30,7 @@ jobs:
 
       - name: Sync KRAMA prices via Mumbai Relay into Neon
         env:
+          PYTHONUNBUFFERED: "1"
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           KRAMA_RELAY_BASE: https://agmarknet-relay.lokeshkagodu.workers.dev/krama
           RELAY_SECRET: ${{ secrets.RELAY_SECRET }}
@@ -44,4 +45,5 @@ jobs:
             ARGS+=(--commodity "$INPUT_COMMODITY")
           fi
           python backend/scripts/run_krama_sync.py "${ARGS[@]}"
+
 
