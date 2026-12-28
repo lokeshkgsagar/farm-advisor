@@ -179,10 +179,16 @@ def _ipv4_only_socket_resolution() -> Iterator[None]:
             socket.getaddrinfo = orig_getaddrinfo
 
 LIVE_SOURCE_DB_VALUE = "agmarknet_live"
+KRAMA_SOURCE_DB_VALUE = "krama_daily"
 CSV_SOURCE_DB_VALUE = "agmarknet_official_csv"
 CEDA_HISTORICAL_SOURCE_DB_VALUE = "ceda_agmarknet_historical"
-REAL_SOURCES: Tuple[str, str, str] = (
+LIVE_SOURCES: Tuple[str, ...] = (
     LIVE_SOURCE_DB_VALUE,
+    KRAMA_SOURCE_DB_VALUE,
+)
+REAL_SOURCES: Tuple[str, ...] = (
+    LIVE_SOURCE_DB_VALUE,
+    KRAMA_SOURCE_DB_VALUE,
     CSV_SOURCE_DB_VALUE,
     CEDA_HISTORICAL_SOURCE_DB_VALUE,
 )
@@ -842,7 +848,7 @@ def is_real_source(source: Optional[str]) -> bool:
 
 
 def is_live_source(source: Optional[str]) -> bool:
-    return source in (LIVE_SOURCE_DB_VALUE, LIVE_SOURCE_LABEL)
+    return source in (LIVE_SOURCE_DB_VALUE, KRAMA_SOURCE_DB_VALUE, LIVE_SOURCE_LABEL)
 
 
 def resolve_canonical_commodity(raw_name: str) -> str:
@@ -1504,7 +1510,7 @@ def _deduplicate_and_upsert_observations(
 
 def _latest_live_sync_at(db: Session, state: Optional[str] = None) -> Optional[datetime]:
     query = db.query(models.MarketPriceHistory.recorded_at).filter(
-        models.MarketPriceHistory.source == LIVE_SOURCE_DB_VALUE
+        models.MarketPriceHistory.source.in_(LIVE_SOURCES)
     )
     if state:
         query = query.filter(models.MarketPriceHistory.state == state)
@@ -1525,7 +1531,7 @@ def has_recent_neon_rows(
         (
             (models.MarketPriceHistory.arrival_date >= cutoff_date)
             | (
-                (models.MarketPriceHistory.source == LIVE_SOURCE_DB_VALUE)
+                (models.MarketPriceHistory.source.in_(LIVE_SOURCES))
                 & (models.MarketPriceHistory.recorded_at >= cutoff_dt)
             )
         ),
@@ -2796,7 +2802,7 @@ def get_market_price_history_series(
 
     for d in sorted_dates:
         bucket = by_date[d]
-        live_rows = [b for b in bucket if b.source == LIVE_SOURCE_DB_VALUE]
+        live_rows = [b for b in bucket if b.source in LIVE_SOURCES]
         if live_rows:
             has_commodity_live = True
         if any(b.source == CSV_SOURCE_DB_VALUE for b in bucket):
@@ -2809,7 +2815,7 @@ def get_market_price_history_series(
         for b in bucket:
             mv_key = (b.market_name, normalize_variety(canonical, getattr(b, "variety", None)) or "")
             existing_b = per_mkt_var.get(mv_key)
-            if existing_b is None or (b.source == LIVE_SOURCE_DB_VALUE and existing_b.source != LIVE_SOURCE_DB_VALUE):
+            if existing_b is None or (b.source in LIVE_SOURCES and existing_b.source not in LIVE_SOURCES):
                 per_mkt_var[mv_key] = b
         chosen = list(per_mkt_var.values())
 
@@ -2889,7 +2895,7 @@ def get_market_price_history_series(
             for b in m_rows:
                 v_key = normalize_variety(canonical, getattr(b, "variety", None)) or ""
                 prev_b = per_var.get(v_key)
-                if prev_b is None or (b.source == LIVE_SOURCE_DB_VALUE and prev_b.source != LIVE_SOURCE_DB_VALUE):
+                if prev_b is None or (b.source in LIVE_SOURCES and prev_b.source not in LIVE_SOURCES):
                     per_var[v_key] = b
             chosen_m = list(per_var.values())
             if not selected_variety and len(chosen_m) >= 2:
@@ -2919,7 +2925,7 @@ def get_market_price_history_series(
                 "variety": valid_vars[0] if len(valid_vars) == 1 else (selected_variety or None),
                 "varieties_count": len(valid_vars),
                 "is_variety_fallback": bool(variety_fallback_used),
-                "source": LIVE_SOURCE_DB_VALUE if any(x.source == LIVE_SOURCE_DB_VALUE for x in chosen_m) else rep.source,
+                "source": LIVE_SOURCE_DB_VALUE if any(x.source in LIVE_SOURCES for x in chosen_m) else rep.source,
             })
 
         latest_mandi_rates.extend(sorted(aggregated_mandis, key=lambda x: x["modal_price"], reverse=True))
@@ -3128,7 +3134,7 @@ def get_mandi_price_history(
     by_date: Dict[date, models.MarketPriceHistory] = {}
     for r in rows:
         prev = by_date.get(r.arrival_date)
-        if prev is None or (r.source == LIVE_SOURCE_DB_VALUE and prev.source != LIVE_SOURCE_DB_VALUE):
+        if prev is None or (r.source in LIVE_SOURCES and prev.source not in LIVE_SOURCES):
             by_date[r.arrival_date] = r
 
     sorted_dates = sorted(by_date.keys())
@@ -3925,7 +3931,7 @@ def _dedupe_daily_rows(
     by_date: Dict[date, Tuple[models.MarketPriceHistory, Tuple[float, float, float]]] = {}
     for row, prices in cleaned_rows:
         prev = by_date.get(row.arrival_date)
-        if prev is None or (row.source == LIVE_SOURCE_DB_VALUE and prev[0].source != LIVE_SOURCE_DB_VALUE):
+        if prev is None or (row.source in LIVE_SOURCES and prev[0].source not in LIVE_SOURCES):
             by_date[row.arrival_date] = (row, prices)
     return [by_date[d] for d in sorted(by_date.keys())]
 

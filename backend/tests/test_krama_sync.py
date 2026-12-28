@@ -125,3 +125,11 @@ def test_bulk_upsert_is_idempotent_and_preserves_official_csv():
         assert sagar.modal_price_inr == 41883.0
     finally:
         db.close()
+
+
+def test_agmarknet_recognizes_krama_daily_as_real_and_live():
+    from services import agmarknet
+
+    assert agmarknet.is_real_source("krama_daily") is True
+    assert agmarknet.is_live_source("krama_daily") is True
+    assert "krama_daily" in agmarknet.REAL_SOURCES
