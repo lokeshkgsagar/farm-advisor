@@ -26,7 +26,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install lightweight sync dependencies
-        run: pip install httpx beautifulsoup4 sqlalchemy psycopg2-binary python-dotenv
+        run: pip install httpx beautifulsoup4 sqlalchemy psycopg[binary] psycopg2-binary python-dotenv
 
       - name: Sync KRAMA prices via Mumbai Relay into Neon
         env:
@@ -44,3 +44,4 @@ jobs:
             ARGS+=(--commodity "$INPUT_COMMODITY")
           fi
           python backend/scripts/run_krama_sync.py "${ARGS[@]}"
+
