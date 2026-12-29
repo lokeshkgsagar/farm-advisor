@@ -99,6 +99,13 @@ class MarketPriceHistory(Base):
             name="uq_market_price_history_comm_state_mkt_date_var",
         ),
         Index("ix_market_price_history_comm_date", "commodity", "arrival_date"),
+        Index(
+            "ix_market_price_history_state_comm_src_date",
+            "state",
+            "commodity",
+            "source",
+            "arrival_date",
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)

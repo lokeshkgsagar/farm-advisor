@@ -60,7 +60,12 @@ async def lifespan(_app: FastAPI):
     # Daily WhatsApp alerts are dispatched solely via POST /api/alerts/dispatch-daily (9:00 AM IST cron).
     # Never trigger WhatsApp alerts on startup or /health pings.
     dairy.run_month_end_dairy_settlement_if_due()
-    if config.has_data_gov() and not os.getenv("PYTEST_CURRENT_TEST"):
+    enable_startup_sync = os.getenv("ENABLE_STARTUP_AGMARKNET_SYNC", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    if enable_startup_sync and config.has_data_gov() and not os.getenv("PYTEST_CURRENT_TEST"):
         threading.Thread(target=_run_startup_agmarknet_sync, daemon=True).start()
     yield
 

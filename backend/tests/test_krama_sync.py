@@ -133,3 +133,45 @@ def test_agmarknet_recognizes_krama_daily_as_real_and_live():
     assert agmarknet.is_real_source("krama_daily") is True
     assert agmarknet.is_live_source("krama_daily") is True
     assert "krama_daily" in agmarknet.REAL_SOURCES
+    assert agmarknet.KRAMA_SOURCE_LABEL == "Live KRAMA Karnataka APMC"
+
+
+def test_krama_daily_rows_return_live_krama_data_source_label():
+    from services import agmarknet
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(bind=engine)
+    db = Session()
+    try:
+        db.add(
+            models.MarketPriceHistory(
+                commodity="Areca Nut",
+                variety="Rashi",
+                market_name="Sagar APMC",
+                district="Shivamogga",
+                state="Karnataka",
+                arrival_date=date(2026, 12, 28),
+                year=2026,
+                month=12,
+                modal_price_inr=42000.0,
+                min_price_inr=40500.0,
+                max_price_inr=43500.0,
+                source="krama_daily",
+            )
+        )
+        db.commit()
+
+        series = agmarknet.get_market_price_history_series(
+            db=db,
+            commodity_name="Areca Nut",
+            state="Karnataka",
+            sync_live=False,
+        )
+        assert series["has_real_data"] is True
+        assert series["has_live_sync"] is True
+        assert series["data_source"] == "Live KRAMA Karnataka APMC"
+        assert series["history"][-1]["source"] == "krama_daily"
+        assert series["latest_mandis"][0]["source"] == "krama_daily"
+    finally:
+        db.close()

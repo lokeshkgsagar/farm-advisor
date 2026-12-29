@@ -45,7 +45,7 @@ router = APIRouter(prefix="/api/markets", tags=["markets"])
 COMMODITY_ALIASES = dict(EXPANDED_ALIASES)
 
 MARKET_ANALYTICS_CACHE_TTL_SECONDS = 600.0
-MARKET_ANALYTICS_CACHE_MAXSIZE = 64
+MARKET_ANALYTICS_CACHE_MAXSIZE = 12
 _MARKET_ANALYTICS_CACHE: "OrderedDict[Tuple[str, str, Optional[str], str], Tuple[float, Dict[str, Any]]]" = OrderedDict()
 _MARKET_ANALYTICS_CACHE_LOCK = threading.Lock()
 

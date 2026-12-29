@@ -194,6 +194,7 @@ REAL_SOURCES: Tuple[str, ...] = (
 )
 
 LIVE_SOURCE_LABEL = "Live Agmarknet Synced"
+KRAMA_SOURCE_LABEL = "Live KRAMA Karnataka APMC"
 CSV_SOURCE_LABEL = "Agmarknet Official CSV"
 CEDA_HISTORICAL_SOURCE_LABEL = "CEDA Agmarknet Historical"
 NO_DATA_LABEL = "Awaiting Agmarknet Sync"
@@ -1508,14 +1509,37 @@ def _deduplicate_and_upsert_observations(
     return aggregated_by_state
 
 
-def _latest_live_sync_at(db: Session, state: Optional[str] = None) -> Optional[datetime]:
-    query = db.query(models.MarketPriceHistory.recorded_at).filter(
+def _latest_live_sync_meta(
+    db: Session,
+    state: Optional[str] = None,
+    commodities: Optional[Sequence[str]] = None,
+) -> Tuple[Optional[datetime], Optional[str]]:
+    """Return (recorded_at, source) for the newest live row (krama_daily or agmarknet_live)."""
+    query = db.query(
+        models.MarketPriceHistory.recorded_at,
+        models.MarketPriceHistory.source,
+    ).filter(
         models.MarketPriceHistory.source.in_(LIVE_SOURCES)
     )
     if state:
         query = query.filter(models.MarketPriceHistory.state == state)
-    row = query.order_by(models.MarketPriceHistory.recorded_at.desc()).first()
-    return row[0] if row else None
+    if commodities:
+        query = query.filter(models.MarketPriceHistory.commodity.in_(tuple(commodities)))
+    row = (
+        query.order_by(
+            models.MarketPriceHistory.arrival_date.desc(),
+            models.MarketPriceHistory.recorded_at.desc(),
+        )
+        .first()
+    )
+    if not row:
+        return None, None
+    return row[0], row[1]
+
+
+def _latest_live_sync_at(db: Session, state: Optional[str] = None) -> Optional[datetime]:
+    rec_at, _src = _latest_live_sync_meta(db=db, state=state)
+    return rec_at
 
 
 def has_recent_neon_rows(
@@ -2690,6 +2714,94 @@ def _prefer_price_row(
     return bool(cand_recorded_at) and not bool(prev_recorded_at)
 
 
+def _sql_median_modal_price(
+    db: Session,
+    filters: Sequence[Any],
+    max_d: date,
+) -> Optional[float]:
+    """Compute trailing 1-year median modal_price_inr in SQL (<=2 scalar rows fetched) on Postgres & SQLite."""
+    cutoff_1y = max_d - timedelta(days=365)
+    cnt_1y = (
+        db.query(func.count(models.MarketPriceHistory.id))
+        .filter(*filters, models.MarketPriceHistory.arrival_date >= cutoff_1y)
+        .scalar()
+    ) or 0
+    if cnt_1y >= 3:
+        med_filters = [*filters, models.MarketPriceHistory.arrival_date >= cutoff_1y]
+        cnt = int(cnt_1y)
+    else:
+        total_cnt = (
+            db.query(func.count(models.MarketPriceHistory.id))
+            .filter(*filters)
+            .scalar()
+        ) or 0
+        if total_cnt < 3:
+            return None
+        med_filters = list(filters)
+        cnt = int(total_cnt)
+
+    dialect = db.bind.dialect.name if db.bind is not None else ""
+    if dialect == "postgresql":
+        val = (
+            db.query(
+                func.percentile_cont(0.5).within_group(
+                    models.MarketPriceHistory.modal_price_inr
+                )
+            )
+            .filter(*med_filters)
+            .scalar()
+        )
+        return float(val) if val is not None and float(val) > 0 else None
+
+    offset = (cnt - 1) // 2
+    limit = 2 if cnt % 2 == 0 else 1
+    mid_vals = [
+        float(r[0])
+        for r in (
+            db.query(models.MarketPriceHistory.modal_price_inr)
+            .filter(*med_filters)
+            .order_by(models.MarketPriceHistory.modal_price_inr.asc())
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
+        if r[0] is not None
+    ]
+    if not mid_vals:
+        return None
+    med = sum(mid_vals) / len(mid_vals)
+    return float(med) if med > 0 else None
+
+
+def _build_safe_price_exprs(ref_median: Optional[float]) -> Tuple[Any, Any]:
+    """SQL CASE expressions matching _sanitize_commodity_prices min/max clerical typo guards."""
+    col_min = models.MarketPriceHistory.min_price_inr
+    col_modal = models.MarketPriceHistory.modal_price_inr
+    col_max = models.MarketPriceHistory.max_price_inr
+
+    min_cond = (
+        (col_min > 0)
+        & (col_min >= col_modal * OUTLIER_MIN_RATIO)
+        & (col_min <= col_modal * OUTLIER_MAX_RATIO)
+    )
+    max_cond = (col_max > 0) & (col_max <= col_modal * OUTLIER_MAX_RATIO)
+    if ref_median is not None and ref_median > 0:
+        upper = ref_median * OUTLIER_MAX_RATIO
+        lower = ref_median * OUTLIER_MIN_RATIO
+        min_cond = min_cond & (col_min >= lower) & (col_min <= upper)
+        max_cond = max_cond & (col_max >= lower) & (col_max <= upper)
+
+    safe_min_expr = case((min_cond, col_min), else_=col_modal)
+    safe_max_expr = case((max_cond, col_max), else_=col_modal)
+    return safe_min_expr, safe_max_expr
+
+
+def _live_label_for_source(source: Optional[str]) -> str:
+    if source == KRAMA_SOURCE_DB_VALUE:
+        return KRAMA_SOURCE_LABEL
+    return LIVE_SOURCE_LABEL
+
+
 def get_market_price_history_series(
     db: Session,
     commodity_name: str,
@@ -2702,13 +2814,14 @@ def get_market_price_history_series(
 ) -> Dict[str, Any]:
     """
     Return 100% real recorded APMC price series and latest cross-mandi observations from
-    MarketPriceHistory (only source in ('agmarknet_live', 'agmarknet_official_csv', 'ceda_agmarknet_historical')).
+    MarketPriceHistory (source in ('agmarknet_live', 'krama_daily', 'agmarknet_official_csv', 'ceda_agmarknet_historical')).
     Supports optional `variety` filtering (e.g. Malnad Areca Nut varieties) with fallback to overall
     commodity rates for mandis that do not report sub-varieties.
     Never generates or seeds synthetic trajectories.
 
-    Uses lightweight column-tuple queries and SQL-level year-window filtering to avoid full
-    ORM object hydration overhead on high-volume commodities (e.g. Areca Nut).
+    Uses SQL GROUP BY arrival_date / (year, month) for historical series and SQL aggregates for
+    variety metadata and trailing median outlier guards; only fetches a date-bounded recent window
+    (latest_date - 45 days) for latest_mandis, available_varieties, and daily_30d.
     """
     ensure_market_price_history_variety_column(db)
     canonical = resolve_canonical_commodity(commodity_name)
@@ -2720,42 +2833,307 @@ def get_market_price_history_series(
         fetch_and_sync_agmarknet_prices(db, state=state, limit=500)
 
     db_names = _commodity_db_names(canonical)
-    base_filters = (
+    base_filters: List[Any] = [
         models.MarketPriceHistory.commodity.in_(db_names),
         models.MarketPriceHistory.state == state,
         models.MarketPriceHistory.source.in_(REAL_SOURCES),
+    ]
+    is_paddy_comm = canonical in PADDY_DB_NAMES or "paddy" in str(canonical or "").lower()
+    if is_paddy_comm:
+        base_filters.extend([
+            models.MarketPriceHistory.modal_price_inr >= PADDY_MIN_PRICE_INR,
+            models.MarketPriceHistory.modal_price_inr <= PADDY_MAX_PRICE_INR,
+            models.MarketPriceHistory.min_price_inr >= PADDY_MIN_PRICE_INR,
+            models.MarketPriceHistory.max_price_inr <= PADDY_MAX_PRICE_INR,
+        ])
+    else:
+        base_filters.append(models.MarketPriceHistory.modal_price_inr > 0)
+
+    selected_variety = normalize_variety(canonical, variety)
+    unit_val = cat_entry.get("unit", "quintal") if cat_entry else "quintal"
+
+    # Query 1: single scalar MAX(arrival_date)
+    max_date_val: Optional[date] = (
+        db.query(func.max(models.MarketPriceHistory.arrival_date))
+        .filter(*base_filters)
+        .scalar()
     )
 
-    if years:
-        max_date_val = (
-            db.query(func.max(models.MarketPriceHistory.arrival_date))
-            .filter(*base_filters)
-            .scalar()
-        )
-        if max_date_val is None:
-            raw_tuples: List[Any] = []
+    if max_date_val is None:
+        if state_live_at is _UNSET:
+            resolved_state_live_at, state_live_source = _latest_live_sync_meta(db, state=state)
         else:
-            min_yr = max_date_val.year - years + 1
-            raw_tuples = (
-                db.query(
-                    models.MarketPriceHistory.arrival_date,
-                    models.MarketPriceHistory.market_name,
-                    models.MarketPriceHistory.district,
-                    models.MarketPriceHistory.variety,
-                    models.MarketPriceHistory.min_price_inr,
-                    models.MarketPriceHistory.modal_price_inr,
-                    models.MarketPriceHistory.max_price_inr,
-                    models.MarketPriceHistory.source,
-                    models.MarketPriceHistory.recorded_at,
-                )
-                .filter(
-                    *base_filters,
-                    models.MarketPriceHistory.arrival_date >= date(min_yr, 1, 1),
-                )
-                .all()
+            resolved_state_live_at = state_live_at
+            state_live_source = None
+            if resolved_state_live_at is not None:
+                _, state_live_source = _latest_live_sync_meta(db, state=state)
+
+        has_live_sync = resolved_state_live_at is not None
+        data_source_label = _live_label_for_source(state_live_source) if has_live_sync else NO_DATA_LABEL
+        empty_varieties: List[Dict[str, Any]] = []
+        if canonical == ARECA_NUT_COMMODITY_NAME:
+            empty_varieties = [
+                {
+                    "variety": var_name,
+                    "has_data": False,
+                    "min_price": None,
+                    "max_price": None,
+                    "modal_price": None,
+                    "latest_date": None,
+                    "top_market": None,
+                    "market_count": 0,
+                    "observations_count": 0,
+                }
+                for var_name in ARECA_MALNAD_VARIETIES
+            ]
+        staleness = compute_staleness_meta(None)
+        empty_fc = (
+            compute_commodity_price_forecast(
+                commodity_name=canonical,
+                state=state,
+                live_modal_price=None,
+                live_min_price=None,
+                live_max_price=None,
+                latest_date_str=None,
+                monthly_history=[],
+                modal_series=None,
+                unit=unit_val,
+                cat_entry=cat_entry,
+                variety=selected_variety,
             )
+            if include_forecast
+            else {}
+        )
+        return {
+            "commodity": canonical,
+            "state": state,
+            "selected_variety": selected_variety,
+            "variety_fallback_used": False,
+            "available_varieties": empty_varieties,
+            "market_name": None,
+            "data_source": data_source_label,
+            "has_live_sync": has_live_sync,
+            "has_real_data": False,
+            "last_synced_at": resolved_state_live_at.isoformat() if resolved_state_live_at else None,
+            "first_recorded_date": None,
+            "latest_recorded_date": None,
+            "latest_rate_date": staleness["latest_rate_date"],
+            "data_age_days": staleness["data_age_days"],
+            "is_stale": staleness["is_stale"],
+            "stale_warning": staleness["stale_warning"],
+            "recorded_dates_count": 0,
+            "tracking_notice": (
+                f"No Agmarknet records synced yet for {canonical} in {state} — "
+                "daily mandi prices are recorded automatically once synced."
+            ),
+            "latest_mandi_rates": [],
+            "latest_mandis": [],
+            "daily_30d": [],
+            "momentum_15d": _compute_momentum_15d([], unit=unit_val),
+            "history": [],
+            "monthly_history": [],
+            "price_forecast": empty_fc,
+            "forecast_15d": empty_fc.get("forecast_15d"),
+            "forecast_30d": empty_fc.get("forecast_30d"),
+            "forecast_90d": empty_fc.get("forecast_90d"),
+            "seasonal_peak_months": empty_fc.get("seasonal_peak_months") or [],
+            "historical_percentile": empty_fc.get("historical_percentile"),
+            "hold_sell_advisory": empty_fc.get("hold_sell_advisory"),
+        }
+
+    # Year window pushdown
+    if years:
+        min_date_bound = date(max_date_val.year - years + 1, 1, 1)
+        window_filters: List[Any] = [
+            *base_filters,
+            models.MarketPriceHistory.arrival_date >= min_date_bound,
+        ]
     else:
-        raw_tuples = (
+        window_filters = list(base_filters)
+
+    # Query 2: SQL GROUP BY variety (typically 1-20 rows total, never full scan into Python)
+    var_agg_rows = (
+        db.query(
+            models.MarketPriceHistory.variety,
+            func.count(models.MarketPriceHistory.id),
+            func.max(models.MarketPriceHistory.arrival_date),
+            func.avg(models.MarketPriceHistory.modal_price_inr),
+        )
+        .filter(*window_filters)
+        .group_by(models.MarketPriceHistory.variety)
+        .all()
+    )
+
+    raw_vars_by_norm: Dict[str, List[str]] = {}
+    var_raw_meta: Dict[Optional[str], Tuple[int, Optional[date], float]] = {}
+    var_stats_by_norm: Dict[str, Tuple[int, date, float]] = {}
+    var_cache: Dict[Optional[str], Optional[str]] = {}
+    dist_cache: Dict[Optional[str], str] = {}
+
+    for raw_v, cnt_v, max_d_v, avg_v in var_agg_rows:
+        cnt_int = int(cnt_v or 0)
+        avg_flt = float(avg_v or 0.0)
+        var_raw_meta[raw_v] = (cnt_int, max_d_v, avg_flt)
+        if raw_v in var_cache:
+            norm_v = var_cache[raw_v]
+        else:
+            norm_v = normalize_variety(canonical, raw_v)
+            var_cache[raw_v] = norm_v
+        if norm_v is not None:
+            raw_vars_by_norm.setdefault(norm_v, []).append(raw_v)
+            if max_d_v is not None and avg_flt > 0:
+                prev_stat = var_stats_by_norm.get(norm_v)
+                if prev_stat is None:
+                    var_stats_by_norm[norm_v] = (cnt_int, max_d_v, avg_flt * cnt_int)
+                else:
+                    var_stats_by_norm[norm_v] = (
+                        prev_stat[0] + cnt_int,
+                        max(prev_stat[1], max_d_v),
+                        prev_stat[2] + avg_flt * cnt_int,
+                    )
+
+    matched_raw_vars = raw_vars_by_norm.get(selected_variety, []) if selected_variety else []
+    variety_fallback_used = bool(selected_variety and not matched_raw_vars and var_agg_rows)
+
+    stats_filters: List[Any] = list(window_filters)
+    if selected_variety and matched_raw_vars:
+        stats_filters.append(models.MarketPriceHistory.variety.in_(matched_raw_vars))
+    elif len(var_stats_by_norm) >= 2:
+        var_weighted_avgs = {
+            k: (v_sum / v_cnt)
+            for k, (v_cnt, _v_max_d, v_sum) in var_stats_by_norm.items()
+            if v_cnt > 0 and v_sum > 0
+        }
+        if (
+            len(var_weighted_avgs) >= 2
+            and min(var_weighted_avgs.values()) > 0
+            and (max(var_weighted_avgs.values()) / min(var_weighted_avgs.values())) > 1.5
+        ):
+            dom_var = max(
+                var_weighted_avgs.keys(),
+                key=lambda k: (var_stats_by_norm[k][0], var_stats_by_norm[k][1], var_weighted_avgs[k]),
+            )
+            dom_avg = var_weighted_avgs[dom_var]
+            stats_filters.append(
+                models.MarketPriceHistory.modal_price_inr.between(0.6 * dom_avg, 1.6 * dom_avg)
+            )
+
+    # Query 3: trailing 1-year median modal price computed in SQL (<= 2 scalar rows fetched)
+    ref_median = _sql_median_modal_price(db, stats_filters, max_date_val)
+    if ref_median is not None and ref_median > 0:
+        stats_filters.append(
+            models.MarketPriceHistory.modal_price_inr.between(
+                ref_median * OUTLIER_MIN_RATIO,
+                ref_median * OUTLIER_MAX_RATIO,
+            )
+        )
+    safe_min_expr, safe_max_expr = _build_safe_price_exprs(ref_median)
+
+    # Query 4: SQL GROUP BY arrival_date for daily history (~2,017 rows max instead of 73,444)
+    daily_agg_rows = (
+        db.query(
+            models.MarketPriceHistory.arrival_date,
+            func.avg(models.MarketPriceHistory.modal_price_inr),
+            func.min(safe_min_expr),
+            func.max(safe_max_expr),
+            func.count(func.distinct(models.MarketPriceHistory.market_name)),
+            func.max(case((models.MarketPriceHistory.source.in_(LIVE_SOURCES), 1), else_=0)),
+            func.max(case((models.MarketPriceHistory.source == KRAMA_SOURCE_DB_VALUE, 1), else_=0)),
+            func.max(case((models.MarketPriceHistory.source == LIVE_SOURCE_DB_VALUE, 1), else_=0)),
+            func.max(case((models.MarketPriceHistory.source == CSV_SOURCE_DB_VALUE, 1), else_=0)),
+            func.max(case((models.MarketPriceHistory.source == CEDA_HISTORICAL_SOURCE_DB_VALUE, 1), else_=0)),
+            func.max(models.MarketPriceHistory.recorded_at),
+        )
+        .filter(*stats_filters)
+        .group_by(models.MarketPriceHistory.arrival_date)
+        .order_by(models.MarketPriceHistory.arrival_date.asc())
+        .all()
+    )
+
+    # Query 5: SQL GROUP BY year, month for monthly_history (~72 rows max)
+    monthly_agg_rows = (
+        db.query(
+            models.MarketPriceHistory.year,
+            models.MarketPriceHistory.month,
+            func.avg(models.MarketPriceHistory.modal_price_inr),
+            func.min(safe_min_expr),
+            func.max(safe_max_expr),
+            func.count(models.MarketPriceHistory.id),
+        )
+        .filter(*stats_filters)
+        .group_by(models.MarketPriceHistory.year, models.MarketPriceHistory.month)
+        .order_by(
+            models.MarketPriceHistory.year.asc(),
+            models.MarketPriceHistory.month.asc(),
+        )
+        .all()
+    )
+
+    monthly_history: List[Dict[str, Any]] = []
+    for yr, mo, m_avg, m_min, m_max, m_obs in monthly_agg_rows:
+        yr_i = int(yr)
+        mo_i = int(mo)
+        m_name = MONTH_NAMES[mo_i - 1]
+        min_v = float(m_min) if m_min is not None else float(m_avg or 0.0)
+        max_v = float(m_max) if m_max is not None else float(m_avg or 0.0)
+        if min_v > max_v:
+            min_v, max_v = max_v, min_v
+        monthly_history.append({
+            "year": yr_i,
+            "month": mo_i,
+            "month_name": m_name,
+            "label": f"{m_name} '{str(yr_i)[2:]}",
+            "modal_price_inr": round(float(m_avg or 0.0), 1),
+            "min_price_inr": round(min_v, 1),
+            "max_price_inr": round(max_v, 1),
+            "observations": int(m_obs or 0),
+        })
+
+    # Determine commodity latest live metadata (1 scalar row via index)
+    has_commodity_live = any(bool(r[5]) for r in daily_agg_rows)
+    has_csv_data = any(bool(r[8]) for r in daily_agg_rows)
+    has_ceda_data = any(bool(r[9]) for r in daily_agg_rows)
+    latest_recorded_at: Optional[datetime] = None
+    for r in daily_agg_rows:
+        rec = r[10]
+        if rec and (latest_recorded_at is None or rec > latest_recorded_at):
+            latest_recorded_at = rec
+
+    commodity_latest_live_source: Optional[str] = None
+    if has_commodity_live:
+        _, commodity_latest_live_source = _latest_live_sync_meta(
+            db=db,
+            state=state,
+            commodities=db_names,
+        )
+
+    sorted_dates: List[date] = [r[0] for r in daily_agg_rows]
+    first_recorded_date = sorted_dates[0].isoformat() if sorted_dates else None
+    latest_recorded_date = sorted_dates[-1].isoformat() if sorted_dates else None
+    latest_d = sorted_dates[-1] if sorted_dates else None
+
+    # Query 6: Date-bounded recent window (latest_date - 45 days) for latest_mandis,
+    # latest_mandi_rates, top-market metadata on recent dates, and available_varieties latest stats.
+    CleanRow = Tuple[date, str, str, Optional[str], float, float, float, str, Optional[datetime], bool]
+    live_sources_set = set(LIVE_SOURCES)
+    recent_clean_all: List[CleanRow] = []
+    if latest_d is not None:
+        recent_cutoff = latest_d - timedelta(days=45)
+        older_var_clauses = [
+            (models.MarketPriceHistory.variety == raw_v)
+            & (models.MarketPriceHistory.arrival_date == v_max_d)
+            for raw_v, (_cnt, v_max_d, _avg) in var_raw_meta.items()
+            if v_max_d is not None and v_max_d < recent_cutoff
+        ]
+        if older_var_clauses:
+            recent_date_filter = or_(
+                models.MarketPriceHistory.arrival_date >= recent_cutoff,
+                *older_var_clauses,
+            )
+        else:
+            recent_date_filter = models.MarketPriceHistory.arrival_date >= recent_cutoff
+
+        recent_tuples = (
             db.query(
                 models.MarketPriceHistory.arrival_date,
                 models.MarketPriceHistory.market_name,
@@ -2767,93 +3145,55 @@ def get_market_price_history_series(
                 models.MarketPriceHistory.source,
                 models.MarketPriceHistory.recorded_at,
             )
-            .filter(*base_filters)
+            .filter(*window_filters, recent_date_filter)
             .all()
         )
+        for row in recent_tuples:
+            arr_d, mkt_name, raw_dist, raw_var, raw_min, raw_modal, raw_max, src, rec_at = row
+            sanitized = _sanitize_commodity_prices(
+                canonical, raw_min, raw_modal, raw_max, ref_median=ref_median
+            )
+            if sanitized is None:
+                continue
+            if raw_var in var_cache:
+                norm_v = var_cache[raw_var]
+            else:
+                norm_v = normalize_variety(canonical, raw_var)
+                var_cache[raw_v] = norm_v
+            if raw_dist in dist_cache:
+                dist_norm = dist_cache[raw_dist]
+            else:
+                dist_norm = normalize_district(raw_dist, fallback="")
+                dist_cache[raw_dist] = dist_norm
+            recent_clean_all.append((
+                arr_d,
+                mkt_name,
+                dist_norm,
+                norm_v,
+                sanitized[0],
+                sanitized[1],
+                sanitized[2],
+                src,
+                rec_at,
+                src in live_sources_set,
+            ))
 
-    # Single pass for trailing 1-year median modal price (for outlier sanitization)
-    valid_pts: List[Tuple[date, float]] = []
-    max_valid_date: Optional[date] = None
-    for row in raw_tuples:
-        arr_d = row[0]
-        raw_modal = row[5]
-        if arr_d is None or raw_modal is None:
-            continue
-        try:
-            m_val = float(raw_modal)
-        except (TypeError, ValueError):
-            continue
-        if m_val > 0:
-            valid_pts.append((arr_d, m_val))
-            if max_valid_date is None or arr_d > max_valid_date:
-                max_valid_date = arr_d
+    # Build available_varieties using full-window SQL observation counts + latest-date stats from recent_clean_all
+    recent_by_norm_var: Dict[str, List[CleanRow]] = {}
+    for item in recent_clean_all:
+        if item[3] is not None:
+            recent_by_norm_var.setdefault(item[3], []).append(item)
 
-    ref_median: Optional[float] = None
-    if len(valid_pts) >= 3 and max_valid_date is not None:
-        cutoff_1y = max_valid_date - timedelta(days=365)
-        trailing_1y = [v for d, v in valid_pts if d >= cutoff_1y]
-        sample = trailing_1y if len(trailing_1y) >= 3 else [v for _, v in valid_pts]
-        med = float(statistics.median(sample))
-        if med > 0:
-            ref_median = med
-
-    # Single pass: sanitize prices + memoized variety/district normalization into compact tuples:
-    # (arr_d, market_name, dist_norm, norm_var, min_p, modal_p, max_p, source, recorded_at, is_live)
-    CleanRow = Tuple[date, str, str, Optional[str], float, float, float, str, Optional[datetime], bool]
-    var_cache: Dict[Optional[str], Optional[str]] = {}
-    dist_cache: Dict[Optional[str], str] = {}
-    live_sources_set = set(LIVE_SOURCES)
-
-    all_rows: List[CleanRow] = []
-    grouped_varieties: Dict[str, List[CleanRow]] = {}
-    for row in raw_tuples:
-        arr_d, mkt_name, raw_dist, raw_var, raw_min, raw_modal, raw_max, src, rec_at = row
-        sanitized = _sanitize_commodity_prices(
-            canonical, raw_min, raw_modal, raw_max, ref_median=ref_median
-        )
-        if sanitized is None:
-            continue
-
-        if raw_var in var_cache:
-            norm_v = var_cache[raw_var]
-        else:
-            norm_v = normalize_variety(canonical, raw_var)
-            var_cache[raw_var] = norm_v
-
-        if raw_dist in dist_cache:
-            dist_norm = dist_cache[raw_dist]
-        else:
-            dist_norm = normalize_district(raw_dist, fallback="")
-            dist_cache[raw_dist] = dist_norm
-
-        is_live = src in live_sources_set
-        clean_row: CleanRow = (
-            arr_d,
-            mkt_name,
-            dist_norm,
-            norm_v,
-            sanitized[0],
-            sanitized[1],
-            sanitized[2],
-            src,
-            rec_at,
-            is_live,
-        )
-        all_rows.append(clean_row)
-        if norm_v is not None:
-            grouped_varieties.setdefault(norm_v, []).append(clean_row)
-
-    # Build available_varieties from the already-cleaned, already-normalized rows
     ordered_var_names: List[str] = []
     if canonical == ARECA_NUT_COMMODITY_NAME:
         ordered_var_names.extend(ARECA_MALNAD_VARIETIES)
-    for name in sorted(grouped_varieties.keys()):
+    for name in sorted(set(raw_vars_by_norm.keys()) | set(recent_by_norm_var.keys())):
         if name not in ordered_var_names:
             ordered_var_names.append(name)
 
     available_varieties: List[Dict[str, Any]] = []
     for var_name in ordered_var_names:
-        v_items = grouped_varieties.get(var_name)
+        v_items = recent_by_norm_var.get(var_name) or []
         if not v_items:
             if canonical == ARECA_NUT_COMMODITY_NAME:
                 available_varieties.append({
@@ -2874,6 +3214,10 @@ def get_market_price_history_series(
         min_p = round(min(item[4] for item in latest_items), 1)
         max_p = round(max(item[6] for item in latest_items), 1)
         top_item = max(latest_items, key=lambda item: item[5])
+        full_cnt = sum(
+            var_raw_meta.get(raw_v, (0, None, 0.0))[0]
+            for raw_v in raw_vars_by_norm.get(var_name, [])
+        ) or len(v_items)
         available_varieties.append({
             "variety": var_name,
             "has_data": True,
@@ -2883,132 +3227,84 @@ def get_market_price_history_series(
             "latest_date": latest_d_v.isoformat(),
             "top_market": top_item[1],
             "market_count": len({item[1] for item in latest_items}),
-            "observations_count": len(v_items),
+            "observations_count": full_cnt,
         })
 
-    selected_variety = normalize_variety(canonical, variety)
-    variety_fallback_used = False
+    # Recent top-market metadata per arrival_date (for recent history entries)
+    top_mkt_by_date: Dict[date, CleanRow] = {}
+    recent_stats_rows: List[CleanRow] = []
     fallback_mandi_latest: List[CleanRow] = []
-
-    if selected_variety:
-        matched_rows = grouped_varieties.get(selected_variety) or []
-        if matched_rows:
-            rows = matched_rows
-            matched_markets = {r[1] for r in matched_rows}
-            # Fallback for mandis that do not report sub-varieties (norm_var is None)
-            markets_with_any_variety = {r[1] for r in all_rows if r[3] is not None}
-            untagged_by_market: Dict[str, CleanRow] = {}
-            for r in all_rows:
-                if (
-                    r[3] is None
-                    and r[1] not in matched_markets
-                    and r[1] not in markets_with_any_variety
+    if selected_variety and not variety_fallback_used:
+        matched_recent = recent_by_norm_var.get(selected_variety) or []
+        recent_stats_rows = matched_recent
+        matched_markets = {r[1] for r in matched_recent}
+        markets_with_any_variety = {r[1] for r in recent_clean_all if r[3] is not None}
+        untagged_by_market: Dict[str, CleanRow] = {}
+        for r in recent_clean_all:
+            if (
+                r[3] is None
+                and r[1] not in matched_markets
+                and r[1] not in markets_with_any_variety
+            ):
+                prev_r = untagged_by_market.get(r[1])
+                if prev_r is None or r[0] > prev_r[0] or (
+                    r[0] == prev_r[0] and _prefer_price_row(r[9], r[8], prev_r[9], prev_r[8])
                 ):
-                    prev_r = untagged_by_market.get(r[1])
-                    if prev_r is None or r[0] > prev_r[0] or (
-                        r[0] == prev_r[0] and _prefer_price_row(r[9], r[8], prev_r[9], prev_r[8])
-                    ):
-                        untagged_by_market[r[1]] = r
-            fallback_mandi_latest = sorted(
-                untagged_by_market.values(),
-                key=lambda x: x[5],
-                reverse=True,
-            )
-        else:
-            rows = all_rows
-            variety_fallback_used = bool(all_rows)
+                    untagged_by_market[r[1]] = r
+        fallback_mandi_latest = sorted(
+            untagged_by_market.values(),
+            key=lambda x: x[5],
+            reverse=True,
+        )
     else:
-        rows = all_rows
-
-    # Prevent cross-variety mixing (e.g. Rashi ~52k vs. Sippegotu ~14k) from inflating
-    # default spreads/15D High-Low when no specific variety filter is active.
-    stats_rows = rows
-    if (not selected_variety or variety_fallback_used) and rows:
-        var_modals: Dict[str, List[float]] = {}
-        var_latest: Dict[str, date] = {}
-        for r in rows:
-            nv = r[3]
-            if nv:
-                var_modals.setdefault(nv, []).append(r[5])
-                if nv not in var_latest or r[0] > var_latest[nv]:
-                    var_latest[nv] = r[0]
-        if len(var_modals) >= 2:
-            var_medians = {k: float(statistics.median(v)) for k, v in var_modals.items() if v}
-            if var_medians and min(var_medians.values()) > 0 and (max(var_medians.values()) / min(var_medians.values())) > 1.5:
+        recent_stats_rows = recent_clean_all
+        if len(var_stats_by_norm) >= 2:
+            var_weighted_avgs = {
+                k: (v_sum / v_cnt)
+                for k, (v_cnt, _v_max_d, v_sum) in var_stats_by_norm.items()
+                if v_cnt > 0 and v_sum > 0
+            }
+            if (
+                len(var_weighted_avgs) >= 2
+                and min(var_weighted_avgs.values()) > 0
+                and (max(var_weighted_avgs.values()) / min(var_weighted_avgs.values())) > 1.5
+            ):
                 dom_var = max(
-                    var_medians.keys(),
-                    key=lambda k: (len(var_modals[k]), var_latest[k], var_medians[k]),
+                    var_weighted_avgs.keys(),
+                    key=lambda k: (var_stats_by_norm[k][0], var_stats_by_norm[k][1], var_weighted_avgs[k]),
                 )
-                dom_med = var_medians[dom_var]
-                low_band = 0.6 * dom_med
-                high_band = 1.6 * dom_med
-                clustered_rows = [r for r in rows if low_band <= r[5] <= high_band]
-                if clustered_rows:
-                    stats_rows = clustered_rows
+                dom_avg = var_weighted_avgs[dom_var]
+                low_b = 0.6 * dom_avg
+                high_b = 1.6 * dom_avg
+                clustered_recent = [r for r in recent_clean_all if low_b <= r[5] <= high_b]
+                if clustered_recent:
+                    recent_stats_rows = clustered_recent
 
-    # Group real observations by arrival_date
-    by_date: Dict[date, List[CleanRow]] = {}
-    for r in stats_rows:
-        by_date.setdefault(r[0], []).append(r)
+    for r in recent_stats_rows:
+        prev_t = top_mkt_by_date.get(r[0])
+        if prev_t is None or r[5] > prev_t[5]:
+            top_mkt_by_date[r[0]] = r
 
-    sorted_dates = sorted(by_date.keys())
+    # Build daily history list from SQL GROUP BY arrival_date rows (~2,017 dicts max)
     history: List[Dict[str, Any]] = []
-    by_year_month: Dict[Tuple[int, int], List[CleanRow]] = {}
-    has_commodity_live = False
-    has_csv_data = False
-    has_ceda_data = False
-    latest_recorded_at: Optional[datetime] = None
-
-    for d in sorted_dates:
-        bucket = by_date[d]
-        bucket_has_live = False
-        per_mkt_var: Dict[Tuple[str, str], CleanRow] = {}
-        for b in bucket:
-            b_src = b[7]
-            if b[9]:
-                bucket_has_live = True
-                has_commodity_live = True
-            elif b_src == CSV_SOURCE_DB_VALUE:
-                has_csv_data = True
-            elif b_src == CEDA_HISTORICAL_SOURCE_DB_VALUE:
-                has_ceda_data = True
-
-            mv_key = (b[1], b[3] or "")
-            existing_b = per_mkt_var.get(mv_key)
-            if existing_b is None or _prefer_price_row(b[9], b[8], existing_b[9], existing_b[8]):
-                per_mkt_var[mv_key] = b
-
-        chosen = list(per_mkt_var.values())
-        ym_bucket = by_year_month.setdefault((d.year, d.month), [])
-        ym_bucket.extend(chosen)
-
-        modal_sum = 0.0
-        min_val = chosen[0][4]
-        max_val = chosen[0][6]
-        top_mkt = chosen[0]
-        mkts_on_day = set()
-        for b in chosen:
-            b_rec_at = b[8]
-            if latest_recorded_at is None or (b_rec_at and b_rec_at > latest_recorded_at):
-                latest_recorded_at = b_rec_at
-            modal_sum += b[5]
-            if b[4] < min_val:
-                min_val = b[4]
-            if b[6] > max_val:
-                max_val = b[6]
-            if b[5] > top_mkt[5]:
-                top_mkt = b
-            mkts_on_day.add(b[1])
-
-        modal_avg = round(modal_sum / len(chosen), 1)
-        min_val = round(min_val, 1)
-        max_val = round(max_val, 1)
+    for d, modal_avg_raw, min_raw, max_raw, mkt_cnt, b_live, b_krama, b_agm_live, b_csv, _b_ceda, b_rec_at in daily_agg_rows:
+        modal_avg = round(float(modal_avg_raw or 0.0), 1)
+        min_val = round(float(min_raw if min_raw is not None else modal_avg), 1)
+        max_val = round(float(max_raw if max_raw is not None else modal_avg), 1)
+        if min_val > max_val:
+            min_val, max_val = max_val, min_val
         m_name = MONTH_NAMES[d.month - 1]
-        rep_source = LIVE_SOURCE_DB_VALUE if bucket_has_live else chosen[0][7]
-        d_iso = d.isoformat()
-
+        if b_krama and not b_agm_live:
+            rep_source = KRAMA_SOURCE_DB_VALUE
+        elif b_live:
+            rep_source = commodity_latest_live_source or LIVE_SOURCE_DB_VALUE
+        elif b_csv:
+            rep_source = CSV_SOURCE_DB_VALUE
+        else:
+            rep_source = CEDA_HISTORICAL_SOURCE_DB_VALUE
+        top_r = top_mkt_by_date.get(d)
         history.append({
-            "date": d_iso,
+            "date": d.isoformat(),
             "label": d.strftime("%d %b %y"),
             "short_label": d.strftime("%d %b"),
             "display_date": d.strftime("%d %b %Y"),
@@ -3019,51 +3315,29 @@ def get_market_price_history_series(
             "min_price_inr": min_val,
             "max_price_inr": max_val,
             "avg_price": modal_avg,
-            "market_count": len(mkts_on_day),
-            "market_name": top_mkt[1],
-            "district": top_mkt[2],
-            "variety": top_mkt[3],
+            "market_count": int(mkt_cnt or 0),
+            "market_name": top_r[1] if top_r else None,
+            "district": top_r[2] if top_r else "",
+            "variety": top_r[3] if top_r else selected_variety,
             "source": rep_source,
-            "recorded_at": top_mkt[8].isoformat() if top_mkt[8] else None,
+            "recorded_at": (top_r[8].isoformat() if top_r and top_r[8] else (b_rec_at.isoformat() if b_rec_at else None)),
         })
 
-    # Real monthly summary (ONLY months that exist in DB)
-    monthly_history: List[Dict[str, Any]] = []
-    for (yr, mo) in sorted(by_year_month.keys()):
-        m_rows = by_year_month[(yr, mo)]
-        m_name = MONTH_NAMES[mo - 1]
-        monthly_history.append({
-            "year": yr,
-            "month": mo,
-            "month_name": m_name,
-            "label": f"{m_name} '{str(yr)[2:]}",
-            "modal_price_inr": round(sum(r[5] for r in m_rows) / len(m_rows), 1),
-            "min_price_inr": round(min(r[4] for r in m_rows), 1),
-            "max_price_inr": round(max(r[6] for r in m_rows), 1),
-            "observations": len(m_rows),
-        })
-
-    # Latest date cross-mandi comparison directly from real DB observations
+    # Latest cross-mandi comparison from the 14-day window within recent_stats_rows
     latest_mandi_rates: List[Dict[str, Any]] = []
-    first_recorded_date = sorted_dates[0].isoformat() if sorted_dates else None
-    latest_recorded_date = sorted_dates[-1].isoformat() if sorted_dates else None
-
-    if sorted_dates:
-        latest_d = sorted_dates[-1]
+    if latest_d is not None:
         recent_window_start = latest_d - timedelta(days=14)
-        # Group recent observations per market on that market's latest reporting date within 14 days
         market_latest_date: Dict[str, date] = {}
         market_latest_rows: Dict[str, List[CleanRow]] = {}
-        for d in sorted_dates:
-            if d < recent_window_start:
+        for b in recent_stats_rows:
+            if b[0] < recent_window_start:
                 continue
-            for b in by_date[d]:
-                prev_d = market_latest_date.get(b[1])
-                if prev_d is None or d > prev_d:
-                    market_latest_date[b[1]] = d
-                    market_latest_rows[b[1]] = [b]
-                elif d == prev_d:
-                    market_latest_rows[b[1]].append(b)
+            prev_d = market_latest_date.get(b[1])
+            if prev_d is None or b[0] > prev_d:
+                market_latest_date[b[1]] = b[0]
+                market_latest_rows[b[1]] = [b]
+            elif b[0] == prev_d:
+                market_latest_rows[b[1]].append(b)
 
         aggregated_mandis: List[Dict[str, Any]] = []
         for mkt_name, m_rows in market_latest_rows.items():
@@ -3089,6 +3363,12 @@ def get_market_price_history_series(
             max_m = round(max(x[6] for x in chosen_m), 1)
             rep = max(chosen_m, key=lambda x: x[5])
             valid_vars = sorted({x[3] for x in chosen_m if x[3]})
+            live_m_rows = [x for x in chosen_m if x[9]]
+            if live_m_rows:
+                newest_live_m = max(live_m_rows, key=lambda x: (x[0], x[8] or datetime.min))
+                mandi_source = newest_live_m[7]
+            else:
+                mandi_source = rep[7]
             aggregated_mandis.append({
                 "market_name": mkt_name,
                 "district": rep[2],
@@ -3100,7 +3380,7 @@ def get_market_price_history_series(
                 "variety": valid_vars[0] if len(valid_vars) == 1 else (selected_variety or None),
                 "varieties_count": len(valid_vars),
                 "is_variety_fallback": bool(variety_fallback_used),
-                "source": LIVE_SOURCE_DB_VALUE if any(x[9] for x in chosen_m) else rep[7],
+                "source": mandi_source,
             })
 
         latest_mandi_rates.extend(sorted(aggregated_mandis, key=lambda x: x["modal_price"], reverse=True))
@@ -3119,12 +3399,21 @@ def get_market_price_history_series(
                 "source": fb[7],
             })
 
-    resolved_state_live_at = _latest_live_sync_at(db, state=state) if state_live_at is _UNSET else state_live_at
+    if state_live_at is _UNSET:
+        resolved_state_live_at, state_live_source = _latest_live_sync_meta(db, state=state)
+    else:
+        resolved_state_live_at = state_live_at
+        state_live_source = None
+        if not has_commodity_live and resolved_state_live_at is not None and not has_csv_data and not has_ceda_data:
+            _, state_live_source = _latest_live_sync_meta(db, state=state)
+
     has_live_sync = bool(has_commodity_live or resolved_state_live_at is not None)
     effective_synced_at = resolved_state_live_at or latest_recorded_at
 
-    if has_commodity_live or (resolved_state_live_at is not None and not has_csv_data and not has_ceda_data):
-        data_source_label = LIVE_SOURCE_LABEL if has_live_sync else NO_DATA_LABEL
+    if has_commodity_live:
+        data_source_label = _live_label_for_source(commodity_latest_live_source)
+    elif resolved_state_live_at is not None and not has_csv_data and not has_ceda_data:
+        data_source_label = _live_label_for_source(state_live_source)
     elif has_csv_data:
         data_source_label = CSV_SOURCE_LABEL
     elif has_ceda_data:
@@ -3153,12 +3442,10 @@ def get_market_price_history_series(
 
     exact_mandis = [m for m in latest_mandi_rates if not m.get("is_variety_fallback")] or latest_mandi_rates
     primary_market = exact_mandis[0]["market_name"] if exact_mandis else None
-    unit_val = cat_entry.get("unit", "quintal") if cat_entry else "quintal"
 
-    # Recent daily series (last 30 recorded daily dates within 60 days of latest date, excluding older monthly averages)
+    # Recent daily series (last 30 recorded daily dates within 60 days of latest date)
     daily_30d: List[Dict[str, Any]] = []
-    if sorted_dates:
-        latest_d = sorted_dates[-1]
+    if latest_d is not None:
         daily_cutoff_iso = (latest_d - timedelta(days=60)).isoformat()
         daily_30d = [pt for pt in history if pt["date"] >= daily_cutoff_iso][-30:]
 
@@ -3176,7 +3463,7 @@ def get_market_price_history_series(
         anchor_min = float(history[-1]["min_price_inr"])
         anchor_max = float(history[-1]["max_price_inr"])
 
-    staleness = compute_staleness_meta(sorted_dates[-1] if sorted_dates else None)
+    staleness = compute_staleness_meta(latest_d)
     if include_forecast:
         unified_modals = [float(pt["modal_price_inr"]) for pt in history] if len(history) >= 2 else None
         price_forecast = compute_commodity_price_forecast(
