@@ -60,20 +60,39 @@ function normalizeCompareText(text) {
     .trim()
 }
 
-function isPlaceholderTakeaway(text) {
+function isPlaceholderText(text) {
   const trimmed = String(text || '').trim().toLowerCase()
   if (!trimmed) return true
-  return trimmed.includes('open the original article') || trimmed.startsWith('source:')
+  return (
+    trimmed.includes('open the original article') ||
+    trimmed.includes('open original article') ||
+    trimmed.includes('source:') ||
+    trimmed.includes('topic:') ||
+    (trimmed.includes('reported by') && trimmed.includes('original article'))
+  )
 }
 
-function getCleanTakeaways(article) {
+function getCleanSummary(article) {
+  const raw = String(article?.summary || '').trim()
+  if (!raw) return ''
+  const kept = raw
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s && !isPlaceholderText(s))
+  const joined = kept.join(' ').trim()
+  return isPlaceholderText(joined) ? '' : joined
+}
+
+function getCleanTakeaways(article, cleanSummaryOverride) {
   const raw = Array.isArray(article?.key_takeaways) ? article.key_takeaways : []
-  const summaryNorm = normalizeCompareText(article?.summary)
+  const summaryNorm = normalizeCompareText(
+    cleanSummaryOverride !== undefined ? cleanSummaryOverride : getCleanSummary(article)
+  )
   const seen = new Set()
   const out = []
   for (const item of raw) {
     const text = String(item || '').trim()
-    if (!text || isPlaceholderTakeaway(text)) continue
+    if (!text || isPlaceholderText(text)) continue
     const norm = normalizeCompareText(text)
     if (!norm || seen.has(norm)) continue
     if (summaryNorm && norm === summaryNorm) continue
@@ -83,11 +102,13 @@ function getCleanTakeaways(article) {
   return out
 }
 
-function getDistinctContent(article) {
+function getDistinctContent(article, cleanSummaryOverride) {
   const rawContent = String(article?.content || '').trim()
-  if (!rawContent) return ''
+  if (!rawContent || isPlaceholderText(rawContent)) return ''
   const contentNorm = normalizeCompareText(rawContent)
-  const summaryNorm = normalizeCompareText(article?.summary)
+  const summaryNorm = normalizeCompareText(
+    cleanSummaryOverride !== undefined ? cleanSummaryOverride : getCleanSummary(article)
+  )
   if (!contentNorm) return ''
   if (
     summaryNorm &&
@@ -106,8 +127,8 @@ function buildGroundedVoicePrompt(article, fallbackState) {
     article?.scope === 'central' || article?.state === 'All India'
       ? 'All India (Central)'
       : (article?.state || fallbackState || 'India')
-  const summary = String(article?.summary || '').trim()
-  const takeaways = getCleanTakeaways(article)
+  const summary = getCleanSummary(article)
+  const takeaways = getCleanTakeaways(article, summary)
 
   const lines = [
     'Give me clear, practical farmer takeaways from this agri news update in simple spoken language so I do not need to read the original article myself.',
@@ -719,7 +740,8 @@ export default function NewsPage({ onAskVoice }) {
           {articles.map((article) => {
             const badgeClass = BADGE_COLORS[article.badge_color] || BADGE_COLORS.emerald
             const cardCatName = t(`news_cat_${article.category_id}`, article.category_name)
-            const cardTakeaways = getCleanTakeaways(article)
+            const cardSummary = getCleanSummary(article)
+            const cardTakeaways = getCleanTakeaways(article, cardSummary)
             return (
               <article
                 key={article.id}
@@ -765,12 +787,14 @@ export default function NewsPage({ onAskVoice }) {
                     )}
 
                     {/* Summary */}
-                    <p className="text-xs text-gray-600 mt-2 line-clamp-2 leading-relaxed">
-                      {article.summary}
-                    </p>
+                    {cardSummary && (
+                      <p className="text-xs text-gray-600 mt-2 line-clamp-2 leading-relaxed">
+                        {cardSummary}
+                      </p>
+                    )}
 
                     {/* Key Takeaways Preview */}
-                    {cardTakeaways.length > 0 && (
+                    {cardTakeaways.length > 0 ? (
                       <div className="mt-3 bg-gray-50 rounded-xl p-2.5 space-y-1">
                         <p className="text-[10px] font-bold uppercase text-gray-500 tracking-wider">
                           {t('news_key_takeaways', 'KEY TAKEAWAYS')}:
@@ -782,7 +806,11 @@ export default function NewsPage({ onAskVoice }) {
                           </div>
                         ))}
                       </div>
-                    )}
+                    ) : article.is_live !== false ? (
+                      <p className="mt-3 text-[11px] font-medium text-purple-600/90 bg-purple-50/70 border border-purple-100 rounded-lg px-2.5 py-1.5">
+                        {t('news_tap_read_brief', 'Tap Read -> for instant farmer summary & takeaways')}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
 
@@ -822,8 +850,9 @@ export default function NewsPage({ onAskVoice }) {
 
       {/* ARTICLE DETAIL MODAL */}
       {activeArticleModal && (() => {
-        const modalTakeaways = getCleanTakeaways(activeArticleModal)
-        const modalDistinctContent = getDistinctContent(activeArticleModal)
+        const modalSummary = getCleanSummary(activeArticleModal)
+        const modalTakeaways = getCleanTakeaways(activeArticleModal, modalSummary)
+        const modalDistinctContent = getDistinctContent(activeArticleModal, modalSummary)
         const isBriefLoading =
           briefLoadingId != null && String(briefLoadingId) === String(activeArticleModal.id)
         return (
@@ -873,14 +902,16 @@ export default function NewsPage({ onAskVoice }) {
                 )}
               </div>
 
-              <div className="bg-purple-50 border border-purple-100 rounded-xl p-3.5 space-y-1">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-purple-700">
-                  {t('news_at_a_glance', 'At-a-Glance Summary')}
-                </p>
-                <p className="text-xs sm:text-sm text-purple-950 font-medium leading-relaxed">
-                  {activeArticleModal.summary}
-                </p>
-              </div>
+              {modalSummary && (
+                <div className="bg-purple-50 border border-purple-100 rounded-xl p-3.5 space-y-1">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-purple-700">
+                    {t('news_at_a_glance', 'At-a-Glance Summary')}
+                  </p>
+                  <p className="text-xs sm:text-sm text-purple-950 font-medium leading-relaxed">
+                    {modalSummary}
+                  </p>
+                </div>
+              )}
 
               {modalDistinctContent && (
                 <div className="text-sm text-gray-700 leading-relaxed space-y-2">

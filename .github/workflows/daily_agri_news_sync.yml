@@ -27,12 +27,13 @@ jobs:
           python-version: "3.12"
 
       - name: Install lightweight sync dependencies
-        run: pip install httpx sqlalchemy psycopg[binary] psycopg2-binary python-dotenv pydantic
+        run: pip install httpx sqlalchemy psycopg[binary] psycopg2-binary python-dotenv pydantic google-genai
 
       - name: Sync live agricultural RSS news into Neon
         env:
           PYTHONUNBUFFERED: "1"
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           INPUT_STATE: ${{ github.event.inputs.state }}
           INPUT_DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: |

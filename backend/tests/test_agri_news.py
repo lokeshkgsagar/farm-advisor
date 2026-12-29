@@ -6,6 +6,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import sys
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
@@ -1416,6 +1417,178 @@ def test_sync_agri_news_batch_enrichment_and_non_fatal_failure(tmp_path, monkeyp
         with patch("services.agri_news_service.genai.Client", FailingBatchClient):
             failed_cnt = asyncio.run(svc._batch_enrich_newest_articles(db, max_articles=10, timeout_seconds=5.0))
         assert failed_cnt == 0
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_get_news_serializer_strips_all_legacy_placeholders(tmp_path):
+    from database import get_db
+
+    assert svc._is_placeholder_text("Open the original article for full details.") is True
+    assert svc._is_placeholder_text("Topic: Commodity Rates — open original article for complete details") is True
+    assert svc._is_placeholder_text("Source: The Hindu (29 Dec 2026)") is True
+    assert svc._is_placeholder_text("Reported by The Hindu on 29 Dec 2026. Open the original article for full details.") is True
+    assert svc._is_placeholder_text("Wheat MSP rises by Rs 150 per quintal for Rabi 2026-27.") is False
+
+    engine, TestingSession = _make_isolated_session(tmp_path)
+    db = TestingSession()
+    try:
+        now = utc_now()
+        legacy_row = models.AgriNewsArticle(
+            url_hash=svc.compute_url_hash("https://example.com/legacy-junk"),
+            source_url="https://example.com/legacy-junk",
+            title="Karnataka announces paddy procurement centres",
+            summary="Reported by The Hindu on 29 Dec 2026 under Commodity Rates. Open the original article for full details.",
+            key_takeaways_json=json.dumps([
+                "Source: The Hindu (29 Dec 2026)",
+                "Topic: Commodity Rates — open original article for complete details",
+                "Open the original article for full details.",
+            ]),
+            topic=1,
+            state="Karnataka",
+            source="The Hindu",
+            image_url="/news-thumbs/topic-1.jpg",
+            published_at=now - timedelta(minutes=10),
+            fetched_at=now,
+        )
+        db.add(legacy_row)
+        for i in range(3):
+            db.add(
+                models.AgriNewsArticle(
+                    url_hash=svc.compute_url_hash(f"https://example.com/clean-{i}"),
+                    source_url=f"https://example.com/clean-{i}",
+                    title=f"Karnataka clean article {i}",
+                    summary="Farmers get subsidized drip irrigation kits across all districts.",
+                    key_takeaways_json=json.dumps([
+                        "Up to 90% subsidy available for small and marginal farmers.",
+                        "Apply online via state agriculture portal with RTC document.",
+                        "Contact nearest Raitha Samparka Kendra for verification.",
+                    ]),
+                    topic=7,
+                    state="Karnataka",
+                    source="Deccan Herald",
+                    image_url="/news-thumbs/topic-7.jpg",
+                    published_at=now - timedelta(hours=i + 1),
+                    fetched_at=now,
+                )
+            )
+        db.commit()
+        db.refresh(legacy_row)
+
+        def override_get_db():
+            yield db
+
+        app.dependency_overrides[get_db] = override_get_db
+        client = TestClient(app)
+
+        resp = client.get("/api/news?state=Karnataka&scope=state&lang=en")
+        assert resp.status_code == 200
+        articles = resp.json()["articles"]
+        card = next(a for a in articles if a["id"] == legacy_row.id)
+        assert card["needs_brief"] is True
+        assert "open the original article" not in card["summary"].lower()
+        assert "open original article" not in card["summary"].lower()
+        assert card["key_takeaways"] == []
+    finally:
+        app.dependency_overrides.clear()
+        db.close()
+        engine.dispose()
+
+
+def test_enrich_unenriched_articles_in_db_chunked_mapping_and_cli_enrich_only(tmp_path, monkeypatch):
+    import config
+    from scripts import run_agri_news_sync
+
+    engine, TestingSession = _make_isolated_session(tmp_path)
+    db = TestingSession()
+    try:
+        now = utc_now()
+        rows = []
+        for idx in range(3):
+            r = models.AgriNewsArticle(
+                url_hash=svc.compute_url_hash(f"https://example.com/chunk-{idx}"),
+                source_url=f"https://example.com/chunk-{idx}",
+                title=f"Karnataka agri subsidy announcement {idx}",
+                summary="Reported by Deccan Herald on 29 Dec 2026. Open the original article for full details.",
+                key_takeaways_json=json.dumps(["Source: Deccan Herald"]),
+                topic=5,
+                state="Karnataka",
+                source="Deccan Herald",
+                image_url="/news-thumbs/topic-5.jpg",
+                published_at=now - timedelta(minutes=idx * 10),
+                fetched_at=now,
+            )
+            db.add(r)
+            rows.append(r)
+        db.commit()
+        for r in rows:
+            db.refresh(r)
+
+        monkeypatch.setattr(config, "GEMINI_API_KEY", "test_chunk_key")
+        chunk_calls = {"count": 0}
+
+        class ChunkFakeResp:
+            def __init__(self, text):
+                self.text = text
+
+        class ChunkFakeModels:
+            def generate_content(self, **kwargs):
+                chunk_calls["count"] += 1
+                # First chunk (2 items with batch_size=2) succeeds using {id: {summary, key_takeaways}};
+                # Second chunk (1 item) simulates Gemini failure -> non-fatal!
+                if chunk_calls["count"] == 1:
+                    payload = {
+                        str(rows[0].id): {
+                            "summary": "Karnataka expanded farm subsidy support across major districts for Rabi growers. Eligible farmers can claim direct bank transfers before the deadline.",
+                            "key_takeaways": [
+                                "Smallholders receive up to Rs 10,000 per hectare via direct benefit transfer.",
+                                "Landowners with updated RTC records and Aadhaar seeding are eligible.",
+                                "Apply at the local Raitha Samparka Kendra before January 31.",
+                            ],
+                        },
+                        str(rows[1].id): {
+                            "summary": "State agriculture department opened applications for subsidized farm implements this season. District offices will process verified claims within two weeks.",
+                            "key_takeaways": [
+                                "Subsidy covers 50% of approved rotavator and seed drill costs.",
+                                "Priority is given to SC/ST and small marginal farmers across Karnataka.",
+                                "Submit Aadhaar, bank passbook, and quotation on the Krishi portal.",
+                            ],
+                        },
+                    }
+                    return ChunkFakeResp(json.dumps(payload))
+                raise RuntimeError("Simulated chunk failure")
+
+        class ChunkFakeClient:
+            def __init__(self, **kwargs):
+                self.models = ChunkFakeModels()
+
+        with patch("services.agri_news_service.genai.Client", ChunkFakeClient):
+            enriched_count = asyncio.run(
+                svc.enrich_unenriched_articles_in_db(db, limit=10, batch_size=2)
+            )
+
+        # Chunk 1 enriched 2 rows; Chunk 2 failed non-fatally (across candidate models)
+        assert enriched_count == 2
+        db.refresh(rows[0])
+        db.refresh(rows[1])
+        db.refresh(rows[2])
+        assert not svc._needs_brief_enrichment(rows[0].summary, rows[0].key_takeaways_json)
+        assert not svc._needs_brief_enrichment(rows[1].summary, rows[1].key_takeaways_json)
+        assert svc._needs_brief_enrichment(rows[2].summary, rows[2].key_takeaways_json)
+
+        # Verify CLI --enrich-only --limit runs enrich_unenriched_articles_in_db without calling RSS sync
+        with (
+            patch.object(run_agri_news_sync, "SessionLocal", return_value=db),
+            patch.object(db, "close"),
+            patch("scripts.run_agri_news_sync.enrich_unenriched_articles_in_db", new=AsyncMock(return_value=1)) as mock_enrich_cli,
+            patch("scripts.run_agri_news_sync.sync_agri_news_to_db", new=AsyncMock()) as mock_rss_sync,
+            patch.object(sys, "argv", ["run_agri_news_sync.py", "--enrich-only", "--limit", "120"]),
+        ):
+            asyncio.run(run_agri_news_sync.main())
+            mock_enrich_cli.assert_awaited_once()
+            assert mock_enrich_cli.await_args.kwargs["limit"] == 120
+            mock_rss_sync.assert_not_called()
     finally:
         db.close()
         engine.dispose()

@@ -107,6 +107,7 @@ BODY_FETCH_MAX_BYTES = 120 * 1024  # 120 KB
 BODY_TEXT_MAX_CHARS = 2500
 BRIEF_TIMEOUT_SECONDS = 12.0
 BATCH_ENRICH_TIMEOUT_SECONDS = 15.0
+ENRICH_CHUNK_TIMEOUT_SECONDS = 20.0
 TRANSLATION_CANDIDATE_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite"]
 
 HTTP_HEADERS = {
@@ -1171,17 +1172,6 @@ def classify_topic(
     return best_cid
 
 
-_LEGACY_SUMMARY_PLACEHOLDERS = (
-    "open the original article",
-    "open original article",
-)
-_LEGACY_TAKEAWAY_PLACEHOLDERS = (
-    "open the original article",
-    "open original article",
-    "source:",
-)
-
-
 def _normalize_sentence_key(text: Optional[str]) -> str:
     """Normalize a sentence or bullet for duplicate detection across summary/content/takeaways."""
     if not text:
@@ -1191,19 +1181,33 @@ def _normalize_sentence_key(text: Optional[str]) -> str:
     return _WS_RE.sub(" ", cleaned).strip()
 
 
-def _is_legacy_placeholder(text: Optional[str], *, check_source_prefix: bool = False) -> bool:
-    """Return True when text contains legacy filler/placeholder strings."""
+def _is_placeholder_text(text: Optional[str]) -> bool:
+    """
+    Return True when text contains legacy filler/placeholder patterns:
+    - "open the original article" / "open original article"
+    - "source:" / "topic:"
+    - "reported by" + "original article" (or "reported by ... under ...")
+    """
     if not text:
         return False
     low = str(text).strip().lower()
-    patterns = _LEGACY_TAKEAWAY_PLACEHOLDERS if check_source_prefix else _LEGACY_SUMMARY_PLACEHOLDERS
-    if any(pat in low for pat in patterns):
+    if (
+        "open the original article" in low
+        or "open original article" in low
+        or "source:" in low
+        or "topic:" in low
+    ):
+        return True
+    if "reported by" in low and "original article" in low:
         return True
     if low.startswith("reported by ") and " under " in low:
         return True
-    if low.startswith("topic:") and "complete details" in low:
-        return True
     return False
+
+
+def _is_legacy_placeholder(text: Optional[str], *, check_source_prefix: bool = False) -> bool:
+    """Backward-compatible wrapper around `_is_placeholder_text`."""
+    return _is_placeholder_text(text)
 
 
 def _needs_brief_enrichment(
@@ -1212,9 +1216,9 @@ def _needs_brief_enrichment(
 ) -> bool:
     """
     Return True when `key_takeaways` has fewer than 3 distinct substantive bullets
-    (>35 chars each) or contains legacy placeholder text ("Open the original article", "Source:").
+    (>35 chars each) or contains legacy placeholder text.
     """
-    if not summary or not str(summary).strip() or _is_legacy_placeholder(summary, check_source_prefix=False):
+    if not summary or not str(summary).strip() or _is_placeholder_text(summary):
         return True
 
     items: List[str] = []
@@ -1234,7 +1238,7 @@ def _needs_brief_enrichment(
         bullet = str(raw or "").strip()
         if not bullet:
             continue
-        if _is_legacy_placeholder(bullet, check_source_prefix=True):
+        if _is_placeholder_text(bullet):
             return True
         if len(bullet) > 35:
             norm = _normalize_sentence_key(bullet)
@@ -1243,6 +1247,74 @@ def _needs_brief_enrichment(
                 substantive_count += 1
 
     return substantive_count < 3
+
+
+def _sanitize_summary_text(
+    raw_summary: Optional[str],
+    *,
+    title: str = "",
+    source: str = "",
+    category_name: str = "",
+) -> str:
+    """Strip placeholder sentences from `raw_summary` without emitting junk filler."""
+    summary_raw = clean_html_text(raw_summary or "")
+    kept_sents = [
+        s.strip()
+        for s in re.split(r"(?<=[.!?])\s+", summary_raw)
+        if s.strip() and not _is_placeholder_text(s)
+    ]
+    cleaned = " ".join(kept_sents).strip()
+    if cleaned and not _is_placeholder_text(cleaned):
+        return cleaned
+
+    base_title, _ = strip_publisher_suffix(title)
+    if base_title and category_name and source:
+        return f"{base_title} ({category_name}, {source})."
+    if base_title and source:
+        return f"{base_title} ({source})."
+    return base_title
+
+
+def _sanitize_article_brief_fields(
+    item: Dict[str, Any],
+    category_name: str = "",
+) -> None:
+    """Mutate serialized article dict in-place to strip placeholder lines and duplicates."""
+    title = str(item.get("title") or "")
+    source = str(item.get("source") or "")
+    raw_summary = str(item.get("summary") or "")
+    raw_takeaways = list(item.get("key_takeaways") or [])
+    raw_content = str(item.get("content") or "")
+
+    clean_summary = _sanitize_summary_text(
+        raw_summary,
+        title=title,
+        source=source,
+        category_name=category_name,
+    )
+
+    content_sents = [
+        s.strip()
+        for s in re.split(r"(?<=[.!?])\s+", clean_html_text(raw_content))
+        if s.strip() and not _is_placeholder_text(s)
+    ]
+    clean_content = " ".join(content_sents).strip()
+    if clean_content:
+        sn = _normalize_sentence_key(clean_summary)
+        cn = _normalize_sentence_key(clean_content)
+        if not cn or _is_placeholder_text(clean_content) or (sn and (cn == sn or cn in sn or sn in cn)):
+            clean_content = ""
+
+    clean_takeaways = _clean_takeaways_list(
+        [str(t) for t in raw_takeaways],
+        summary=clean_summary,
+        content=clean_content,
+        max_items=4,
+    )
+
+    item["summary"] = clean_summary
+    item["content"] = clean_content
+    item["key_takeaways"] = clean_takeaways
 
 
 def _clean_takeaways_list(
@@ -1673,598 +1745,6 @@ async def _localize_articles_via_gemini(
     if norm_lang == "en" or not articles or not HAS_GENAI_SDK or not config.has_gemini():
         return articles
 
-
-# ---------------------------------------------------------------------------
-# On-Demand & Batch Real-Article Farmer Brief Enrichment
-# ---------------------------------------------------------------------------
-
-class _ArticleParagraphParser(HTMLParser):
-    """Safe stdlib HTML <p> text extractor stripping nav, scripts, styles, and ads."""
-
-    _SKIP_TAGS = frozenset({
-        "script", "style", "noscript", "nav", "header", "footer",
-        "aside", "form", "svg", "iframe", "button", "select", "textarea",
-    })
-    _VOID_TAGS = frozenset({
-        "area", "base", "br", "col", "embed", "hr", "img", "input",
-        "link", "meta", "param", "source", "track", "wbr",
-    })
-    _BOILERPLATE_ATTR_RE = re.compile(
-        r"(?:^|[\s_-])(nav|navbar|menu|sidebar|footer|header|advert|adunit|ad-slot|ad-box|"
-        r"promo|related|newsletter|subscribe|paywall|cookie|comment|social|share|breadcrumb)(?:$|[\s_-])",
-        re.IGNORECASE,
-    )
-    _BOILERPLATE_TEXT_RE = re.compile(
-        r"^(?:subscribe|sign up|log in|follow us|read more|also read|advertisement|"
-        r"all rights reserved|copyright\s*©|share this article|click here)",
-        re.IGNORECASE,
-    )
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self._stack: List[Tuple[str, bool]] = []
-        self._skip_depth = 0
-        self._in_p = False
-        self._cur_p: List[str] = []
-        self.paragraphs: List[str] = []
-        self._seen_norms: set[str] = set()
-
-    def _flush_paragraph(self) -> None:
-        if not self._in_p:
-            return
-        text = _WS_RE.sub(" ", "".join(self._cur_p)).strip()
-        if len(text) >= 30 and not self._BOILERPLATE_TEXT_RE.search(text):
-            norm = _normalize_sentence_key(text)
-            if norm and norm not in self._seen_norms:
-                self._seen_norms.add(norm)
-                self.paragraphs.append(text)
-        self._in_p = False
-        self._cur_p = []
-
-    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
-        t = tag.lower()
-        if t in self._VOID_TAGS:
-            return
-        if t == "p" and self._in_p:
-            self._flush_paragraph()
-        attr_map = {k.lower(): (v or "") for k, v in attrs}
-        attr_blob = " ".join([
-            attr_map.get("class", ""),
-            attr_map.get("id", ""),
-            attr_map.get("role", ""),
-        ])
-        is_skip = (
-            t in self._SKIP_TAGS
-            or (
-                t in ("div", "section", "ul", "ol", "p", "span")
-                and bool(self._BOILERPLATE_ATTR_RE.search(attr_blob))
-            )
-        )
-        self._stack.append((t, is_skip))
-        if is_skip:
-            self._skip_depth += 1
-        elif t == "p" and self._skip_depth == 0:
-            self._in_p = True
-            self._cur_p = []
-
-    def handle_endtag(self, tag: str) -> None:
-        t = tag.lower()
-        if t in self._VOID_TAGS:
-            return
-        if t == "p" and self._in_p:
-            self._flush_paragraph()
-        for idx in range(len(self._stack) - 1, -1, -1):
-            if self._stack[idx][0] == t:
-                popped = self._stack[idx:]
-                del self._stack[idx:]
-                for _, was_skip in popped:
-                    if was_skip and self._skip_depth > 0:
-                        self._skip_depth -= 1
-                break
-
-    def handle_data(self, data: str) -> None:
-        if self._in_p and self._skip_depth == 0 and data:
-            self._cur_p.append(data)
-
-
-async def _fetch_article_body_text(
-    source_url: Optional[str],
-    client: Optional[httpx.AsyncClient] = None,
-) -> str:
-    """
-    Fetch up to 120 KB of `source_url` (3.5s timeout), extract clean `<p>` body text
-    stripping nav/scripts/ads, and cap at ~2,500 chars. Returns "" gracefully on
-    timeout, paywall, redirect failure, or non-HTML responses without raising.
-    """
-    if not source_url or not isinstance(source_url, str):
-        return ""
-    cleaned_url = source_url.strip()
-    if not cleaned_url.startswith(("http://", "https://")):
-        return ""
-
-    owns_client = client is None
-    http_client = client or httpx.AsyncClient(follow_redirects=True, headers=HTTP_HEADERS)
-    try:
-        async with http_client.stream(
-            "GET",
-            cleaned_url,
-            timeout=BODY_FETCH_TIMEOUT_SECONDS,
-            headers={
-                "User-Agent": HTTP_HEADERS["User-Agent"],
-                "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
-            },
-        ) as resp:
-            if resp.status_code >= 400:
-                return ""
-            ctype = (resp.headers.get("content-type") or "").lower()
-            if ctype and "html" not in ctype:
-                return ""
-            buf = bytearray()
-            async for chunk in resp.aiter_bytes(chunk_size=8192):
-                buf.extend(chunk)
-                if len(buf) >= BODY_FETCH_MAX_BYTES:
-                    break
-            raw_html = bytes(buf[:BODY_FETCH_MAX_BYTES]).decode("utf-8", errors="ignore")
-            if not raw_html:
-                return ""
-
-        parser = _ArticleParagraphParser()
-        parser.feed(raw_html)
-        parser.close()
-        parser._flush_paragraph()
-
-        if not parser.paragraphs:
-            return ""
-        joined = "\n".join(parser.paragraphs)
-        if len(joined) > BODY_TEXT_MAX_CHARS:
-            joined = joined[: BODY_TEXT_MAX_CHARS - 3].rsplit(" ", 1)[0].rstrip(",;:") + "..."
-        return joined if len(joined) >= 60 else ""
-    except Exception:
-        return ""
-    finally:
-        if owns_client:
-            try:
-                await http_client.aclose()
-            except Exception:
-                pass
-
-
-class _FarmerBriefOutput(BaseModel):
-    summary: str
-    key_takeaways: List[str] = Field(..., min_length=3, max_length=4)
-
-
-class _BatchBriefItem(BaseModel):
-    id: int
-    summary: str
-    key_takeaways: List[str] = Field(..., min_length=3, max_length=4)
-
-
-class _BatchBriefOutput(BaseModel):
-    items: List[_BatchBriefItem]
-
-
-def _validate_brief_fields(
-    title: str,
-    raw_summary: Optional[str],
-    raw_takeaways: Optional[List[str]],
-) -> Optional[Tuple[str, List[str]]]:
-    """Normalize Gemini brief fields and ensure non-redundant substantive takeaways."""
-    summary = clean_html_text(raw_summary or "").strip()
-    if not summary or _is_legacy_placeholder(summary, check_source_prefix=False):
-        return None
-    if _normalize_sentence_key(summary) == _normalize_sentence_key(title):
-        return None
-    takeaways = _clean_takeaways_list(
-        list(raw_takeaways or []),
-        summary=summary,
-        content="",
-        max_items=4,
-    )
-    if _needs_brief_enrichment(summary, takeaways):
-        return None
-    return summary, takeaways
-
-
-async def _generate_farmer_brief_via_gemini(
-    *,
-    title: str,
-    article_text: str,
-    state: str,
-    category_name: str,
-    source: str,
-) -> Optional[Tuple[str, List[str]]]:
-    """Generate a 2-3 sentence summary and 3-4 concrete farmer takeaways via Gemini."""
-    if not HAS_GENAI_SDK or not config.has_gemini():
-        return None
-
-    context_body = (article_text or "").strip()[:BODY_TEXT_MAX_CHARS]
-    prompt = (
-        "You are an expert Indian agricultural news editor writing for farmers.\n"
-        "Summarize the following real news article into a clear, accurate Farmer Brief.\n"
-        "Use ONLY facts grounded in the headline and article text below; do NOT invent figures or eligibility.\n\n"
-        f"Headline: {title}\n"
-        f"State / Scope: {state}\n"
-        f"Topic: {category_name}\n"
-        f"Source: {source}\n"
-        f"Article Text:\n{context_body or title}\n\n"
-        "Strict JSON output requirements:\n"
-        "- `summary`: 2-3 clear, plain-language sentences explaining the news for Indian farmers (do NOT repeat the headline verbatim).\n"
-        "- `key_takeaways`: 3-4 concrete, non-redundant farmer bullet points (each 40-150 characters) covering key figures/₹/dates, who is eligible or affected, and what practical action the farmer should take. Do NOT repeat sentences from `summary`."
-    )
-
-    try:
-        client = genai.Client(
-            api_key=config.GEMINI_API_KEY,
-            http_options=gtypes.HttpOptions(
-                timeout=int(BRIEF_TIMEOUT_SECONDS * 1000),
-                retry_options=gtypes.HttpRetryOptions(attempts=1),
-            ),
-        )
-    except Exception as exc:
-        logger.warning("[AgriNews Brief] Failed to init Gemini client: %s", exc)
-        return None
-
-    async def _run_models() -> Optional[Tuple[str, List[str]]]:
-        for model_name in TRANSLATION_CANDIDATE_MODELS:
-            try:
-                resp = await asyncio.to_thread(
-                    client.models.generate_content,
-                    model=model_name,
-                    contents=[prompt],
-                    config=gtypes.GenerateContentConfig(
-                        system_instruction=(
-                            "You produce concise, farmer-friendly JSON briefs strictly grounded in the input article."
-                        ),
-                        response_mime_type="application/json",
-                        response_schema=_FarmerBriefOutput,
-                        max_output_tokens=1200,
-                    ),
-                )
-                raw_text = (resp.text or "").strip()
-                if not raw_text:
-                    continue
-                parsed = json.loads(raw_text)
-                if not isinstance(parsed, dict):
-                    continue
-                validated = _validate_brief_fields(
-                    title,
-                    parsed.get("summary"),
-                    parsed.get("key_takeaways"),
-                )
-                if validated:
-                    return validated
-            except Exception as exc:
-                logger.warning("[AgriNews Brief] Model %s failed: %s", model_name, exc)
-                continue
-        return None
-
-    try:
-        return await asyncio.wait_for(_run_models(), timeout=BRIEF_TIMEOUT_SECONDS)
-    except Exception as exc:
-        logger.warning("[AgriNews Brief] Timed out or failed: %s", exc)
-        return None
-
-
-def _clean_fallback_brief(
-    title: str,
-    raw_summary: Optional[str],
-    stored_takeaways: List[str],
-    source: str,
-    category_name: str,
-) -> Tuple[str, List[str]]:
-    """Return clean, deduplicated, placeholder-free summary & takeaways when Gemini is unavailable."""
-    base_title, _ = strip_publisher_suffix(title)
-    summary_raw = clean_html_text(raw_summary or "")
-    # Strip any legacy placeholder sentence from stored summary
-    kept_sents = [
-        s.strip()
-        for s in re.split(r"(?<=[.!?])\s+", summary_raw)
-        if s.strip() and not _is_legacy_placeholder(s, check_source_prefix=False)
-    ]
-    summary = " ".join(kept_sents).strip()
-    if not summary or _normalize_sentence_key(summary) == _normalize_sentence_key(base_title):
-        summary = f"{base_title} ({category_name}, {source})."
-
-    takeaways = _clean_takeaways_list(
-        stored_takeaways,
-        summary=summary,
-        content="",
-        max_items=4,
-    )
-    return summary, takeaways
-
-
-def _clear_brief_memory_cache(article_id: Any) -> None:
-    """Invalidate per-article localized brief entries in `_MEMORY_CACHE`."""
-    sid = str(article_id)
-    for k in list(_MEMORY_CACHE._store.keys()):
-        if len(k) >= 2 and k[0] == "brief" and k[1] == sid:
-            _MEMORY_CACHE._store.pop(k, None)
-
-
-def _clear_db_news_cache_for_state(db: Session, state: str) -> None:
-    """Clear persisted `news_cache` rows affected by an article update (non-fatal)."""
-    try:
-        if not state or state == CENTRAL_STATE_LABEL:
-            db.query(models.NewsCache).filter(
-                models.NewsCache.state.like("v3:%")
-            ).delete(synchronize_session=False)
-        else:
-            db.query(models.NewsCache).filter(
-                models.NewsCache.state.like(f"v3:{state}%")
-            ).delete(synchronize_session=False)
-        db.commit()
-    except Exception:
-        db.rollback()
-
-
-async def get_or_generate_article_brief(
-    db: Session,
-    article_id: Any,
-    lang: str = "en",
-) -> Optional[Dict[str, Any]]:
-    """
-    Look up an article in `agri_news_articles` by `id` (int) or `url_hash` (str),
-    reuse its stored English brief if already rich, or fetch the publisher body and
-    generate + persist a Gemini Farmer Brief in Neon. Localizes into `lang` with
-    strict-timeout fallback to English.
-    """
-    norm_lang = normalize_news_lang(lang)
-    id_str = str(article_id).strip()
-    if not id_str:
-        return None
-
-    row: Optional[models.AgriNewsArticle] = None
-    if id_str.isdigit():
-        row = (
-            db.query(models.AgriNewsArticle)
-            .filter(models.AgriNewsArticle.id == int(id_str))
-            .first()
-        )
-    if row is None:
-        row = (
-            db.query(models.AgriNewsArticle)
-            .filter(models.AgriNewsArticle.url_hash == id_str)
-            .first()
-        )
-    if row is None:
-        return None
-
-    try:
-        stored_takeaways = json.loads(row.key_takeaways_json) if row.key_takeaways_json else []
-        if not isinstance(stored_takeaways, list):
-            stored_takeaways = []
-    except Exception:
-        stored_takeaways = []
-    stored_takeaways = [str(t).strip() for t in stored_takeaways if str(t).strip()]
-
-    en_cats = {c["id"]: c for c in get_localized_categories("en")}
-    cid = max(1, min(9, int(row.topic or 1)))
-    cat_name_en = en_cats[cid]["name"]
-    row_state = (row.state or "").strip() or CENTRAL_STATE_LABEL
-    row_scope = "central" if row_state == CENTRAL_STATE_LABEL else "state"
-
-    if not _needs_brief_enrichment(row.summary, stored_takeaways):
-        en_summary = row.summary
-        en_takeaways = _clean_takeaways_list(stored_takeaways, summary=en_summary, max_items=4)
-        if len(en_takeaways) < 3:
-            en_takeaways = stored_takeaways[:4]
-        enriched = True
-    else:
-        generated: Optional[Tuple[str, List[str]]] = None
-        if HAS_GENAI_SDK and config.has_gemini():
-            body_text = await _fetch_article_body_text(row.source_url)
-            generated = await _generate_farmer_brief_via_gemini(
-                title=row.title,
-                article_text=body_text or row.summary,
-                state=row_state,
-                category_name=cat_name_en,
-                source=row.source,
-            )
-
-        if generated:
-            en_summary, en_takeaways = generated
-            row.summary = en_summary
-            row.key_takeaways_json = json.dumps(en_takeaways, ensure_ascii=False)
-            db.commit()
-            _clear_memory_cache_for_states({row_state})
-            _clear_brief_memory_cache(row.id)
-            _clear_db_news_cache_for_state(db, row_state)
-            enriched = True
-        else:
-            en_summary, en_takeaways = _clean_fallback_brief(
-                row.title,
-                row.summary,
-                stored_takeaways,
-                row.source,
-                cat_name_en,
-            )
-            enriched = False
-
-    brief: Dict[str, Any] = {
-        "id": int(row.id),
-        "title": row.title,
-        "summary": en_summary,
-        "key_takeaways": en_takeaways,
-        "source": row.source,
-        "source_url": row.source_url,
-        "state": row_state,
-        "scope": row_scope,
-        "enriched": enriched,
-    }
-
-    if norm_lang != "en":
-        brief_cache_key = ("brief", str(row.id), norm_lang)
-        cached_brief = _MEMORY_CACHE.get(brief_cache_key)
-        if cached_brief and cached_brief.get("summary"):
-            return {**cached_brief, "enriched": enriched}
-
-        loc_input = [{
-            "id": int(row.id),
-            "title": row.title,
-            "summary": en_summary,
-            "content": "",
-            "key_takeaways": en_takeaways[:4],
-            "voice_query_prompt": f"Tell me more about: {row.title}",
-        }]
-        loc_out = await _localize_articles_via_gemini(loc_input, norm_lang)
-        if loc_out:
-            tr = loc_out[0]
-            translated_title = str(tr.get("title") or row.title).strip()
-            translated_summary = str(tr.get("summary") or en_summary).strip()
-            translated_tks = [str(t).strip() for t in (tr.get("key_takeaways") or en_takeaways) if str(t).strip()][:4]
-            brief = {
-                **brief,
-                "title": translated_title,
-                "summary": translated_summary,
-                "key_takeaways": translated_tks,
-            }
-            if (
-                translated_title != row.title
-                or translated_summary != en_summary
-                or translated_tks != en_takeaways
-            ):
-                _MEMORY_CACHE.set(brief_cache_key, brief)
-
-    return brief
-
-
-async def _batch_enrich_newest_articles(
-    db: Session,
-    *,
-    max_articles: int = 10,
-    timeout_seconds: float = BATCH_ENRICH_TIMEOUT_SECONDS,
-) -> int:
-    """
-    Optionally enrich up to `max_articles` newest un-enriched DB rows in a single
-    batched Gemini JSON call with strict timeout (non-fatal on error).
-    """
-    if not HAS_GENAI_SDK or not config.has_gemini():
-        return 0
-
-    try:
-        rows = (
-            db.query(models.AgriNewsArticle)
-            .order_by(models.AgriNewsArticle.published_at.desc())
-            .limit(40)
-            .all()
-        )
-    except Exception as exc:
-        logger.warning("[AgriNews BatchEnrich] DB query failed: %s", exc)
-        return 0
-
-    targets: List[models.AgriNewsArticle] = []
-    for row in rows:
-        try:
-            tks = json.loads(row.key_takeaways_json) if row.key_takeaways_json else []
-            if not isinstance(tks, list):
-                tks = []
-        except Exception:
-            tks = []
-        if _needs_brief_enrichment(row.summary, tks):
-            targets.append(row)
-        if len(targets) >= max_articles:
-            break
-
-    if not targets:
-        return 0
-
-    en_cats = {c["id"]: c["name"] for c in get_localized_categories("en")}
-    payload = [
-        {
-            "id": int(r.id),
-            "title": r.title,
-            "summary": r.summary,
-            "state": r.state,
-            "topic": en_cats.get(int(r.topic or 1), "Agriculture"),
-        }
-        for r in targets
-    ]
-    prompt = (
-        "You are an Indian agricultural news editor. For each article below, write a clear Farmer Brief.\n"
-        "Use ONLY facts grounded in the headline and summary; do NOT invent numbers or schemes.\n"
-        "Keep `id` exact for every item.\n"
-        "For each item:\n"
-        "- `summary`: 2-3 clear plain-language sentences for Indian farmers (do not repeat the headline verbatim).\n"
-        "- `key_takeaways`: 3-4 concrete, non-redundant farmer bullets (each 40-150 chars) covering key figures/dates, who is affected, and practical action.\n\n"
-        f"INPUT JSON:\n{json.dumps(payload, ensure_ascii=False)}"
-    )
-
-    try:
-        client = genai.Client(
-            api_key=config.GEMINI_API_KEY,
-            http_options=gtypes.HttpOptions(
-                timeout=int(timeout_seconds * 1000),
-                retry_options=gtypes.HttpRetryOptions(attempts=1),
-            ),
-        )
-    except Exception as exc:
-        logger.warning("[AgriNews BatchEnrich] Gemini client init failed: %s", exc)
-        return 0
-
-    async def _call_batch() -> Optional[List[Dict[str, Any]]]:
-        for model_name in TRANSLATION_CANDIDATE_MODELS:
-            try:
-                resp = await asyncio.to_thread(
-                    client.models.generate_content,
-                    model=model_name,
-                    contents=[prompt],
-                    config=gtypes.GenerateContentConfig(
-                        system_instruction=(
-                            "Produce concise, farmer-friendly JSON briefs with identical item IDs."
-                        ),
-                        response_mime_type="application/json",
-                        response_schema=_BatchBriefOutput,
-                        max_output_tokens=5000,
-                    ),
-                )
-                raw_text = (resp.text or "").strip()
-                if not raw_text:
-                    continue
-                parsed = json.loads(raw_text)
-                items = parsed.get("items") if isinstance(parsed, dict) else None
-                if isinstance(items, list) and items:
-                    return items
-            except Exception as exc:
-                logger.warning("[AgriNews BatchEnrich] Model %s failed: %s", model_name, exc)
-                continue
-        return None
-
-    try:
-        items = await asyncio.wait_for(_call_batch(), timeout=timeout_seconds)
-        if not items:
-            return 0
-        by_id = {int(it["id"]): it for it in items if isinstance(it, dict) and "id" in it}
-        enriched_count = 0
-        touched_states: set[str] = set()
-        for row in targets:
-            it = by_id.get(int(row.id))
-            if not it:
-                continue
-            validated = _validate_brief_fields(
-                row.title,
-                it.get("summary"),
-                it.get("key_takeaways"),
-            )
-            if not validated:
-                continue
-            new_summary, new_takeaways = validated
-            row.summary = new_summary
-            row.key_takeaways_json = json.dumps(new_takeaways, ensure_ascii=False)
-            touched_states.add(row.state)
-            _clear_brief_memory_cache(row.id)
-            enriched_count += 1
-
-        if enriched_count > 0:
-            db.commit()
-            _clear_memory_cache_for_states(touched_states)
-        return enriched_count
-    except Exception as exc:
-        db.rollback()
-        logger.warning("[AgriNews BatchEnrich] Non-fatal batch enrichment failure: %s", exc)
-        return 0
-
     target_lang_name = LANG_DISPLAY_NAMES.get(norm_lang, norm_lang)
     pure_script_rule = language_config.build_pure_script_prompt_rule(norm_lang)
 
@@ -2299,598 +1779,6 @@ async def _batch_enrich_newest_articles(
     except Exception as exc:
         logger.warning("[AgriNews i18n] Failed to init Gemini client: %s", exc)
         return articles
-
-
-# ---------------------------------------------------------------------------
-# On-Demand & Batch Real-Article Farmer Brief Enrichment
-# ---------------------------------------------------------------------------
-
-class _ArticleParagraphParser(HTMLParser):
-    """Safe stdlib HTML <p> text extractor stripping nav, scripts, styles, and ads."""
-
-    _SKIP_TAGS = frozenset({
-        "script", "style", "noscript", "nav", "header", "footer",
-        "aside", "form", "svg", "iframe", "button", "select", "textarea",
-    })
-    _VOID_TAGS = frozenset({
-        "area", "base", "br", "col", "embed", "hr", "img", "input",
-        "link", "meta", "param", "source", "track", "wbr",
-    })
-    _BOILERPLATE_ATTR_RE = re.compile(
-        r"(?:^|[\s_-])(nav|navbar|menu|sidebar|footer|header|advert|adunit|ad-slot|ad-box|"
-        r"promo|related|newsletter|subscribe|paywall|cookie|comment|social|share|breadcrumb)(?:$|[\s_-])",
-        re.IGNORECASE,
-    )
-    _BOILERPLATE_TEXT_RE = re.compile(
-        r"^(?:subscribe|sign up|log in|follow us|read more|also read|advertisement|"
-        r"all rights reserved|copyright\s*©|share this article|click here)",
-        re.IGNORECASE,
-    )
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self._stack: List[Tuple[str, bool]] = []
-        self._skip_depth = 0
-        self._in_p = False
-        self._cur_p: List[str] = []
-        self.paragraphs: List[str] = []
-        self._seen_norms: set[str] = set()
-
-    def _flush_paragraph(self) -> None:
-        if not self._in_p:
-            return
-        text = _WS_RE.sub(" ", "".join(self._cur_p)).strip()
-        if len(text) >= 30 and not self._BOILERPLATE_TEXT_RE.search(text):
-            norm = _normalize_sentence_key(text)
-            if norm and norm not in self._seen_norms:
-                self._seen_norms.add(norm)
-                self.paragraphs.append(text)
-        self._in_p = False
-        self._cur_p = []
-
-    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
-        t = tag.lower()
-        if t in self._VOID_TAGS:
-            return
-        if t == "p" and self._in_p:
-            self._flush_paragraph()
-        attr_map = {k.lower(): (v or "") for k, v in attrs}
-        attr_blob = " ".join([
-            attr_map.get("class", ""),
-            attr_map.get("id", ""),
-            attr_map.get("role", ""),
-        ])
-        is_skip = (
-            t in self._SKIP_TAGS
-            or (
-                t in ("div", "section", "ul", "ol", "p", "span")
-                and bool(self._BOILERPLATE_ATTR_RE.search(attr_blob))
-            )
-        )
-        self._stack.append((t, is_skip))
-        if is_skip:
-            self._skip_depth += 1
-        elif t == "p" and self._skip_depth == 0:
-            self._in_p = True
-            self._cur_p = []
-
-    def handle_endtag(self, tag: str) -> None:
-        t = tag.lower()
-        if t in self._VOID_TAGS:
-            return
-        if t == "p" and self._in_p:
-            self._flush_paragraph()
-        for idx in range(len(self._stack) - 1, -1, -1):
-            if self._stack[idx][0] == t:
-                popped = self._stack[idx:]
-                del self._stack[idx:]
-                for _, was_skip in popped:
-                    if was_skip and self._skip_depth > 0:
-                        self._skip_depth -= 1
-                break
-
-    def handle_data(self, data: str) -> None:
-        if self._in_p and self._skip_depth == 0 and data:
-            self._cur_p.append(data)
-
-
-async def _fetch_article_body_text(
-    source_url: Optional[str],
-    client: Optional[httpx.AsyncClient] = None,
-) -> str:
-    """
-    Fetch up to 120 KB of `source_url` (3.5s timeout), extract clean `<p>` body text
-    stripping nav/scripts/ads, and cap at ~2,500 chars. Returns "" gracefully on
-    timeout, paywall, redirect failure, or non-HTML responses without raising.
-    """
-    if not source_url or not isinstance(source_url, str):
-        return ""
-    cleaned_url = source_url.strip()
-    if not cleaned_url.startswith(("http://", "https://")):
-        return ""
-
-    owns_client = client is None
-    http_client = client or httpx.AsyncClient(follow_redirects=True, headers=HTTP_HEADERS)
-    try:
-        async with http_client.stream(
-            "GET",
-            cleaned_url,
-            timeout=BODY_FETCH_TIMEOUT_SECONDS,
-            headers={
-                "User-Agent": HTTP_HEADERS["User-Agent"],
-                "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
-            },
-        ) as resp:
-            if resp.status_code >= 400:
-                return ""
-            ctype = (resp.headers.get("content-type") or "").lower()
-            if ctype and "html" not in ctype:
-                return ""
-            buf = bytearray()
-            async for chunk in resp.aiter_bytes(chunk_size=8192):
-                buf.extend(chunk)
-                if len(buf) >= BODY_FETCH_MAX_BYTES:
-                    break
-            raw_html = bytes(buf[:BODY_FETCH_MAX_BYTES]).decode("utf-8", errors="ignore")
-            if not raw_html:
-                return ""
-
-        parser = _ArticleParagraphParser()
-        parser.feed(raw_html)
-        parser.close()
-        parser._flush_paragraph()
-
-        if not parser.paragraphs:
-            return ""
-        joined = "\n".join(parser.paragraphs)
-        if len(joined) > BODY_TEXT_MAX_CHARS:
-            joined = joined[: BODY_TEXT_MAX_CHARS - 3].rsplit(" ", 1)[0].rstrip(",;:") + "..."
-        return joined if len(joined) >= 60 else ""
-    except Exception:
-        return ""
-    finally:
-        if owns_client:
-            try:
-                await http_client.aclose()
-            except Exception:
-                pass
-
-
-class _FarmerBriefOutput(BaseModel):
-    summary: str
-    key_takeaways: List[str] = Field(..., min_length=3, max_length=4)
-
-
-class _BatchBriefItem(BaseModel):
-    id: int
-    summary: str
-    key_takeaways: List[str] = Field(..., min_length=3, max_length=4)
-
-
-class _BatchBriefOutput(BaseModel):
-    items: List[_BatchBriefItem]
-
-
-def _validate_brief_fields(
-    title: str,
-    raw_summary: Optional[str],
-    raw_takeaways: Optional[List[str]],
-) -> Optional[Tuple[str, List[str]]]:
-    """Normalize Gemini brief fields and ensure non-redundant substantive takeaways."""
-    summary = clean_html_text(raw_summary or "").strip()
-    if not summary or _is_legacy_placeholder(summary, check_source_prefix=False):
-        return None
-    if _normalize_sentence_key(summary) == _normalize_sentence_key(title):
-        return None
-    takeaways = _clean_takeaways_list(
-        list(raw_takeaways or []),
-        summary=summary,
-        content="",
-        max_items=4,
-    )
-    if _needs_brief_enrichment(summary, takeaways):
-        return None
-    return summary, takeaways
-
-
-async def _generate_farmer_brief_via_gemini(
-    *,
-    title: str,
-    article_text: str,
-    state: str,
-    category_name: str,
-    source: str,
-) -> Optional[Tuple[str, List[str]]]:
-    """Generate a 2-3 sentence summary and 3-4 concrete farmer takeaways via Gemini."""
-    if not HAS_GENAI_SDK or not config.has_gemini():
-        return None
-
-    context_body = (article_text or "").strip()[:BODY_TEXT_MAX_CHARS]
-    prompt = (
-        "You are an expert Indian agricultural news editor writing for farmers.\n"
-        "Summarize the following real news article into a clear, accurate Farmer Brief.\n"
-        "Use ONLY facts grounded in the headline and article text below; do NOT invent figures or eligibility.\n\n"
-        f"Headline: {title}\n"
-        f"State / Scope: {state}\n"
-        f"Topic: {category_name}\n"
-        f"Source: {source}\n"
-        f"Article Text:\n{context_body or title}\n\n"
-        "Strict JSON output requirements:\n"
-        "- `summary`: 2-3 clear, plain-language sentences explaining the news for Indian farmers (do NOT repeat the headline verbatim).\n"
-        "- `key_takeaways`: 3-4 concrete, non-redundant farmer bullet points (each 40-150 characters) covering key figures/₹/dates, who is eligible or affected, and what practical action the farmer should take. Do NOT repeat sentences from `summary`."
-    )
-
-    try:
-        client = genai.Client(
-            api_key=config.GEMINI_API_KEY,
-            http_options=gtypes.HttpOptions(
-                timeout=int(BRIEF_TIMEOUT_SECONDS * 1000),
-                retry_options=gtypes.HttpRetryOptions(attempts=1),
-            ),
-        )
-    except Exception as exc:
-        logger.warning("[AgriNews Brief] Failed to init Gemini client: %s", exc)
-        return None
-
-    async def _run_models() -> Optional[Tuple[str, List[str]]]:
-        for model_name in TRANSLATION_CANDIDATE_MODELS:
-            try:
-                resp = await asyncio.to_thread(
-                    client.models.generate_content,
-                    model=model_name,
-                    contents=[prompt],
-                    config=gtypes.GenerateContentConfig(
-                        system_instruction=(
-                            "You produce concise, farmer-friendly JSON briefs strictly grounded in the input article."
-                        ),
-                        response_mime_type="application/json",
-                        response_schema=_FarmerBriefOutput,
-                        max_output_tokens=1200,
-                    ),
-                )
-                raw_text = (resp.text or "").strip()
-                if not raw_text:
-                    continue
-                parsed = json.loads(raw_text)
-                if not isinstance(parsed, dict):
-                    continue
-                validated = _validate_brief_fields(
-                    title,
-                    parsed.get("summary"),
-                    parsed.get("key_takeaways"),
-                )
-                if validated:
-                    return validated
-            except Exception as exc:
-                logger.warning("[AgriNews Brief] Model %s failed: %s", model_name, exc)
-                continue
-        return None
-
-    try:
-        return await asyncio.wait_for(_run_models(), timeout=BRIEF_TIMEOUT_SECONDS)
-    except Exception as exc:
-        logger.warning("[AgriNews Brief] Timed out or failed: %s", exc)
-        return None
-
-
-def _clean_fallback_brief(
-    title: str,
-    raw_summary: Optional[str],
-    stored_takeaways: List[str],
-    source: str,
-    category_name: str,
-) -> Tuple[str, List[str]]:
-    """Return clean, deduplicated, placeholder-free summary & takeaways when Gemini is unavailable."""
-    base_title, _ = strip_publisher_suffix(title)
-    summary_raw = clean_html_text(raw_summary or "")
-    # Strip any legacy placeholder sentence from stored summary
-    kept_sents = [
-        s.strip()
-        for s in re.split(r"(?<=[.!?])\s+", summary_raw)
-        if s.strip() and not _is_legacy_placeholder(s, check_source_prefix=False)
-    ]
-    summary = " ".join(kept_sents).strip()
-    if not summary or _normalize_sentence_key(summary) == _normalize_sentence_key(base_title):
-        summary = f"{base_title} ({category_name}, {source})."
-
-    takeaways = _clean_takeaways_list(
-        stored_takeaways,
-        summary=summary,
-        content="",
-        max_items=4,
-    )
-    return summary, takeaways
-
-
-def _clear_brief_memory_cache(article_id: Any) -> None:
-    """Invalidate per-article localized brief entries in `_MEMORY_CACHE`."""
-    sid = str(article_id)
-    for k in list(_MEMORY_CACHE._store.keys()):
-        if len(k) >= 2 and k[0] == "brief" and k[1] == sid:
-            _MEMORY_CACHE._store.pop(k, None)
-
-
-def _clear_db_news_cache_for_state(db: Session, state: str) -> None:
-    """Clear persisted `news_cache` rows affected by an article update (non-fatal)."""
-    try:
-        if not state or state == CENTRAL_STATE_LABEL:
-            db.query(models.NewsCache).filter(
-                models.NewsCache.state.like("v3:%")
-            ).delete(synchronize_session=False)
-        else:
-            db.query(models.NewsCache).filter(
-                models.NewsCache.state.like(f"v3:{state}%")
-            ).delete(synchronize_session=False)
-        db.commit()
-    except Exception:
-        db.rollback()
-
-
-async def get_or_generate_article_brief(
-    db: Session,
-    article_id: Any,
-    lang: str = "en",
-) -> Optional[Dict[str, Any]]:
-    """
-    Look up an article in `agri_news_articles` by `id` (int) or `url_hash` (str),
-    reuse its stored English brief if already rich, or fetch the publisher body and
-    generate + persist a Gemini Farmer Brief in Neon. Localizes into `lang` with
-    strict-timeout fallback to English.
-    """
-    norm_lang = normalize_news_lang(lang)
-    id_str = str(article_id).strip()
-    if not id_str:
-        return None
-
-    row: Optional[models.AgriNewsArticle] = None
-    if id_str.isdigit():
-        row = (
-            db.query(models.AgriNewsArticle)
-            .filter(models.AgriNewsArticle.id == int(id_str))
-            .first()
-        )
-    if row is None:
-        row = (
-            db.query(models.AgriNewsArticle)
-            .filter(models.AgriNewsArticle.url_hash == id_str)
-            .first()
-        )
-    if row is None:
-        return None
-
-    try:
-        stored_takeaways = json.loads(row.key_takeaways_json) if row.key_takeaways_json else []
-        if not isinstance(stored_takeaways, list):
-            stored_takeaways = []
-    except Exception:
-        stored_takeaways = []
-    stored_takeaways = [str(t).strip() for t in stored_takeaways if str(t).strip()]
-
-    en_cats = {c["id"]: c for c in get_localized_categories("en")}
-    cid = max(1, min(9, int(row.topic or 1)))
-    cat_name_en = en_cats[cid]["name"]
-    row_state = (row.state or "").strip() or CENTRAL_STATE_LABEL
-    row_scope = "central" if row_state == CENTRAL_STATE_LABEL else "state"
-
-    if not _needs_brief_enrichment(row.summary, stored_takeaways):
-        en_summary = row.summary
-        en_takeaways = _clean_takeaways_list(stored_takeaways, summary=en_summary, max_items=4)
-        if len(en_takeaways) < 3:
-            en_takeaways = stored_takeaways[:4]
-        enriched = True
-    else:
-        generated: Optional[Tuple[str, List[str]]] = None
-        if HAS_GENAI_SDK and config.has_gemini():
-            body_text = await _fetch_article_body_text(row.source_url)
-            generated = await _generate_farmer_brief_via_gemini(
-                title=row.title,
-                article_text=body_text or row.summary,
-                state=row_state,
-                category_name=cat_name_en,
-                source=row.source,
-            )
-
-        if generated:
-            en_summary, en_takeaways = generated
-            row.summary = en_summary
-            row.key_takeaways_json = json.dumps(en_takeaways, ensure_ascii=False)
-            db.commit()
-            _clear_memory_cache_for_states({row_state})
-            _clear_brief_memory_cache(row.id)
-            _clear_db_news_cache_for_state(db, row_state)
-            enriched = True
-        else:
-            en_summary, en_takeaways = _clean_fallback_brief(
-                row.title,
-                row.summary,
-                stored_takeaways,
-                row.source,
-                cat_name_en,
-            )
-            enriched = False
-
-    brief: Dict[str, Any] = {
-        "id": int(row.id),
-        "title": row.title,
-        "summary": en_summary,
-        "key_takeaways": en_takeaways,
-        "source": row.source,
-        "source_url": row.source_url,
-        "state": row_state,
-        "scope": row_scope,
-        "enriched": enriched,
-    }
-
-    if norm_lang != "en":
-        brief_cache_key = ("brief", str(row.id), norm_lang)
-        cached_brief = _MEMORY_CACHE.get(brief_cache_key)
-        if cached_brief and cached_brief.get("summary"):
-            return {**cached_brief, "enriched": enriched}
-
-        loc_input = [{
-            "id": int(row.id),
-            "title": row.title,
-            "summary": en_summary,
-            "content": "",
-            "key_takeaways": en_takeaways[:4],
-            "voice_query_prompt": f"Tell me more about: {row.title}",
-        }]
-        loc_out = await _localize_articles_via_gemini(loc_input, norm_lang)
-        if loc_out:
-            tr = loc_out[0]
-            translated_title = str(tr.get("title") or row.title).strip()
-            translated_summary = str(tr.get("summary") or en_summary).strip()
-            translated_tks = [str(t).strip() for t in (tr.get("key_takeaways") or en_takeaways) if str(t).strip()][:4]
-            brief = {
-                **brief,
-                "title": translated_title,
-                "summary": translated_summary,
-                "key_takeaways": translated_tks,
-            }
-            if (
-                translated_title != row.title
-                or translated_summary != en_summary
-                or translated_tks != en_takeaways
-            ):
-                _MEMORY_CACHE.set(brief_cache_key, brief)
-
-    return brief
-
-
-async def _batch_enrich_newest_articles(
-    db: Session,
-    *,
-    max_articles: int = 10,
-    timeout_seconds: float = BATCH_ENRICH_TIMEOUT_SECONDS,
-) -> int:
-    """
-    Optionally enrich up to `max_articles` newest un-enriched DB rows in a single
-    batched Gemini JSON call with strict timeout (non-fatal on error).
-    """
-    if not HAS_GENAI_SDK or not config.has_gemini():
-        return 0
-
-    try:
-        rows = (
-            db.query(models.AgriNewsArticle)
-            .order_by(models.AgriNewsArticle.published_at.desc())
-            .limit(40)
-            .all()
-        )
-    except Exception as exc:
-        logger.warning("[AgriNews BatchEnrich] DB query failed: %s", exc)
-        return 0
-
-    targets: List[models.AgriNewsArticle] = []
-    for row in rows:
-        try:
-            tks = json.loads(row.key_takeaways_json) if row.key_takeaways_json else []
-            if not isinstance(tks, list):
-                tks = []
-        except Exception:
-            tks = []
-        if _needs_brief_enrichment(row.summary, tks):
-            targets.append(row)
-        if len(targets) >= max_articles:
-            break
-
-    if not targets:
-        return 0
-
-    en_cats = {c["id"]: c["name"] for c in get_localized_categories("en")}
-    payload = [
-        {
-            "id": int(r.id),
-            "title": r.title,
-            "summary": r.summary,
-            "state": r.state,
-            "topic": en_cats.get(int(r.topic or 1), "Agriculture"),
-        }
-        for r in targets
-    ]
-    prompt = (
-        "You are an Indian agricultural news editor. For each article below, write a clear Farmer Brief.\n"
-        "Use ONLY facts grounded in the headline and summary; do NOT invent numbers or schemes.\n"
-        "Keep `id` exact for every item.\n"
-        "For each item:\n"
-        "- `summary`: 2-3 clear plain-language sentences for Indian farmers (do not repeat the headline verbatim).\n"
-        "- `key_takeaways`: 3-4 concrete, non-redundant farmer bullets (each 40-150 chars) covering key figures/dates, who is affected, and practical action.\n\n"
-        f"INPUT JSON:\n{json.dumps(payload, ensure_ascii=False)}"
-    )
-
-    try:
-        client = genai.Client(
-            api_key=config.GEMINI_API_KEY,
-            http_options=gtypes.HttpOptions(
-                timeout=int(timeout_seconds * 1000),
-                retry_options=gtypes.HttpRetryOptions(attempts=1),
-            ),
-        )
-    except Exception as exc:
-        logger.warning("[AgriNews BatchEnrich] Gemini client init failed: %s", exc)
-        return 0
-
-    async def _call_batch() -> Optional[List[Dict[str, Any]]]:
-        for model_name in TRANSLATION_CANDIDATE_MODELS:
-            try:
-                resp = await asyncio.to_thread(
-                    client.models.generate_content,
-                    model=model_name,
-                    contents=[prompt],
-                    config=gtypes.GenerateContentConfig(
-                        system_instruction=(
-                            "Produce concise, farmer-friendly JSON briefs with identical item IDs."
-                        ),
-                        response_mime_type="application/json",
-                        response_schema=_BatchBriefOutput,
-                        max_output_tokens=5000,
-                    ),
-                )
-                raw_text = (resp.text or "").strip()
-                if not raw_text:
-                    continue
-                parsed = json.loads(raw_text)
-                items = parsed.get("items") if isinstance(parsed, dict) else None
-                if isinstance(items, list) and items:
-                    return items
-            except Exception as exc:
-                logger.warning("[AgriNews BatchEnrich] Model %s failed: %s", model_name, exc)
-                continue
-        return None
-
-    try:
-        items = await asyncio.wait_for(_call_batch(), timeout=timeout_seconds)
-        if not items:
-            return 0
-        by_id = {int(it["id"]): it for it in items if isinstance(it, dict) and "id" in it}
-        enriched_count = 0
-        touched_states: set[str] = set()
-        for row in targets:
-            it = by_id.get(int(row.id))
-            if not it:
-                continue
-            validated = _validate_brief_fields(
-                row.title,
-                it.get("summary"),
-                it.get("key_takeaways"),
-            )
-            if not validated:
-                continue
-            new_summary, new_takeaways = validated
-            row.summary = new_summary
-            row.key_takeaways_json = json.dumps(new_takeaways, ensure_ascii=False)
-            touched_states.add(row.state)
-            _clear_brief_memory_cache(row.id)
-            enriched_count += 1
-
-        if enriched_count > 0:
-            db.commit()
-            _clear_memory_cache_for_states(touched_states)
-        return enriched_count
-    except Exception as exc:
-        db.rollback()
-        logger.warning("[AgriNews BatchEnrich] Non-fatal batch enrichment failure: %s", exc)
-        return 0
 
     for model_name in TRANSLATION_CANDIDATE_MODELS:
         try:
@@ -3396,24 +2284,61 @@ async def get_or_generate_article_brief(
     return brief
 
 
-async def _batch_enrich_newest_articles(
+def _parse_batch_brief_response(raw_text: str) -> Dict[int, Dict[str, Any]]:
+    """
+    Parse Gemini JSON output in `{ "<id>": { "summary": ..., "key_takeaways": [...] } }`
+    shape (also tolerating `{"items": [...]}` or markdown fences).
+    """
+    cleaned = (raw_text or "").strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    if not cleaned:
+        return {}
+    parsed = json.loads(cleaned)
+    out: Dict[int, Dict[str, Any]] = {}
+    if isinstance(parsed, dict):
+        if isinstance(parsed.get("items"), list):
+            for it in parsed["items"]:
+                if isinstance(it, dict) and "id" in it:
+                    try:
+                        out[int(it["id"])] = it
+                    except Exception:
+                        continue
+            if out:
+                return out
+        for k, v in parsed.items():
+            if isinstance(v, dict):
+                try:
+                    out[int(k)] = v
+                except Exception:
+                    continue
+    return out
+
+
+async def enrich_unenriched_articles_in_db(
     db: Session,
-    *,
-    max_articles: int = 10,
-    timeout_seconds: float = BATCH_ENRICH_TIMEOUT_SECONDS,
+    limit: int = 60,
+    batch_size: int = 10,
 ) -> int:
     """
-    Optionally enrich up to `max_articles` newest un-enriched DB rows in a single
-    batched Gemini JSON call with strict timeout (non-fatal on error).
+    Select up to `limit` newest `AgriNewsArticle` rows needing enrichment,
+    send them to Gemini in chunks of `batch_size` (20s timeout per chunk,
+    non-fatal if a chunk fails) asking for strict JSON `{id: {summary, key_takeaways}}`,
+    commit each chunk to Neon, and clear the in-memory news cache.
     """
     if not HAS_GENAI_SDK or not config.has_gemini():
         return 0
+
+    eff_limit = max(1, int(limit))
+    eff_batch = max(1, int(batch_size))
+    scan_limit = max(eff_limit * 4, 300)
 
     try:
         rows = (
             db.query(models.AgriNewsArticle)
             .order_by(models.AgriNewsArticle.published_at.desc())
-            .limit(40)
+            .limit(scan_limit)
             .all()
         )
     except Exception as exc:
@@ -3430,38 +2355,17 @@ async def _batch_enrich_newest_articles(
             tks = []
         if _needs_brief_enrichment(row.summary, tks):
             targets.append(row)
-        if len(targets) >= max_articles:
+        if len(targets) >= eff_limit:
             break
 
     if not targets:
         return 0
 
-    en_cats = {c["id"]: c["name"] for c in get_localized_categories("en")}
-    payload = [
-        {
-            "id": int(r.id),
-            "title": r.title,
-            "summary": r.summary,
-            "state": r.state,
-            "topic": en_cats.get(int(r.topic or 1), "Agriculture"),
-        }
-        for r in targets
-    ]
-    prompt = (
-        "You are an Indian agricultural news editor. For each article below, write a clear Farmer Brief.\n"
-        "Use ONLY facts grounded in the headline and summary; do NOT invent numbers or schemes.\n"
-        "Keep `id` exact for every item.\n"
-        "For each item:\n"
-        "- `summary`: 2-3 clear plain-language sentences for Indian farmers (do not repeat the headline verbatim).\n"
-        "- `key_takeaways`: 3-4 concrete, non-redundant farmer bullets (each 40-150 chars) covering key figures/dates, who is affected, and practical action.\n\n"
-        f"INPUT JSON:\n{json.dumps(payload, ensure_ascii=False)}"
-    )
-
     try:
         client = genai.Client(
             api_key=config.GEMINI_API_KEY,
             http_options=gtypes.HttpOptions(
-                timeout=int(timeout_seconds * 1000),
+                timeout=int(ENRICH_CHUNK_TIMEOUT_SECONDS * 1000),
                 retry_options=gtypes.HttpRetryOptions(attempts=1),
             ),
         )
@@ -3469,67 +2373,107 @@ async def _batch_enrich_newest_articles(
         logger.warning("[AgriNews BatchEnrich] Gemini client init failed: %s", exc)
         return 0
 
-    async def _call_batch() -> Optional[List[Dict[str, Any]]]:
-        for model_name in TRANSLATION_CANDIDATE_MODELS:
-            try:
-                resp = await asyncio.to_thread(
-                    client.models.generate_content,
-                    model=model_name,
-                    contents=[prompt],
-                    config=gtypes.GenerateContentConfig(
-                        system_instruction=(
-                            "Produce concise, farmer-friendly JSON briefs with identical item IDs."
+    en_cats = {c["id"]: c["name"] for c in get_localized_categories("en")}
+    total_enriched = 0
+
+    for idx in range(0, len(targets), eff_batch):
+        chunk = targets[idx : idx + eff_batch]
+        payload = [
+            {
+                "id": int(r.id),
+                "title": r.title,
+                "summary": r.summary,
+                "state": r.state,
+                "topic": en_cats.get(int(r.topic or 1), "Agriculture"),
+                "source": r.source,
+            }
+            for r in chunk
+        ]
+        prompt = (
+            "You are an Indian agricultural news editor. For each article below, write a clear Farmer Brief.\n"
+            "Use ONLY facts grounded in the headline and summary; do NOT invent numbers, dates, or schemes.\n"
+            "Return STRICT JSON as an object mapping each article `id` (as a string key) to an object with `summary` and `key_takeaways`:\n"
+            '{\n  "123": {\n    "summary": "2-3 plain-language sentences for Indian farmers (do not repeat headline verbatim).",\n    "key_takeaways": ["Concrete bullet 1 (>35 chars)", "Concrete bullet 2 (>35 chars)", "Concrete bullet 3 (>35 chars)"]\n  }\n}\n\n'
+            "Rules per article:\n"
+            "- `summary`: 2-3 clear plain-language sentences for Indian farmers.\n"
+            "- `key_takeaways`: exactly 3 concrete, non-redundant farmer bullets (each 40-150 chars) covering key figures/rates/dates, who is eligible/affected, and practical action.\n\n"
+            f"ARTICLES:\n{json.dumps(payload, ensure_ascii=False)}"
+        )
+
+        async def _call_chunk() -> Dict[int, Dict[str, Any]]:
+            for model_name in TRANSLATION_CANDIDATE_MODELS:
+                try:
+                    resp = await asyncio.to_thread(
+                        client.models.generate_content,
+                        model=model_name,
+                        contents=[prompt],
+                        config=gtypes.GenerateContentConfig(
+                            system_instruction=(
+                                "Output strictly valid JSON mapping each article ID string to {summary, key_takeaways}."
+                            ),
+                            response_mime_type="application/json",
+                            max_output_tokens=4500,
                         ),
-                        response_mime_type="application/json",
-                        response_schema=_BatchBriefOutput,
-                        max_output_tokens=5000,
-                    ),
-                )
-                raw_text = (resp.text or "").strip()
-                if not raw_text:
+                    )
+                    by_id = _parse_batch_brief_response(resp.text or "")
+                    if by_id:
+                        return by_id
+                except Exception as exc:
+                    logger.warning("[AgriNews BatchEnrich] Chunk model %s failed: %s", model_name, exc)
                     continue
-                parsed = json.loads(raw_text)
-                items = parsed.get("items") if isinstance(parsed, dict) else None
-                if isinstance(items, list) and items:
-                    return items
-            except Exception as exc:
-                logger.warning("[AgriNews BatchEnrich] Model %s failed: %s", model_name, exc)
-                continue
-        return None
+            return {}
 
-    try:
-        items = await asyncio.wait_for(_call_batch(), timeout=timeout_seconds)
-        if not items:
-            return 0
-        by_id = {int(it["id"]): it for it in items if isinstance(it, dict) and "id" in it}
-        enriched_count = 0
-        touched_states: set[str] = set()
-        for row in targets:
-            it = by_id.get(int(row.id))
-            if not it:
+        try:
+            by_id = await asyncio.wait_for(_call_chunk(), timeout=ENRICH_CHUNK_TIMEOUT_SECONDS)
+            if not by_id:
                 continue
-            validated = _validate_brief_fields(
-                row.title,
-                it.get("summary"),
-                it.get("key_takeaways"),
-            )
-            if not validated:
-                continue
-            new_summary, new_takeaways = validated
-            row.summary = new_summary
-            row.key_takeaways_json = json.dumps(new_takeaways, ensure_ascii=False)
-            touched_states.add(row.state)
-            _clear_brief_memory_cache(row.id)
-            enriched_count += 1
 
-        if enriched_count > 0:
-            db.commit()
-            _clear_memory_cache_for_states(touched_states)
-        return enriched_count
-    except Exception as exc:
-        db.rollback()
-        logger.warning("[AgriNews BatchEnrich] Non-fatal batch enrichment failure: %s", exc)
-        return 0
+            chunk_enriched = 0
+            touched_states: set[str] = set()
+            for row in chunk:
+                it = by_id.get(int(row.id))
+                if not it:
+                    continue
+                validated = _validate_brief_fields(
+                    row.title,
+                    it.get("summary"),
+                    it.get("key_takeaways"),
+                )
+                if not validated:
+                    continue
+                new_summary, new_takeaways = validated
+                row.summary = new_summary
+                row.key_takeaways_json = json.dumps(new_takeaways, ensure_ascii=False)
+                touched_states.add(row.state)
+                _clear_brief_memory_cache(row.id)
+                chunk_enriched += 1
+
+            if chunk_enriched > 0:
+                db.commit()
+                _clear_memory_cache_for_states(touched_states)
+                for st in touched_states:
+                    _clear_db_news_cache_for_state(db, st)
+                total_enriched += chunk_enriched
+        except Exception as exc:
+            db.rollback()
+            logger.warning("[AgriNews BatchEnrich] Non-fatal chunk failure: %s", exc)
+            continue
+
+    return total_enriched
+
+
+async def _batch_enrich_newest_articles(
+    db: Session,
+    *,
+    max_articles: int = 10,
+    timeout_seconds: float = BATCH_ENRICH_TIMEOUT_SECONDS,
+) -> int:
+    """Backward-compatible wrapper around `enrich_unenriched_articles_in_db`."""
+    return await enrich_unenriched_articles_in_db(
+        db,
+        limit=max_articles,
+        batch_size=max_articles,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -3655,12 +2599,16 @@ def apply_fallback_images_to_articles(
             minutes = int(item.get("read_time_minutes") or 3)
             item["read_time_minutes"] = minutes
             item["read_time"] = format_read_time(minutes, norm)
+        cat_name_for_sanitize = str(item.get("category_name") or cats_by_id[cid]["name"])
+        raw_sum_before = item.get("summary")
+        raw_tks_before = item.get("key_takeaways")
+        _sanitize_article_brief_fields(item, category_name=cat_name_for_sanitize)
         if not item.get("is_live"):
             item["needs_brief"] = False
         elif "needs_brief" not in item:
-            item["needs_brief"] = _needs_brief_enrichment(
-                item.get("summary"),
-                item.get("key_takeaways"),
+            item["needs_brief"] = (
+                _needs_brief_enrichment(raw_sum_before, raw_tks_before)
+                or _needs_brief_enrichment(item.get("summary"), item.get("key_takeaways"))
             )
         out.append(item)
     return out
@@ -3959,7 +2907,8 @@ def load_agri_news_from_db(
         row_state = (row.state or "").strip() or CENTRAL_STATE_LABEL
         row_scope = "central" if row_state == CENTRAL_STATE_LABEL else "state"
 
-        articles.append({
+        raw_needs_brief = _needs_brief_enrichment(row.summary, takeaways)
+        record = {
             "id": int(row.id),
             "topic": cid,
             "category_id": cid,
@@ -3981,606 +2930,19 @@ def load_agri_news_from_db(
             "image_url": img_url,
             "fallback_image_url": fallback_img,
             "key_takeaways": takeaways[:4],
-            "needs_brief": _needs_brief_enrichment(row.summary, takeaways),
             "voice_query_prompt": f"Tell me more about: {row.title}",
             "is_live": True,
             "state": row_state,
             "scope": row_scope,
-        })
+        }
+        _sanitize_article_brief_fields(record, category_name=cat["name"])
+        record["needs_brief"] = raw_needs_brief or _needs_brief_enrichment(
+            record["summary"],
+            record["key_takeaways"],
+        )
+        articles.append(record)
 
     return articles
-
-
-# ---------------------------------------------------------------------------
-# On-Demand & Batch Real-Article Farmer Brief Enrichment
-# ---------------------------------------------------------------------------
-
-class _ArticleParagraphParser(HTMLParser):
-    """Safe stdlib HTML <p> text extractor stripping nav, scripts, styles, and ads."""
-
-    _SKIP_TAGS = frozenset({
-        "script", "style", "noscript", "nav", "header", "footer",
-        "aside", "form", "svg", "iframe", "button", "select", "textarea",
-    })
-    _VOID_TAGS = frozenset({
-        "area", "base", "br", "col", "embed", "hr", "img", "input",
-        "link", "meta", "param", "source", "track", "wbr",
-    })
-    _BOILERPLATE_ATTR_RE = re.compile(
-        r"(?:^|[\s_-])(nav|navbar|menu|sidebar|footer|header|advert|adunit|ad-slot|ad-box|"
-        r"promo|related|newsletter|subscribe|paywall|cookie|comment|social|share|breadcrumb)(?:$|[\s_-])",
-        re.IGNORECASE,
-    )
-    _BOILERPLATE_TEXT_RE = re.compile(
-        r"^(?:subscribe|sign up|log in|follow us|read more|also read|advertisement|"
-        r"all rights reserved|copyright\s*©|share this article|click here)",
-        re.IGNORECASE,
-    )
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self._stack: List[Tuple[str, bool]] = []
-        self._skip_depth = 0
-        self._in_p = False
-        self._cur_p: List[str] = []
-        self.paragraphs: List[str] = []
-        self._seen_norms: set[str] = set()
-
-    def _flush_paragraph(self) -> None:
-        if not self._in_p:
-            return
-        text = _WS_RE.sub(" ", "".join(self._cur_p)).strip()
-        if len(text) >= 30 and not self._BOILERPLATE_TEXT_RE.search(text):
-            norm = _normalize_sentence_key(text)
-            if norm and norm not in self._seen_norms:
-                self._seen_norms.add(norm)
-                self.paragraphs.append(text)
-        self._in_p = False
-        self._cur_p = []
-
-    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
-        t = tag.lower()
-        if t in self._VOID_TAGS:
-            return
-        if t == "p" and self._in_p:
-            self._flush_paragraph()
-        attr_map = {k.lower(): (v or "") for k, v in attrs}
-        attr_blob = " ".join([
-            attr_map.get("class", ""),
-            attr_map.get("id", ""),
-            attr_map.get("role", ""),
-        ])
-        is_skip = (
-            t in self._SKIP_TAGS
-            or (
-                t in ("div", "section", "ul", "ol", "p", "span")
-                and bool(self._BOILERPLATE_ATTR_RE.search(attr_blob))
-            )
-        )
-        self._stack.append((t, is_skip))
-        if is_skip:
-            self._skip_depth += 1
-        elif t == "p" and self._skip_depth == 0:
-            self._in_p = True
-            self._cur_p = []
-
-    def handle_endtag(self, tag: str) -> None:
-        t = tag.lower()
-        if t in self._VOID_TAGS:
-            return
-        if t == "p" and self._in_p:
-            self._flush_paragraph()
-        for idx in range(len(self._stack) - 1, -1, -1):
-            if self._stack[idx][0] == t:
-                popped = self._stack[idx:]
-                del self._stack[idx:]
-                for _, was_skip in popped:
-                    if was_skip and self._skip_depth > 0:
-                        self._skip_depth -= 1
-                break
-
-    def handle_data(self, data: str) -> None:
-        if self._in_p and self._skip_depth == 0 and data:
-            self._cur_p.append(data)
-
-
-async def _fetch_article_body_text(
-    source_url: Optional[str],
-    client: Optional[httpx.AsyncClient] = None,
-) -> str:
-    """
-    Fetch up to 120 KB of `source_url` (3.5s timeout), extract clean `<p>` body text
-    stripping nav/scripts/ads, and cap at ~2,500 chars. Returns "" gracefully on
-    timeout, paywall, redirect failure, or non-HTML responses without raising.
-    """
-    if not source_url or not isinstance(source_url, str):
-        return ""
-    cleaned_url = source_url.strip()
-    if not cleaned_url.startswith(("http://", "https://")):
-        return ""
-
-    owns_client = client is None
-    http_client = client or httpx.AsyncClient(follow_redirects=True, headers=HTTP_HEADERS)
-    try:
-        async with http_client.stream(
-            "GET",
-            cleaned_url,
-            timeout=BODY_FETCH_TIMEOUT_SECONDS,
-            headers={
-                "User-Agent": HTTP_HEADERS["User-Agent"],
-                "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
-            },
-        ) as resp:
-            if resp.status_code >= 400:
-                return ""
-            ctype = (resp.headers.get("content-type") or "").lower()
-            if ctype and "html" not in ctype:
-                return ""
-            buf = bytearray()
-            async for chunk in resp.aiter_bytes(chunk_size=8192):
-                buf.extend(chunk)
-                if len(buf) >= BODY_FETCH_MAX_BYTES:
-                    break
-            raw_html = bytes(buf[:BODY_FETCH_MAX_BYTES]).decode("utf-8", errors="ignore")
-            if not raw_html:
-                return ""
-
-        parser = _ArticleParagraphParser()
-        parser.feed(raw_html)
-        parser.close()
-        parser._flush_paragraph()
-
-        if not parser.paragraphs:
-            return ""
-        joined = "\n".join(parser.paragraphs)
-        if len(joined) > BODY_TEXT_MAX_CHARS:
-            joined = joined[: BODY_TEXT_MAX_CHARS - 3].rsplit(" ", 1)[0].rstrip(",;:") + "..."
-        return joined if len(joined) >= 60 else ""
-    except Exception:
-        return ""
-    finally:
-        if owns_client:
-            try:
-                await http_client.aclose()
-            except Exception:
-                pass
-
-
-class _FarmerBriefOutput(BaseModel):
-    summary: str
-    key_takeaways: List[str] = Field(..., min_length=3, max_length=4)
-
-
-class _BatchBriefItem(BaseModel):
-    id: int
-    summary: str
-    key_takeaways: List[str] = Field(..., min_length=3, max_length=4)
-
-
-class _BatchBriefOutput(BaseModel):
-    items: List[_BatchBriefItem]
-
-
-def _validate_brief_fields(
-    title: str,
-    raw_summary: Optional[str],
-    raw_takeaways: Optional[List[str]],
-) -> Optional[Tuple[str, List[str]]]:
-    """Normalize Gemini brief fields and ensure non-redundant substantive takeaways."""
-    summary = clean_html_text(raw_summary or "").strip()
-    if not summary or _is_legacy_placeholder(summary, check_source_prefix=False):
-        return None
-    if _normalize_sentence_key(summary) == _normalize_sentence_key(title):
-        return None
-    takeaways = _clean_takeaways_list(
-        list(raw_takeaways or []),
-        summary=summary,
-        content="",
-        max_items=4,
-    )
-    if _needs_brief_enrichment(summary, takeaways):
-        return None
-    return summary, takeaways
-
-
-async def _generate_farmer_brief_via_gemini(
-    *,
-    title: str,
-    article_text: str,
-    state: str,
-    category_name: str,
-    source: str,
-) -> Optional[Tuple[str, List[str]]]:
-    """Generate a 2-3 sentence summary and 3-4 concrete farmer takeaways via Gemini."""
-    if not HAS_GENAI_SDK or not config.has_gemini():
-        return None
-
-    context_body = (article_text or "").strip()[:BODY_TEXT_MAX_CHARS]
-    prompt = (
-        "You are an expert Indian agricultural news editor writing for farmers.\n"
-        "Summarize the following real news article into a clear, accurate Farmer Brief.\n"
-        "Use ONLY facts grounded in the headline and article text below; do NOT invent figures or eligibility.\n\n"
-        f"Headline: {title}\n"
-        f"State / Scope: {state}\n"
-        f"Topic: {category_name}\n"
-        f"Source: {source}\n"
-        f"Article Text:\n{context_body or title}\n\n"
-        "Strict JSON output requirements:\n"
-        "- `summary`: 2-3 clear, plain-language sentences explaining the news for Indian farmers (do NOT repeat the headline verbatim).\n"
-        "- `key_takeaways`: 3-4 concrete, non-redundant farmer bullet points (each 40-150 characters) covering key figures/₹/dates, who is eligible or affected, and what practical action the farmer should take. Do NOT repeat sentences from `summary`."
-    )
-
-    try:
-        client = genai.Client(
-            api_key=config.GEMINI_API_KEY,
-            http_options=gtypes.HttpOptions(
-                timeout=int(BRIEF_TIMEOUT_SECONDS * 1000),
-                retry_options=gtypes.HttpRetryOptions(attempts=1),
-            ),
-        )
-    except Exception as exc:
-        logger.warning("[AgriNews Brief] Failed to init Gemini client: %s", exc)
-        return None
-
-    async def _run_models() -> Optional[Tuple[str, List[str]]]:
-        for model_name in TRANSLATION_CANDIDATE_MODELS:
-            try:
-                resp = await asyncio.to_thread(
-                    client.models.generate_content,
-                    model=model_name,
-                    contents=[prompt],
-                    config=gtypes.GenerateContentConfig(
-                        system_instruction=(
-                            "You produce concise, farmer-friendly JSON briefs strictly grounded in the input article."
-                        ),
-                        response_mime_type="application/json",
-                        response_schema=_FarmerBriefOutput,
-                        max_output_tokens=1200,
-                    ),
-                )
-                raw_text = (resp.text or "").strip()
-                if not raw_text:
-                    continue
-                parsed = json.loads(raw_text)
-                if not isinstance(parsed, dict):
-                    continue
-                validated = _validate_brief_fields(
-                    title,
-                    parsed.get("summary"),
-                    parsed.get("key_takeaways"),
-                )
-                if validated:
-                    return validated
-            except Exception as exc:
-                logger.warning("[AgriNews Brief] Model %s failed: %s", model_name, exc)
-                continue
-        return None
-
-    try:
-        return await asyncio.wait_for(_run_models(), timeout=BRIEF_TIMEOUT_SECONDS)
-    except Exception as exc:
-        logger.warning("[AgriNews Brief] Timed out or failed: %s", exc)
-        return None
-
-
-def _clean_fallback_brief(
-    title: str,
-    raw_summary: Optional[str],
-    stored_takeaways: List[str],
-    source: str,
-    category_name: str,
-) -> Tuple[str, List[str]]:
-    """Return clean, deduplicated, placeholder-free summary & takeaways when Gemini is unavailable."""
-    base_title, _ = strip_publisher_suffix(title)
-    summary_raw = clean_html_text(raw_summary or "")
-    # Strip any legacy placeholder sentence from stored summary
-    kept_sents = [
-        s.strip()
-        for s in re.split(r"(?<=[.!?])\s+", summary_raw)
-        if s.strip() and not _is_legacy_placeholder(s, check_source_prefix=False)
-    ]
-    summary = " ".join(kept_sents).strip()
-    if not summary or _normalize_sentence_key(summary) == _normalize_sentence_key(base_title):
-        summary = f"{base_title} ({category_name}, {source})."
-
-    takeaways = _clean_takeaways_list(
-        stored_takeaways,
-        summary=summary,
-        content="",
-        max_items=4,
-    )
-    return summary, takeaways
-
-
-def _clear_brief_memory_cache(article_id: Any) -> None:
-    """Invalidate per-article localized brief entries in `_MEMORY_CACHE`."""
-    sid = str(article_id)
-    for k in list(_MEMORY_CACHE._store.keys()):
-        if len(k) >= 2 and k[0] == "brief" and k[1] == sid:
-            _MEMORY_CACHE._store.pop(k, None)
-
-
-def _clear_db_news_cache_for_state(db: Session, state: str) -> None:
-    """Clear persisted `news_cache` rows affected by an article update (non-fatal)."""
-    try:
-        if not state or state == CENTRAL_STATE_LABEL:
-            db.query(models.NewsCache).filter(
-                models.NewsCache.state.like("v3:%")
-            ).delete(synchronize_session=False)
-        else:
-            db.query(models.NewsCache).filter(
-                models.NewsCache.state.like(f"v3:{state}%")
-            ).delete(synchronize_session=False)
-        db.commit()
-    except Exception:
-        db.rollback()
-
-
-async def get_or_generate_article_brief(
-    db: Session,
-    article_id: Any,
-    lang: str = "en",
-) -> Optional[Dict[str, Any]]:
-    """
-    Look up an article in `agri_news_articles` by `id` (int) or `url_hash` (str),
-    reuse its stored English brief if already rich, or fetch the publisher body and
-    generate + persist a Gemini Farmer Brief in Neon. Localizes into `lang` with
-    strict-timeout fallback to English.
-    """
-    norm_lang = normalize_news_lang(lang)
-    id_str = str(article_id).strip()
-    if not id_str:
-        return None
-
-    row: Optional[models.AgriNewsArticle] = None
-    if id_str.isdigit():
-        row = (
-            db.query(models.AgriNewsArticle)
-            .filter(models.AgriNewsArticle.id == int(id_str))
-            .first()
-        )
-    if row is None:
-        row = (
-            db.query(models.AgriNewsArticle)
-            .filter(models.AgriNewsArticle.url_hash == id_str)
-            .first()
-        )
-    if row is None:
-        return None
-
-    try:
-        stored_takeaways = json.loads(row.key_takeaways_json) if row.key_takeaways_json else []
-        if not isinstance(stored_takeaways, list):
-            stored_takeaways = []
-    except Exception:
-        stored_takeaways = []
-    stored_takeaways = [str(t).strip() for t in stored_takeaways if str(t).strip()]
-
-    en_cats = {c["id"]: c for c in get_localized_categories("en")}
-    cid = max(1, min(9, int(row.topic or 1)))
-    cat_name_en = en_cats[cid]["name"]
-    row_state = (row.state or "").strip() or CENTRAL_STATE_LABEL
-    row_scope = "central" if row_state == CENTRAL_STATE_LABEL else "state"
-
-    if not _needs_brief_enrichment(row.summary, stored_takeaways):
-        en_summary = row.summary
-        en_takeaways = _clean_takeaways_list(stored_takeaways, summary=en_summary, max_items=4)
-        if len(en_takeaways) < 3:
-            en_takeaways = stored_takeaways[:4]
-        enriched = True
-    else:
-        generated: Optional[Tuple[str, List[str]]] = None
-        if HAS_GENAI_SDK and config.has_gemini():
-            body_text = await _fetch_article_body_text(row.source_url)
-            generated = await _generate_farmer_brief_via_gemini(
-                title=row.title,
-                article_text=body_text or row.summary,
-                state=row_state,
-                category_name=cat_name_en,
-                source=row.source,
-            )
-
-        if generated:
-            en_summary, en_takeaways = generated
-            row.summary = en_summary
-            row.key_takeaways_json = json.dumps(en_takeaways, ensure_ascii=False)
-            db.commit()
-            _clear_memory_cache_for_states({row_state})
-            _clear_brief_memory_cache(row.id)
-            _clear_db_news_cache_for_state(db, row_state)
-            enriched = True
-        else:
-            en_summary, en_takeaways = _clean_fallback_brief(
-                row.title,
-                row.summary,
-                stored_takeaways,
-                row.source,
-                cat_name_en,
-            )
-            enriched = False
-
-    brief: Dict[str, Any] = {
-        "id": int(row.id),
-        "title": row.title,
-        "summary": en_summary,
-        "key_takeaways": en_takeaways,
-        "source": row.source,
-        "source_url": row.source_url,
-        "state": row_state,
-        "scope": row_scope,
-        "enriched": enriched,
-    }
-
-    if norm_lang != "en":
-        brief_cache_key = ("brief", str(row.id), norm_lang)
-        cached_brief = _MEMORY_CACHE.get(brief_cache_key)
-        if cached_brief and cached_brief.get("summary"):
-            return {**cached_brief, "enriched": enriched}
-
-        loc_input = [{
-            "id": int(row.id),
-            "title": row.title,
-            "summary": en_summary,
-            "content": "",
-            "key_takeaways": en_takeaways[:4],
-            "voice_query_prompt": f"Tell me more about: {row.title}",
-        }]
-        loc_out = await _localize_articles_via_gemini(loc_input, norm_lang)
-        if loc_out:
-            tr = loc_out[0]
-            translated_title = str(tr.get("title") or row.title).strip()
-            translated_summary = str(tr.get("summary") or en_summary).strip()
-            translated_tks = [str(t).strip() for t in (tr.get("key_takeaways") or en_takeaways) if str(t).strip()][:4]
-            brief = {
-                **brief,
-                "title": translated_title,
-                "summary": translated_summary,
-                "key_takeaways": translated_tks,
-            }
-            if (
-                translated_title != row.title
-                or translated_summary != en_summary
-                or translated_tks != en_takeaways
-            ):
-                _MEMORY_CACHE.set(brief_cache_key, brief)
-
-    return brief
-
-
-async def _batch_enrich_newest_articles(
-    db: Session,
-    *,
-    max_articles: int = 10,
-    timeout_seconds: float = BATCH_ENRICH_TIMEOUT_SECONDS,
-) -> int:
-    """
-    Optionally enrich up to `max_articles` newest un-enriched DB rows in a single
-    batched Gemini JSON call with strict timeout (non-fatal on error).
-    """
-    if not HAS_GENAI_SDK or not config.has_gemini():
-        return 0
-
-    try:
-        rows = (
-            db.query(models.AgriNewsArticle)
-            .order_by(models.AgriNewsArticle.published_at.desc())
-            .limit(40)
-            .all()
-        )
-    except Exception as exc:
-        logger.warning("[AgriNews BatchEnrich] DB query failed: %s", exc)
-        return 0
-
-    targets: List[models.AgriNewsArticle] = []
-    for row in rows:
-        try:
-            tks = json.loads(row.key_takeaways_json) if row.key_takeaways_json else []
-            if not isinstance(tks, list):
-                tks = []
-        except Exception:
-            tks = []
-        if _needs_brief_enrichment(row.summary, tks):
-            targets.append(row)
-        if len(targets) >= max_articles:
-            break
-
-    if not targets:
-        return 0
-
-    en_cats = {c["id"]: c["name"] for c in get_localized_categories("en")}
-    payload = [
-        {
-            "id": int(r.id),
-            "title": r.title,
-            "summary": r.summary,
-            "state": r.state,
-            "topic": en_cats.get(int(r.topic or 1), "Agriculture"),
-        }
-        for r in targets
-    ]
-    prompt = (
-        "You are an Indian agricultural news editor. For each article below, write a clear Farmer Brief.\n"
-        "Use ONLY facts grounded in the headline and summary; do NOT invent numbers or schemes.\n"
-        "Keep `id` exact for every item.\n"
-        "For each item:\n"
-        "- `summary`: 2-3 clear plain-language sentences for Indian farmers (do not repeat the headline verbatim).\n"
-        "- `key_takeaways`: 3-4 concrete, non-redundant farmer bullets (each 40-150 chars) covering key figures/dates, who is affected, and practical action.\n\n"
-        f"INPUT JSON:\n{json.dumps(payload, ensure_ascii=False)}"
-    )
-
-    try:
-        client = genai.Client(
-            api_key=config.GEMINI_API_KEY,
-            http_options=gtypes.HttpOptions(
-                timeout=int(timeout_seconds * 1000),
-                retry_options=gtypes.HttpRetryOptions(attempts=1),
-            ),
-        )
-    except Exception as exc:
-        logger.warning("[AgriNews BatchEnrich] Gemini client init failed: %s", exc)
-        return 0
-
-    async def _call_batch() -> Optional[List[Dict[str, Any]]]:
-        for model_name in TRANSLATION_CANDIDATE_MODELS:
-            try:
-                resp = await asyncio.to_thread(
-                    client.models.generate_content,
-                    model=model_name,
-                    contents=[prompt],
-                    config=gtypes.GenerateContentConfig(
-                        system_instruction=(
-                            "Produce concise, farmer-friendly JSON briefs with identical item IDs."
-                        ),
-                        response_mime_type="application/json",
-                        response_schema=_BatchBriefOutput,
-                        max_output_tokens=5000,
-                    ),
-                )
-                raw_text = (resp.text or "").strip()
-                if not raw_text:
-                    continue
-                parsed = json.loads(raw_text)
-                items = parsed.get("items") if isinstance(parsed, dict) else None
-                if isinstance(items, list) and items:
-                    return items
-            except Exception as exc:
-                logger.warning("[AgriNews BatchEnrich] Model %s failed: %s", model_name, exc)
-                continue
-        return None
-
-    try:
-        items = await asyncio.wait_for(_call_batch(), timeout=timeout_seconds)
-        if not items:
-            return 0
-        by_id = {int(it["id"]): it for it in items if isinstance(it, dict) and "id" in it}
-        enriched_count = 0
-        touched_states: set[str] = set()
-        for row in targets:
-            it = by_id.get(int(row.id))
-            if not it:
-                continue
-            validated = _validate_brief_fields(
-                row.title,
-                it.get("summary"),
-                it.get("key_takeaways"),
-            )
-            if not validated:
-                continue
-            new_summary, new_takeaways = validated
-            row.summary = new_summary
-            row.key_takeaways_json = json.dumps(new_takeaways, ensure_ascii=False)
-            touched_states.add(row.state)
-            _clear_brief_memory_cache(row.id)
-            enriched_count += 1
-
-        if enriched_count > 0:
-            db.commit()
-            _clear_memory_cache_for_states(touched_states)
-        return enriched_count
-    except Exception as exc:
-        db.rollback()
-        logger.warning("[AgriNews BatchEnrich] Non-fatal batch enrichment failure: %s", exc)
-        return 0
 
 
 async def localize_db_articles(
@@ -4593,598 +2955,6 @@ async def localize_db_articles(
     norm_lang = normalize_news_lang(lang)
     if norm_lang == "en" or not articles:
         return articles
-
-
-# ---------------------------------------------------------------------------
-# On-Demand & Batch Real-Article Farmer Brief Enrichment
-# ---------------------------------------------------------------------------
-
-class _ArticleParagraphParser(HTMLParser):
-    """Safe stdlib HTML <p> text extractor stripping nav, scripts, styles, and ads."""
-
-    _SKIP_TAGS = frozenset({
-        "script", "style", "noscript", "nav", "header", "footer",
-        "aside", "form", "svg", "iframe", "button", "select", "textarea",
-    })
-    _VOID_TAGS = frozenset({
-        "area", "base", "br", "col", "embed", "hr", "img", "input",
-        "link", "meta", "param", "source", "track", "wbr",
-    })
-    _BOILERPLATE_ATTR_RE = re.compile(
-        r"(?:^|[\s_-])(nav|navbar|menu|sidebar|footer|header|advert|adunit|ad-slot|ad-box|"
-        r"promo|related|newsletter|subscribe|paywall|cookie|comment|social|share|breadcrumb)(?:$|[\s_-])",
-        re.IGNORECASE,
-    )
-    _BOILERPLATE_TEXT_RE = re.compile(
-        r"^(?:subscribe|sign up|log in|follow us|read more|also read|advertisement|"
-        r"all rights reserved|copyright\s*©|share this article|click here)",
-        re.IGNORECASE,
-    )
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self._stack: List[Tuple[str, bool]] = []
-        self._skip_depth = 0
-        self._in_p = False
-        self._cur_p: List[str] = []
-        self.paragraphs: List[str] = []
-        self._seen_norms: set[str] = set()
-
-    def _flush_paragraph(self) -> None:
-        if not self._in_p:
-            return
-        text = _WS_RE.sub(" ", "".join(self._cur_p)).strip()
-        if len(text) >= 30 and not self._BOILERPLATE_TEXT_RE.search(text):
-            norm = _normalize_sentence_key(text)
-            if norm and norm not in self._seen_norms:
-                self._seen_norms.add(norm)
-                self.paragraphs.append(text)
-        self._in_p = False
-        self._cur_p = []
-
-    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
-        t = tag.lower()
-        if t in self._VOID_TAGS:
-            return
-        if t == "p" and self._in_p:
-            self._flush_paragraph()
-        attr_map = {k.lower(): (v or "") for k, v in attrs}
-        attr_blob = " ".join([
-            attr_map.get("class", ""),
-            attr_map.get("id", ""),
-            attr_map.get("role", ""),
-        ])
-        is_skip = (
-            t in self._SKIP_TAGS
-            or (
-                t in ("div", "section", "ul", "ol", "p", "span")
-                and bool(self._BOILERPLATE_ATTR_RE.search(attr_blob))
-            )
-        )
-        self._stack.append((t, is_skip))
-        if is_skip:
-            self._skip_depth += 1
-        elif t == "p" and self._skip_depth == 0:
-            self._in_p = True
-            self._cur_p = []
-
-    def handle_endtag(self, tag: str) -> None:
-        t = tag.lower()
-        if t in self._VOID_TAGS:
-            return
-        if t == "p" and self._in_p:
-            self._flush_paragraph()
-        for idx in range(len(self._stack) - 1, -1, -1):
-            if self._stack[idx][0] == t:
-                popped = self._stack[idx:]
-                del self._stack[idx:]
-                for _, was_skip in popped:
-                    if was_skip and self._skip_depth > 0:
-                        self._skip_depth -= 1
-                break
-
-    def handle_data(self, data: str) -> None:
-        if self._in_p and self._skip_depth == 0 and data:
-            self._cur_p.append(data)
-
-
-async def _fetch_article_body_text(
-    source_url: Optional[str],
-    client: Optional[httpx.AsyncClient] = None,
-) -> str:
-    """
-    Fetch up to 120 KB of `source_url` (3.5s timeout), extract clean `<p>` body text
-    stripping nav/scripts/ads, and cap at ~2,500 chars. Returns "" gracefully on
-    timeout, paywall, redirect failure, or non-HTML responses without raising.
-    """
-    if not source_url or not isinstance(source_url, str):
-        return ""
-    cleaned_url = source_url.strip()
-    if not cleaned_url.startswith(("http://", "https://")):
-        return ""
-
-    owns_client = client is None
-    http_client = client or httpx.AsyncClient(follow_redirects=True, headers=HTTP_HEADERS)
-    try:
-        async with http_client.stream(
-            "GET",
-            cleaned_url,
-            timeout=BODY_FETCH_TIMEOUT_SECONDS,
-            headers={
-                "User-Agent": HTTP_HEADERS["User-Agent"],
-                "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
-            },
-        ) as resp:
-            if resp.status_code >= 400:
-                return ""
-            ctype = (resp.headers.get("content-type") or "").lower()
-            if ctype and "html" not in ctype:
-                return ""
-            buf = bytearray()
-            async for chunk in resp.aiter_bytes(chunk_size=8192):
-                buf.extend(chunk)
-                if len(buf) >= BODY_FETCH_MAX_BYTES:
-                    break
-            raw_html = bytes(buf[:BODY_FETCH_MAX_BYTES]).decode("utf-8", errors="ignore")
-            if not raw_html:
-                return ""
-
-        parser = _ArticleParagraphParser()
-        parser.feed(raw_html)
-        parser.close()
-        parser._flush_paragraph()
-
-        if not parser.paragraphs:
-            return ""
-        joined = "\n".join(parser.paragraphs)
-        if len(joined) > BODY_TEXT_MAX_CHARS:
-            joined = joined[: BODY_TEXT_MAX_CHARS - 3].rsplit(" ", 1)[0].rstrip(",;:") + "..."
-        return joined if len(joined) >= 60 else ""
-    except Exception:
-        return ""
-    finally:
-        if owns_client:
-            try:
-                await http_client.aclose()
-            except Exception:
-                pass
-
-
-class _FarmerBriefOutput(BaseModel):
-    summary: str
-    key_takeaways: List[str] = Field(..., min_length=3, max_length=4)
-
-
-class _BatchBriefItem(BaseModel):
-    id: int
-    summary: str
-    key_takeaways: List[str] = Field(..., min_length=3, max_length=4)
-
-
-class _BatchBriefOutput(BaseModel):
-    items: List[_BatchBriefItem]
-
-
-def _validate_brief_fields(
-    title: str,
-    raw_summary: Optional[str],
-    raw_takeaways: Optional[List[str]],
-) -> Optional[Tuple[str, List[str]]]:
-    """Normalize Gemini brief fields and ensure non-redundant substantive takeaways."""
-    summary = clean_html_text(raw_summary or "").strip()
-    if not summary or _is_legacy_placeholder(summary, check_source_prefix=False):
-        return None
-    if _normalize_sentence_key(summary) == _normalize_sentence_key(title):
-        return None
-    takeaways = _clean_takeaways_list(
-        list(raw_takeaways or []),
-        summary=summary,
-        content="",
-        max_items=4,
-    )
-    if _needs_brief_enrichment(summary, takeaways):
-        return None
-    return summary, takeaways
-
-
-async def _generate_farmer_brief_via_gemini(
-    *,
-    title: str,
-    article_text: str,
-    state: str,
-    category_name: str,
-    source: str,
-) -> Optional[Tuple[str, List[str]]]:
-    """Generate a 2-3 sentence summary and 3-4 concrete farmer takeaways via Gemini."""
-    if not HAS_GENAI_SDK or not config.has_gemini():
-        return None
-
-    context_body = (article_text or "").strip()[:BODY_TEXT_MAX_CHARS]
-    prompt = (
-        "You are an expert Indian agricultural news editor writing for farmers.\n"
-        "Summarize the following real news article into a clear, accurate Farmer Brief.\n"
-        "Use ONLY facts grounded in the headline and article text below; do NOT invent figures or eligibility.\n\n"
-        f"Headline: {title}\n"
-        f"State / Scope: {state}\n"
-        f"Topic: {category_name}\n"
-        f"Source: {source}\n"
-        f"Article Text:\n{context_body or title}\n\n"
-        "Strict JSON output requirements:\n"
-        "- `summary`: 2-3 clear, plain-language sentences explaining the news for Indian farmers (do NOT repeat the headline verbatim).\n"
-        "- `key_takeaways`: 3-4 concrete, non-redundant farmer bullet points (each 40-150 characters) covering key figures/₹/dates, who is eligible or affected, and what practical action the farmer should take. Do NOT repeat sentences from `summary`."
-    )
-
-    try:
-        client = genai.Client(
-            api_key=config.GEMINI_API_KEY,
-            http_options=gtypes.HttpOptions(
-                timeout=int(BRIEF_TIMEOUT_SECONDS * 1000),
-                retry_options=gtypes.HttpRetryOptions(attempts=1),
-            ),
-        )
-    except Exception as exc:
-        logger.warning("[AgriNews Brief] Failed to init Gemini client: %s", exc)
-        return None
-
-    async def _run_models() -> Optional[Tuple[str, List[str]]]:
-        for model_name in TRANSLATION_CANDIDATE_MODELS:
-            try:
-                resp = await asyncio.to_thread(
-                    client.models.generate_content,
-                    model=model_name,
-                    contents=[prompt],
-                    config=gtypes.GenerateContentConfig(
-                        system_instruction=(
-                            "You produce concise, farmer-friendly JSON briefs strictly grounded in the input article."
-                        ),
-                        response_mime_type="application/json",
-                        response_schema=_FarmerBriefOutput,
-                        max_output_tokens=1200,
-                    ),
-                )
-                raw_text = (resp.text or "").strip()
-                if not raw_text:
-                    continue
-                parsed = json.loads(raw_text)
-                if not isinstance(parsed, dict):
-                    continue
-                validated = _validate_brief_fields(
-                    title,
-                    parsed.get("summary"),
-                    parsed.get("key_takeaways"),
-                )
-                if validated:
-                    return validated
-            except Exception as exc:
-                logger.warning("[AgriNews Brief] Model %s failed: %s", model_name, exc)
-                continue
-        return None
-
-    try:
-        return await asyncio.wait_for(_run_models(), timeout=BRIEF_TIMEOUT_SECONDS)
-    except Exception as exc:
-        logger.warning("[AgriNews Brief] Timed out or failed: %s", exc)
-        return None
-
-
-def _clean_fallback_brief(
-    title: str,
-    raw_summary: Optional[str],
-    stored_takeaways: List[str],
-    source: str,
-    category_name: str,
-) -> Tuple[str, List[str]]:
-    """Return clean, deduplicated, placeholder-free summary & takeaways when Gemini is unavailable."""
-    base_title, _ = strip_publisher_suffix(title)
-    summary_raw = clean_html_text(raw_summary or "")
-    # Strip any legacy placeholder sentence from stored summary
-    kept_sents = [
-        s.strip()
-        for s in re.split(r"(?<=[.!?])\s+", summary_raw)
-        if s.strip() and not _is_legacy_placeholder(s, check_source_prefix=False)
-    ]
-    summary = " ".join(kept_sents).strip()
-    if not summary or _normalize_sentence_key(summary) == _normalize_sentence_key(base_title):
-        summary = f"{base_title} ({category_name}, {source})."
-
-    takeaways = _clean_takeaways_list(
-        stored_takeaways,
-        summary=summary,
-        content="",
-        max_items=4,
-    )
-    return summary, takeaways
-
-
-def _clear_brief_memory_cache(article_id: Any) -> None:
-    """Invalidate per-article localized brief entries in `_MEMORY_CACHE`."""
-    sid = str(article_id)
-    for k in list(_MEMORY_CACHE._store.keys()):
-        if len(k) >= 2 and k[0] == "brief" and k[1] == sid:
-            _MEMORY_CACHE._store.pop(k, None)
-
-
-def _clear_db_news_cache_for_state(db: Session, state: str) -> None:
-    """Clear persisted `news_cache` rows affected by an article update (non-fatal)."""
-    try:
-        if not state or state == CENTRAL_STATE_LABEL:
-            db.query(models.NewsCache).filter(
-                models.NewsCache.state.like("v3:%")
-            ).delete(synchronize_session=False)
-        else:
-            db.query(models.NewsCache).filter(
-                models.NewsCache.state.like(f"v3:{state}%")
-            ).delete(synchronize_session=False)
-        db.commit()
-    except Exception:
-        db.rollback()
-
-
-async def get_or_generate_article_brief(
-    db: Session,
-    article_id: Any,
-    lang: str = "en",
-) -> Optional[Dict[str, Any]]:
-    """
-    Look up an article in `agri_news_articles` by `id` (int) or `url_hash` (str),
-    reuse its stored English brief if already rich, or fetch the publisher body and
-    generate + persist a Gemini Farmer Brief in Neon. Localizes into `lang` with
-    strict-timeout fallback to English.
-    """
-    norm_lang = normalize_news_lang(lang)
-    id_str = str(article_id).strip()
-    if not id_str:
-        return None
-
-    row: Optional[models.AgriNewsArticle] = None
-    if id_str.isdigit():
-        row = (
-            db.query(models.AgriNewsArticle)
-            .filter(models.AgriNewsArticle.id == int(id_str))
-            .first()
-        )
-    if row is None:
-        row = (
-            db.query(models.AgriNewsArticle)
-            .filter(models.AgriNewsArticle.url_hash == id_str)
-            .first()
-        )
-    if row is None:
-        return None
-
-    try:
-        stored_takeaways = json.loads(row.key_takeaways_json) if row.key_takeaways_json else []
-        if not isinstance(stored_takeaways, list):
-            stored_takeaways = []
-    except Exception:
-        stored_takeaways = []
-    stored_takeaways = [str(t).strip() for t in stored_takeaways if str(t).strip()]
-
-    en_cats = {c["id"]: c for c in get_localized_categories("en")}
-    cid = max(1, min(9, int(row.topic or 1)))
-    cat_name_en = en_cats[cid]["name"]
-    row_state = (row.state or "").strip() or CENTRAL_STATE_LABEL
-    row_scope = "central" if row_state == CENTRAL_STATE_LABEL else "state"
-
-    if not _needs_brief_enrichment(row.summary, stored_takeaways):
-        en_summary = row.summary
-        en_takeaways = _clean_takeaways_list(stored_takeaways, summary=en_summary, max_items=4)
-        if len(en_takeaways) < 3:
-            en_takeaways = stored_takeaways[:4]
-        enriched = True
-    else:
-        generated: Optional[Tuple[str, List[str]]] = None
-        if HAS_GENAI_SDK and config.has_gemini():
-            body_text = await _fetch_article_body_text(row.source_url)
-            generated = await _generate_farmer_brief_via_gemini(
-                title=row.title,
-                article_text=body_text or row.summary,
-                state=row_state,
-                category_name=cat_name_en,
-                source=row.source,
-            )
-
-        if generated:
-            en_summary, en_takeaways = generated
-            row.summary = en_summary
-            row.key_takeaways_json = json.dumps(en_takeaways, ensure_ascii=False)
-            db.commit()
-            _clear_memory_cache_for_states({row_state})
-            _clear_brief_memory_cache(row.id)
-            _clear_db_news_cache_for_state(db, row_state)
-            enriched = True
-        else:
-            en_summary, en_takeaways = _clean_fallback_brief(
-                row.title,
-                row.summary,
-                stored_takeaways,
-                row.source,
-                cat_name_en,
-            )
-            enriched = False
-
-    brief: Dict[str, Any] = {
-        "id": int(row.id),
-        "title": row.title,
-        "summary": en_summary,
-        "key_takeaways": en_takeaways,
-        "source": row.source,
-        "source_url": row.source_url,
-        "state": row_state,
-        "scope": row_scope,
-        "enriched": enriched,
-    }
-
-    if norm_lang != "en":
-        brief_cache_key = ("brief", str(row.id), norm_lang)
-        cached_brief = _MEMORY_CACHE.get(brief_cache_key)
-        if cached_brief and cached_brief.get("summary"):
-            return {**cached_brief, "enriched": enriched}
-
-        loc_input = [{
-            "id": int(row.id),
-            "title": row.title,
-            "summary": en_summary,
-            "content": "",
-            "key_takeaways": en_takeaways[:4],
-            "voice_query_prompt": f"Tell me more about: {row.title}",
-        }]
-        loc_out = await _localize_articles_via_gemini(loc_input, norm_lang)
-        if loc_out:
-            tr = loc_out[0]
-            translated_title = str(tr.get("title") or row.title).strip()
-            translated_summary = str(tr.get("summary") or en_summary).strip()
-            translated_tks = [str(t).strip() for t in (tr.get("key_takeaways") or en_takeaways) if str(t).strip()][:4]
-            brief = {
-                **brief,
-                "title": translated_title,
-                "summary": translated_summary,
-                "key_takeaways": translated_tks,
-            }
-            if (
-                translated_title != row.title
-                or translated_summary != en_summary
-                or translated_tks != en_takeaways
-            ):
-                _MEMORY_CACHE.set(brief_cache_key, brief)
-
-    return brief
-
-
-async def _batch_enrich_newest_articles(
-    db: Session,
-    *,
-    max_articles: int = 10,
-    timeout_seconds: float = BATCH_ENRICH_TIMEOUT_SECONDS,
-) -> int:
-    """
-    Optionally enrich up to `max_articles` newest un-enriched DB rows in a single
-    batched Gemini JSON call with strict timeout (non-fatal on error).
-    """
-    if not HAS_GENAI_SDK or not config.has_gemini():
-        return 0
-
-    try:
-        rows = (
-            db.query(models.AgriNewsArticle)
-            .order_by(models.AgriNewsArticle.published_at.desc())
-            .limit(40)
-            .all()
-        )
-    except Exception as exc:
-        logger.warning("[AgriNews BatchEnrich] DB query failed: %s", exc)
-        return 0
-
-    targets: List[models.AgriNewsArticle] = []
-    for row in rows:
-        try:
-            tks = json.loads(row.key_takeaways_json) if row.key_takeaways_json else []
-            if not isinstance(tks, list):
-                tks = []
-        except Exception:
-            tks = []
-        if _needs_brief_enrichment(row.summary, tks):
-            targets.append(row)
-        if len(targets) >= max_articles:
-            break
-
-    if not targets:
-        return 0
-
-    en_cats = {c["id"]: c["name"] for c in get_localized_categories("en")}
-    payload = [
-        {
-            "id": int(r.id),
-            "title": r.title,
-            "summary": r.summary,
-            "state": r.state,
-            "topic": en_cats.get(int(r.topic or 1), "Agriculture"),
-        }
-        for r in targets
-    ]
-    prompt = (
-        "You are an Indian agricultural news editor. For each article below, write a clear Farmer Brief.\n"
-        "Use ONLY facts grounded in the headline and summary; do NOT invent numbers or schemes.\n"
-        "Keep `id` exact for every item.\n"
-        "For each item:\n"
-        "- `summary`: 2-3 clear plain-language sentences for Indian farmers (do not repeat the headline verbatim).\n"
-        "- `key_takeaways`: 3-4 concrete, non-redundant farmer bullets (each 40-150 chars) covering key figures/dates, who is affected, and practical action.\n\n"
-        f"INPUT JSON:\n{json.dumps(payload, ensure_ascii=False)}"
-    )
-
-    try:
-        client = genai.Client(
-            api_key=config.GEMINI_API_KEY,
-            http_options=gtypes.HttpOptions(
-                timeout=int(timeout_seconds * 1000),
-                retry_options=gtypes.HttpRetryOptions(attempts=1),
-            ),
-        )
-    except Exception as exc:
-        logger.warning("[AgriNews BatchEnrich] Gemini client init failed: %s", exc)
-        return 0
-
-    async def _call_batch() -> Optional[List[Dict[str, Any]]]:
-        for model_name in TRANSLATION_CANDIDATE_MODELS:
-            try:
-                resp = await asyncio.to_thread(
-                    client.models.generate_content,
-                    model=model_name,
-                    contents=[prompt],
-                    config=gtypes.GenerateContentConfig(
-                        system_instruction=(
-                            "Produce concise, farmer-friendly JSON briefs with identical item IDs."
-                        ),
-                        response_mime_type="application/json",
-                        response_schema=_BatchBriefOutput,
-                        max_output_tokens=5000,
-                    ),
-                )
-                raw_text = (resp.text or "").strip()
-                if not raw_text:
-                    continue
-                parsed = json.loads(raw_text)
-                items = parsed.get("items") if isinstance(parsed, dict) else None
-                if isinstance(items, list) and items:
-                    return items
-            except Exception as exc:
-                logger.warning("[AgriNews BatchEnrich] Model %s failed: %s", model_name, exc)
-                continue
-        return None
-
-    try:
-        items = await asyncio.wait_for(_call_batch(), timeout=timeout_seconds)
-        if not items:
-            return 0
-        by_id = {int(it["id"]): it for it in items if isinstance(it, dict) and "id" in it}
-        enriched_count = 0
-        touched_states: set[str] = set()
-        for row in targets:
-            it = by_id.get(int(row.id))
-            if not it:
-                continue
-            validated = _validate_brief_fields(
-                row.title,
-                it.get("summary"),
-                it.get("key_takeaways"),
-            )
-            if not validated:
-                continue
-            new_summary, new_takeaways = validated
-            row.summary = new_summary
-            row.key_takeaways_json = json.dumps(new_takeaways, ensure_ascii=False)
-            touched_states.add(row.state)
-            _clear_brief_memory_cache(row.id)
-            enriched_count += 1
-
-        if enriched_count > 0:
-            db.commit()
-            _clear_memory_cache_for_states(touched_states)
-        return enriched_count
-    except Exception as exc:
-        db.rollback()
-        logger.warning("[AgriNews BatchEnrich] Non-fatal batch enrichment failure: %s", exc)
-        return 0
 
     norm_scope = normalize_scope(scope)
     cache_key = ((state or "Karnataka").strip().lower(), norm_scope, norm_lang)
@@ -5493,10 +3263,10 @@ async def sync_agri_news_to_db(
 
     enriched_count = 0
     if not dry_run and config.has_gemini():
-        enriched_count = await _batch_enrich_newest_articles(
+        enriched_count = await enrich_unenriched_articles_in_db(
             db,
-            max_articles=10,
-            timeout_seconds=BATCH_ENRICH_TIMEOUT_SECONDS,
+            limit=40,
+            batch_size=10,
         )
 
     return {
