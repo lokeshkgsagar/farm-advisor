@@ -9,18 +9,31 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from database import SessionLocal
-from services.agri_news_service import sync_agri_news_to_db
+from services.agri_news_service import sync_agri_news_to_db, sync_central_agri_news_to_db
 
 
 async def main() -> None:
     parser = argparse.ArgumentParser(description="Daily Agri News RSS -> Neon PostgreSQL sync")
-    parser.add_argument("--state", default="Karnataka", help="Indian state to scope news queries (default: Karnataka)")
+    parser.add_argument(
+        "--state",
+        default=None,
+        help="Optional Indian state to sync alongside All India (omit to sync All India + core states)",
+    )
+    parser.add_argument(
+        "--central-only",
+        action="store_true",
+        help="Sync only Central (All India) agricultural news",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Fetch and simulate upsert/pruning without committing")
     args = parser.parse_args()
 
     db = SessionLocal()
     try:
-        summary = await sync_agri_news_to_db(db=db, state=args.state, dry_run=args.dry_run)
+        if args.central_only:
+            summary = await sync_central_agri_news_to_db(db=db, dry_run=args.dry_run)
+        else:
+            target_state = args.state.strip() if args.state and args.state.strip() else None
+            summary = await sync_agri_news_to_db(db=db, state=target_state, dry_run=args.dry_run)
     finally:
         db.close()
 

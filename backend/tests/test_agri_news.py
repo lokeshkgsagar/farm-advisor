@@ -465,7 +465,33 @@ def test_get_news_reads_db_first_ordered_by_published_at_desc_and_falls_back_whe
             state="Karnataka",
             source="The Hindu",
             image_url="/news-thumbs/topic-2.jpg",
-            published_at=now - timedelta(hours=12),
+            published_at=now - timedelta(hours=10),
+            fetched_at=now,
+        )
+        mid1 = models.AgriNewsArticle(
+            url_hash=svc.compute_url_hash("https://example.com/mid1"),
+            source_url="https://example.com/mid1",
+            title="Mid-1 Karnataka agri report",
+            summary="Mid-1 summary.",
+            key_takeaways_json=json.dumps(["Mid point 1", "Mid point 2"]),
+            topic=3,
+            state="Karnataka",
+            source="The Hindu",
+            image_url="/news-thumbs/topic-3.jpg",
+            published_at=now - timedelta(hours=6),
+            fetched_at=now,
+        )
+        mid2 = models.AgriNewsArticle(
+            url_hash=svc.compute_url_hash("https://example.com/mid2"),
+            source_url="https://example.com/mid2",
+            title="Mid-2 Karnataka agri report",
+            summary="Mid-2 summary.",
+            key_takeaways_json=json.dumps(["Mid2 point 1", "Mid2 point 2"]),
+            topic=4,
+            state="Karnataka",
+            source="BusinessLine",
+            image_url="/news-thumbs/topic-4.jpg",
+            published_at=now - timedelta(hours=3),
             fetched_at=now,
         )
         newer = models.AgriNewsArticle(
@@ -481,7 +507,7 @@ def test_get_news_reads_db_first_ordered_by_published_at_desc_and_falls_back_whe
             published_at=now - timedelta(hours=1),
             fetched_at=now,
         )
-        db.add_all([older, newer])
+        db.add_all([older, mid1, mid2, newer])
         db.commit()
 
         def override_get_db():
@@ -490,25 +516,36 @@ def test_get_news_reads_db_first_ordered_by_published_at_desc_and_falls_back_whe
         app.dependency_overrides[get_db] = override_get_db
         client = TestClient(app)
 
-        # 1. When DB has rows for Karnataka, live RSS fetcher must NOT be called
-        with patch("routers.news.fetch_live_agri_news", new=AsyncMock()) as mock_live:
+        # 1. When DB has >= 4 fresh rows for Karnataka, neither backfill nor live RSS fetcher is called
+        with (
+            patch("routers.news.sync_state_agri_news_to_db", new=AsyncMock()) as mock_backfill,
+            patch("routers.news.fetch_live_agri_news", new=AsyncMock()) as mock_live,
+        ):
             resp = client.get("/api/news/?state=Karnataka&lang=en")
             assert resp.status_code == 200
+            mock_backfill.assert_not_called()
             mock_live.assert_not_called()
             data = resp.json()
             live_items = [a for a in data["articles"] if a["is_live"]]
-            assert len(live_items) == 2
+            assert len(live_items) == 4
             assert live_items[0]["title"] == "Newer Karnataka agri report"
-            assert live_items[1]["title"] == "Older Karnataka agri report"
+            assert live_items[-1]["title"] == "Older Karnataka agri report"
 
-        # 2. When DB has 0 rows for Maharashtra, it falls back to fetch_live_agri_news
+        # 2. When DB has 0 rows for Maharashtra, on-demand backfill runs once and falls back to fetch_live_agri_news if DB remains empty
         svc.clear_memory_cache()
-        with patch(
-            "routers.news.fetch_live_agri_news",
-            new=AsyncMock(return_value={"articles": [], "cached": False, "generation_source": "live_rss"}),
-        ) as mock_live_mh:
+        with (
+            patch(
+                "routers.news.sync_state_agri_news_to_db",
+                new=AsyncMock(return_value={"ok": True, "state": "Maharashtra", "fetched": 0, "inserted": 0, "updated": 0, "pruned": 0}),
+            ) as mock_backfill_mh,
+            patch(
+                "routers.news.fetch_live_agri_news",
+                new=AsyncMock(return_value={"articles": [], "cached": False, "generation_source": "live_rss"}),
+            ) as mock_live_mh,
+        ):
             resp_mh = client.get("/api/news/?state=Maharashtra&lang=en")
             assert resp_mh.status_code == 200
+            mock_backfill_mh.assert_awaited_once()
             mock_live_mh.assert_awaited_once()
     finally:
         app.dependency_overrides.clear()
@@ -546,6 +583,357 @@ def test_post_news_sync_requires_cron_secret_and_runs_sync(tmp_path, monkeypatch
             assert body["ok"] is True
             assert body["inserted"] == 12
             mock_sync.assert_awaited_once()
+    finally:
+        app.dependency_overrides.clear()
+        db.close()
+        engine.dispose()
+
+
+def test_central_vs_state_classification_and_no_cross_state_leakage(tmp_path):
+    # Central national items -> ("central", "All India")
+    central_cases = [
+        ("Union Cabinet approves higher MSP for Rabi wheat and mustard", "Central government hike benefits farmers nationwide.", "PIB India", "https://pib.gov.in/PressReleasePage.aspx?PRID=101", "pib"),
+        ("PM-KISAN 19th installment DBT credited to crores of farmers", "Direct benefit transfer released across India.", "The Hindu", "https://www.thehindu.com/sci-tech/agriculture/pmkisan.ece", "agri_rss"),
+        ("PMFBY crop insurance enrollment hits record high nationwide", "Ministry of Agriculture expands Fasal Bima coverage.", "BusinessLine", "https://www.thehindubusinessline.com/economy/agri-business/pmfby.ece", "agri_rss"),
+        ("Centre extends nutrient based fertilizer subsidy for DAP and urea", "All-India import and export policy review completed.", "BusinessLine", "https://www.thehindubusinessline.com/economy/agri-business/fert.ece", "agri_rss"),
+        ("CWC reports all-India reservoir storage above 10-year average", "Pan-India monsoon rainfall boosted major reservoirs.", "The Hindu", "https://www.thehindu.com/sci-tech/agriculture/reservoirs.ece", "agri_rss"),
+    ]
+    for title, desc, src, url, kind in central_cases:
+        scope, st = svc.classify_article_scope_and_state(title, desc, source=src, source_url=url, feed_kind=kind)
+        assert scope == "central" and st == "All India", f"Expected central/All India for '{title}', got ({scope}, {st})"
+
+    # State-specific items across 28-state geography & DISCOM keywords -> ("state", "<DetectedState>")
+    state_cases = [
+        ("BESCOM and HESCOM upgrade rural agricultural feeders for KRS command area", "Farmers in Karnataka get steady 3-phase power.", "Karnataka"),
+        ("MSEDCL announces daytime solar feeder tariff for Vidarbha cotton farmers", "Maharashtra electricity board expands Saur Krishi Vahini.", "Maharashtra"),
+        ("TANGEDCO extends free farm power as Cauvery delta samba paddy thrives", "Thanjavur and Mettur irrigation schedules released.", "Tamil Nadu"),
+        ("APSPDCL launches new transformer subsidy under Annadata Sukhibhava", "Guntur and Vijayawada farmers benefit.", "Andhra Pradesh"),
+        ("TSSPDCL solarization push alongside Rythu Bandhu assistance in Warangal", "Telangana farmers receive timely support.", "Telangana"),
+        ("PSPCL ensures uninterrupted paddy power supply in Ludhiana and Patiala", "Punjab agri feeders upgraded.", "Punjab"),
+        ("PGVCL rolls out i-Khedut solar pump subsidy in Saurashtra and Unjha", "Gujarat farmers apply online.", "Gujarat"),
+        ("APDCL expands agri power lines for Jorhat and Dibrugarh tea growers", "Assam horticulture mission supports farmers.", "Assam"),
+        ("KALIA assistance and Hirakud canal maintenance announced for Cuttack farmers", "Odisha agriculture department update.", "Odisha"),
+    ]
+    for title, desc, expected_state in state_cases:
+        scope, st = svc.classify_article_scope_and_state(title, desc)
+        assert scope == "state" and st == expected_state, f"Expected state/{expected_state} for '{title}', got ({scope}, {st})"
+
+    # Verify sync_central_agri_news_to_db routes Central -> "All India" & State -> detected state,
+    # and sync_state_agri_news_to_db("Maharashtra") rejects Karnataka/Central leakage.
+    engine, TestingSession = _make_isolated_session(tmp_path)
+    db = TestingSession()
+    try:
+        mixed_central_feed = [
+            {
+                "topic": 5,
+                "category_id": 5,
+                "title": "PM-KISAN 20th installment released by Union Cabinet",
+                "summary": "Nationwide DBT scheme transfer.",
+                "key_takeaways": ["Nationwide DBT", "Union Cabinet approval"],
+                "source": "PIB India",
+                "source_url": "https://pib.gov.in/PressReleasePage.aspx?PRID=5001",
+                "image_url": "/news-thumbs/topic-5.jpg",
+                "published_at": utc_now().strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "scope": "central",
+                "state": "All India",
+            },
+            {
+                "topic": 9,
+                "category_id": 9,
+                "title": "BESCOM launches solar feeder upgrade in Bengaluru Rural",
+                "summary": "Karnataka farmers get daytime agri power.",
+                "key_takeaways": ["BESCOM feeder", "Bengaluru Rural"],
+                "source": "The Hindu",
+                "source_url": "https://www.thehindu.com/news/national/karnataka/bescom-1.ece",
+                "image_url": "/news-thumbs/topic-9.jpg",
+                "published_at": utc_now().strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "scope": "state",
+                "state": "Karnataka",
+            },
+        ]
+        with patch(
+            "services.agri_news_service.fetch_live_agri_news",
+            new=AsyncMock(return_value={"articles": mixed_central_feed, "cached": False}),
+        ):
+            c_res = asyncio.run(svc.sync_central_agri_news_to_db(db))
+        assert c_res["inserted"] == 2
+        all_india_rows = db.query(models.AgriNewsArticle).filter(models.AgriNewsArticle.state == "All India").all()
+        ka_rows = db.query(models.AgriNewsArticle).filter(models.AgriNewsArticle.state == "Karnataka").all()
+        assert len(all_india_rows) == 1
+        assert len(ka_rows) == 1
+
+        # Now sync Maharashtra with mixed articles containing Karnataka + Central + Maharashtra items:
+        # only the genuine Maharashtra article should be upserted under Maharashtra.
+        mh_feed_with_leakage = [
+            {
+                "topic": 1,
+                "category_id": 1,
+                "title": "Lasalgaon and Nashik onion mandi prices stabilize",
+                "summary": "Maharashtra APMC arrivals increased.",
+                "key_takeaways": ["Nashik mandi", "Steady onion rates"],
+                "source": "BusinessLine",
+                "source_url": "https://example.com/mh-nashik-onion",
+                "image_url": "/news-thumbs/topic-1.jpg",
+                "published_at": utc_now().strftime("%Y-%m-%dT%H:%M:%SZ"),
+            },
+            {
+                "topic": 9,
+                "category_id": 9,
+                "title": "HESCOM announces pump subsidy in Belagavi",
+                "summary": "Karnataka utility notification.",
+                "key_takeaways": ["HESCOM", "Belagavi"],
+                "source": "Deccan Herald",
+                "source_url": "https://example.com/ka-hescom-leak",
+                "image_url": "/news-thumbs/topic-9.jpg",
+                "published_at": utc_now().strftime("%Y-%m-%dT%H:%M:%SZ"),
+            },
+            {
+                "topic": 6,
+                "category_id": 6,
+                "title": "PMFBY national portal crosses 4 crore enrollments",
+                "summary": "Central agriculture ministry data.",
+                "key_takeaways": ["PMFBY", "National data"],
+                "source": "PIB India",
+                "source_url": "https://pib.gov.in/PressReleasePage.aspx?PRID=5002",
+                "image_url": "/news-thumbs/topic-6.jpg",
+                "published_at": utc_now().strftime("%Y-%m-%dT%H:%M:%SZ"),
+            },
+        ]
+        with patch(
+            "services.agri_news_service.fetch_live_agri_news",
+            new=AsyncMock(return_value={"articles": mh_feed_with_leakage, "cached": False}),
+        ):
+            mh_res = asyncio.run(svc.sync_state_agri_news_to_db(db, "Maharashtra"))
+        assert mh_res["inserted"] == 1
+        mh_rows = db.query(models.AgriNewsArticle).filter(models.AgriNewsArticle.state == "Maharashtra").all()
+        assert len(mh_rows) == 1
+        assert "Nashik" in mh_rows[0].title
+
+        # Also verify sync_agri_news_to_db(db, state=None) syncs Central + DEFAULT_CORE_STATES
+        with patch(
+            "services.agri_news_service.fetch_live_agri_news",
+            new=AsyncMock(return_value={"articles": [], "cached": False}),
+        ):
+            full_res = asyncio.run(svc.sync_agri_news_to_db(db, state=None))
+        assert full_res["ok"] is True
+        assert set(full_res["states"].keys()) == set(svc.DEFAULT_CORE_STATES)
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_scope_filtering_and_non_blank_state_scope_fields(tmp_path):
+    from database import get_db
+
+    engine, TestingSession = _make_isolated_session(tmp_path)
+    db = TestingSession()
+    try:
+        now = utc_now()
+        rows = []
+        for idx in range(5):
+            rows.append(
+                models.AgriNewsArticle(
+                    url_hash=svc.compute_url_hash(f"https://example.com/mh-{idx}"),
+                    source_url=f"https://example.com/mh-{idx}",
+                    title=f"Maharashtra MSEDCL Vidarbha agri update {idx}",
+                    summary=f"Maharashtra farmer news {idx}.",
+                    key_takeaways_json=json.dumps(["MH point 1", "MH point 2"]),
+                    topic=(idx % 9) + 1,
+                    state="Maharashtra",
+                    source="Sakal",
+                    image_url=f"/news-thumbs/topic-{(idx % 9) + 1}.jpg",
+                    published_at=now - timedelta(hours=idx + 1),
+                    fetched_at=now,
+                )
+            )
+            rows.append(
+                models.AgriNewsArticle(
+                    url_hash=svc.compute_url_hash(f"https://example.com/central-{idx}"),
+                    source_url=f"https://example.com/central-{idx}",
+                    title=f"Union Cabinet PM-KISAN national update {idx}",
+                    summary=f"All India policy update {idx}.",
+                    key_takeaways_json=json.dumps(["Central point 1", "Central point 2"]),
+                    topic=((idx + 2) % 9) + 1,
+                    state="All India",
+                    source="PIB India",
+                    image_url=f"/news-thumbs/topic-{((idx + 2) % 9) + 1}.jpg",
+                    published_at=now - timedelta(hours=idx + 1),
+                    fetched_at=now,
+                )
+            )
+        for idx in range(3):
+            rows.append(
+                models.AgriNewsArticle(
+                    url_hash=svc.compute_url_hash(f"https://example.com/ka-{idx}"),
+                    source_url=f"https://example.com/ka-{idx}",
+                    title=f"Karnataka BESCOM Mysuru agri news {idx}",
+                    summary=f"Karnataka news {idx}.",
+                    key_takeaways_json=json.dumps(["KA point 1", "KA point 2"]),
+                    topic=1,
+                    state="Karnataka",
+                    source="Deccan Herald",
+                    image_url="/news-thumbs/topic-1.jpg",
+                    published_at=now - timedelta(hours=idx + 1),
+                    fetched_at=now,
+                )
+            )
+        db.add_all(rows)
+        db.commit()
+
+        def override_get_db():
+            yield db
+
+        app.dependency_overrides[get_db] = override_get_db
+        client = TestClient(app)
+
+        # scope=all -> Maharashtra + All India only (zero Karnataka leakage)
+        r_all = client.get("/api/news?state=Maharashtra&scope=all")
+        assert r_all.status_code == 200
+        d_all = r_all.json()
+        assert d_all["state"] == "Maharashtra"
+        assert d_all["scope"] == "all"
+        assert d_all["scope_counts"] == {"all": 10, "state": 5, "central": 5}
+        for art in d_all["articles"]:
+            assert art.get("state") in ("Maharashtra", "All India")
+            assert art.get("scope") in ("state", "central")
+            assert art["state"] != "Karnataka"
+
+        # scope=state -> strictly Maharashtra
+        r_state = client.get("/api/news?state=Maharashtra&scope=state")
+        assert r_state.status_code == 200
+        d_state = r_state.json()
+        assert d_state["scope"] == "state"
+        assert d_state["scope_counts"] == {"all": 10, "state": 5, "central": 5}
+        assert len(d_state["articles"]) == 5
+        for art in d_state["articles"]:
+            assert art["state"] == "Maharashtra"
+            assert art["scope"] == "state"
+
+        # scope=central -> strictly All India
+        r_central = client.get("/api/news?state=Maharashtra&scope=central")
+        assert r_central.status_code == 200
+        d_central = r_central.json()
+        assert d_central["scope"] == "central"
+        assert d_central["scope_counts"] == {"all": 10, "state": 5, "central": 5}
+        assert len(d_central["articles"]) == 5
+        for art in d_central["articles"]:
+            assert art["state"] == "All India"
+            assert art["scope"] == "central"
+
+        # Detail endpoint preserves non-blank state & scope
+        sample_id = d_state["articles"][0]["id"]
+        r_detail = client.get(f"/api/news/{sample_id}?state=Maharashtra")
+        assert r_detail.status_code == 200
+        detail = r_detail.json()
+        assert detail["state"] == "Maharashtra"
+        assert detail["scope"] == "state"
+    finally:
+        app.dependency_overrides.clear()
+        db.close()
+        engine.dispose()
+
+
+def test_maharashtra_balanced_interleaving_district_boost_and_on_demand_backfill(tmp_path):
+    from database import get_db
+
+    engine, TestingSession = _make_isolated_session(tmp_path)
+    db = TestingSession()
+    try:
+        now = utc_now()
+        # Seed 6 newer Central articles (1..6 hours old) and 4 slightly older Maharashtra articles (8..11 hours old),
+        # with the oldest Maharashtra article mentioning "Nashik".
+        for idx in range(6):
+            db.add(
+                models.AgriNewsArticle(
+                    url_hash=svc.compute_url_hash(f"https://example.com/c-new-{idx}"),
+                    source_url=f"https://example.com/c-new-{idx}",
+                    title=f"National MSP and PM-KISAN bulletin {idx}",
+                    summary="All India central agriculture announcement.",
+                    key_takeaways_json=json.dumps(["Central 1", "Central 2"]),
+                    topic=5,
+                    state="All India",
+                    source="PIB India",
+                    image_url="/news-thumbs/topic-5.jpg",
+                    published_at=now - timedelta(hours=idx + 1),
+                    fetched_at=now,
+                )
+            )
+        mh_specs = [
+            ("Pune sugarcane crushing update", "Pune sugar mills increase FRP.", 8),
+            ("Nagpur Vidarbha cotton arrivals rise", "Vidarbha mandi trading active.", 9),
+            ("Kolhapur dairy cooperative bonus", "Kolhapur milk rate revised.", 10),
+            ("Nashik onion growers get cold storage subsidy", "Nashik APMC infrastructure boost.", 11),
+        ]
+        for idx, (title, summary, hrs_ago) in enumerate(mh_specs):
+            db.add(
+                models.AgriNewsArticle(
+                    url_hash=svc.compute_url_hash(f"https://example.com/mh-old-{idx}"),
+                    source_url=f"https://example.com/mh-old-{idx}",
+                    title=title,
+                    summary=summary,
+                    key_takeaways_json=json.dumps(["MH point 1", "MH point 2"]),
+                    topic=1,
+                    state="Maharashtra",
+                    source="Lokmat",
+                    image_url="/news-thumbs/topic-1.jpg",
+                    published_at=now - timedelta(hours=hrs_ago),
+                    fetched_at=now,
+                )
+            )
+        db.commit()
+
+        def override_get_db():
+            yield db
+
+        app.dependency_overrides[get_db] = override_get_db
+        client = TestClient(app)
+
+        # Even though Central articles are newer, interleaved top 8 live items must balance 4 State + 4 Central (50% State),
+        # and "Nashik" must be boosted to the #1 State position!
+        resp = client.get("/api/news?state=Maharashtra&district=Nashik&scope=all")
+        assert resp.status_code == 200
+        data = resp.json()
+        live_only = [a for a in data["articles"] if a["is_live"]]
+        assert len(live_only) == 10
+        top8 = live_only[:8]
+        top8_states = [a["scope"] for a in top8]
+        assert top8_states.count("state") == 4
+        assert top8_states.count("central") == 4
+        # Alternating order: state, central, state, central...
+        assert top8_states == ["state", "central", "state", "central", "state", "central", "state", "central"]
+        assert "Nashik" in live_only[0]["title"]
+
+        # On-demand backfill for a state with < 4 fresh rows (e.g., Punjab has 0 rows):
+        svc.clear_memory_cache()
+
+        async def fake_punjab_backfill(session, st):
+            assert st == "Punjab"
+            session.add(
+                models.AgriNewsArticle(
+                    url_hash=svc.compute_url_hash("https://example.com/pb-live-1"),
+                    source_url="https://example.com/pb-live-1",
+                    title="PSPCL ensures 8-hour paddy power supply in Ludhiana",
+                    summary="Punjab farmers receive steady power.",
+                    key_takeaways_json=json.dumps(["PSPCL", "Ludhiana paddy"]),
+                    topic=9,
+                    state="Punjab",
+                    source="The Tribune",
+                    image_url="/news-thumbs/topic-9.jpg",
+                    published_at=now - timedelta(minutes=30),
+                    fetched_at=now,
+                )
+            )
+            session.commit()
+            return {"ok": True, "state": "Punjab", "fetched": 1, "inserted": 1, "updated": 0, "pruned": 0}
+
+        with patch("routers.news.sync_state_agri_news_to_db", side_effect=fake_punjab_backfill) as mock_pb_sync:
+            pb_resp = client.get("/api/news?state=Punjab&scope=all")
+            assert pb_resp.status_code == 200
+            mock_pb_sync.assert_awaited_once()
+            pb_data = pb_resp.json()
+            pb_live = [a for a in pb_data["articles"] if a["is_live"]]
+            assert any(a["state"] == "Punjab" and a["scope"] == "state" for a in pb_live)
+            assert any(a["state"] == "All India" and a["scope"] == "central" for a in pb_live)
     finally:
         app.dependency_overrides.clear()
         db.close()

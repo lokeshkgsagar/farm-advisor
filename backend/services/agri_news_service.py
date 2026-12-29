@@ -38,6 +38,7 @@ import zlib
 
 import httpx
 from pydantic import BaseModel, Field
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 import config
@@ -49,6 +50,7 @@ from news_templates import (
     format_read_time,
     get_localized_categories,
     normalize_news_lang,
+    resolve_location_and_state,
 )
 
 try:
@@ -71,10 +73,28 @@ THE_HINDU_AGRI_RSS = "https://www.thehindu.com/sci-tech/agriculture/?service=rss
 BUSINESSLINE_AGRI_RSS = "https://www.thehindubusinessline.com/economy/agri-business/feeder/default.rss"
 PIB_PRESS_RELEASE_RSS = "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3"
 
+THE_HINDU_STATE_RSS: Dict[str, str] = {
+    "Karnataka": "https://www.thehindu.com/news/national/karnataka/?service=rss",
+    "Tamil Nadu": "https://www.thehindu.com/news/national/tamil-nadu/?service=rss",
+    "Kerala": "https://www.thehindu.com/news/national/kerala/?service=rss",
+    "Andhra Pradesh": "https://www.thehindu.com/news/national/andhra-pradesh/?service=rss",
+    "Telangana": "https://www.thehindu.com/news/national/telangana/?service=rss",
+}
+
+CENTRAL_STATE_LABEL = "All India"
+DEFAULT_CORE_STATES: Tuple[str, ...] = (
+    "Karnataka",
+    "Maharashtra",
+    "Tamil Nadu",
+    "Andhra Pradesh",
+    "Telangana",
+    "Kerala",
+)
+
 GOOGLE_NEWS_BASE = "https://news.google.com/rss/search"
 
 NEWS_CACHE_TTL_SECONDS = 45 * 60  # 45 minutes
-NEWS_CACHE_MAX_SIZE = 16
+NEWS_CACHE_MAX_SIZE = 32
 MAX_ARTICLES_PER_TOPIC = 4
 MAX_OG_FETCH_PER_CYCLE = 24
 OG_FETCH_TIMEOUT_SECONDS = 3.0
@@ -159,7 +179,8 @@ AGRI_CORE_KEYWORDS = (
     "pm-kisan", "pm kisan", "pmfby", "fasal bima", "pm-kusum", "pm kusum", "kcc", "kisan credit",
     "samrakshane", "krishi", "icar", "kvk", "nabard", "sfac", "apeda", "fpo", "nafed",
     "irrigation", "drip", "sprinkler", "canal", "borewell", "pumpset", "pump set", "water pump",
-    "solar pump", "surya raitha", "agrivoltaic", "watershed",
+    "solar pump", "surya raitha", "agrivoltaic", "watershed", "agri feeder", "solar feeder",
+    "farm power", "agricultural power", "power subsidy",
     "tractor", "harvester", "tiller", "rotavator", "thresher", "sprayer", "mechanization",
     "mechanisation", "smam", "custom hiring", "agri drone", "drone didi", "kisan drone",
     "fertilizer", "fertiliser", "urea", "nano urea", "dap", "mop", "npk", "potash",
@@ -303,9 +324,299 @@ TOPIC_KEYWORDS: Dict[int, Dict[str, int]] = {
         "agrivoltaics": 8, "solar panel": 7, "solar energy": 7, "solar power": 7,
         "solarization": 7, "solarisation": 7, "solar": 6, "kredl": 7, "mnre": 6,
         "rooftop solar": 5, "solar feeder": 7, "daytime power": 6, "renewable": 4,
-        "solar dryer": 7, "solar cold storage": 7,
+        "solar dryer": 7, "solar cold storage": 7, "power tariff": 5, "electricity tariff": 5,
+        "free power": 5, "agri feeder": 6,
     },
 }
+
+# ---------------------------------------------------------------------------
+# 28-State Indian Geography / Utility Classifier & Central vs State Scope
+# ---------------------------------------------------------------------------
+
+# Tiered keywords per state:
+#   strong (title +8, desc +4): canonical state names & unambiguous aliases
+#   medium (title +6, desc +3): capitals, major districts/regions, state DISCOMs, schemes, co-ops
+#   weak   (title +3, desc +1): shared regional rivers/schemes used as tie-breakers
+STATE_CLASSIFIER_RULES: Dict[str, Dict[str, Tuple[str, ...]]] = {
+    "Andhra Pradesh": {
+        "strong": ("andhra pradesh", "andhra"),
+        "medium": (
+            "amaravati", "vijayawada", "visakhapatnam", "vizag", "guntur", "kurnool",
+            "tirupati", "nellore", "ongole", "kadapa", "kakinada", "rajahmundry",
+            "anantapur", "eluru", "srikakulam", "vizianagaram", "chittoor", "prakasam",
+            "rayalaseema", "polavaram", "apspdcl", "apepdcl", "apcpdcl", "aperc",
+            "annadata sukhibhava", "ysr rythu bharosa", "rythu bharosa kendram", "angrau",
+        ),
+        "weak": ("rythu bharosa",),
+    },
+    "Arunachal Pradesh": {
+        "strong": ("arunachal pradesh", "arunachal"),
+        "medium": ("itanagar", "tawang", "pasighat", "ziro", "bomdila", "tezu"),
+        "weak": (),
+    },
+    "Assam": {
+        "strong": ("assam",),
+        "medium": (
+            "dispur", "guwahati", "dibrugarh", "jorhat", "silchar", "tezpur",
+            "nagaon", "tinsukia", "barak valley", "apdcl", "aau jorhat",
+        ),
+        "weak": (),
+    },
+    "Bihar": {
+        "strong": ("bihar",),
+        "medium": (
+            "patna", "gaya", "muzaffarpur", "bhagalpur", "purnia", "darbhanga",
+            "begusarai", "samastipur", "mithila", "nbpdcl", "sbpdcl", "sudha dairy",
+        ),
+        "weak": (),
+    },
+    "Chhattisgarh": {
+        "strong": ("chhattisgarh",),
+        "medium": (
+            "raipur", "bilaspur", "bhilai", "korba", "rajnandgaon", "jagdalpur",
+            "bastar", "surguja", "cspdcl", "godhan nyay", "krishak unnati",
+        ),
+        "weak": (),
+    },
+    "Goa": {
+        "strong": ("goa",),
+        "medium": ("panaji", "margao", "vasco da gama", "mapusa", "ponda", "goa dairy"),
+        "weak": (),
+    },
+    "Gujarat": {
+        "strong": ("gujarat",),
+        "medium": (
+            "gandhinagar", "ahmedabad", "surat", "vadodara", "rajkot", "anand",
+            "mehsana", "bhavnagar", "jamnagar", "banaskantha", "kutch", "junagadh",
+            "unjha", "gondal", "saurashtra", "guvnl", "pgvcl", "ugvcl", "dgvcl",
+            "mgvcl", "i-khedut", "khedut", "mukhyamantri kisan sahay", "sardar sarovar",
+        ),
+        "weak": (),
+    },
+    "Haryana": {
+        "strong": ("haryana",),
+        "medium": (
+            "gurugram", "gurgaon", "faridabad", "karnal", "hisar", "rohtak",
+            "panipat", "ambala", "sonipat", "sirsa", "kurukshetra", "jind",
+            "bhiwani", "yamunanagar", "panchkula", "uhbvn", "dhbvn", "ccshau",
+            "bhavantar bharpayee", "mera pani meri virasat", "meri fasal mera byora",
+        ),
+        "weak": (),
+    },
+    "Himachal Pradesh": {
+        "strong": ("himachal pradesh", "himachal"),
+        "medium": (
+            "shimla", "dharamshala", "solan", "kullu", "kangra", "hamirpur",
+            "kinnaur", "spiti", "hpsebl", "himfed", "mandi district",
+        ),
+        "weak": (),
+    },
+    "Jharkhand": {
+        "strong": ("jharkhand",),
+        "medium": (
+            "ranchi", "jamshedpur", "dhanbad", "bokaro", "hazaribagh", "deoghar",
+            "dumka", "giridih", "palamu", "jbvnl", "birsa agricultural",
+        ),
+        "weak": (),
+    },
+    "Karnataka": {
+        "strong": ("karnataka",),
+        "medium": (
+            "bengaluru", "bangalore", "mysuru", "mysore", "shivamogga", "shimoga",
+            "davanagere", "davangere", "belagavi", "belgaum", "dharwad", "hubballi",
+            "hubli", "kalaburagi", "gulbarga", "mangaluru", "mangalore", "tumakuru",
+            "tumkur", "mandya", "chikkamagaluru", "chikmagalur", "ballari", "bellary",
+            "raichur", "kolar", "udupi", "bidar", "chitradurga", "haveri", "gadag",
+            "bagalkot", "vijayapura", "hassan", "sirsi", "kodagu", "madikeri",
+            "koppal", "yadgir", "chamarajanagar", "ramanagara", "chikkaballapur",
+            "malnad", "kalyana karnataka", "bescom", "hescom", "gescom", "mescom",
+            "cesc mysuru", "kredl", "ksndmc", "krs", "krishnaraja sagar", "kabini",
+            "almatti", "tungabhadra", "raitha siri", "krishi bhagya", "surya raitha",
+            "samrakshane", "nandini", "krishi yantradhare", "uas bengaluru", "uas dharwad",
+        ),
+        "weak": (),
+    },
+    "Kerala": {
+        "strong": ("kerala",),
+        "medium": (
+            "thiruvananthapuram", "trivandrum", "kochi", "cochin", "ernakulam",
+            "kozhikode", "calicut", "thrissur", "palakkad", "wayanad", "kollam",
+            "kannur", "kottayam", "idukki", "alappuzha", "alleppey", "malappuram",
+            "pathanamthitta", "kasaragod", "kuttanad", "kseb", "milma", "kau thrissur",
+            "subhiksha keralam",
+        ),
+        "weak": (),
+    },
+    "Madhya Pradesh": {
+        "strong": ("madhya pradesh",),
+        "medium": (
+            "bhopal", "indore", "jabalpur", "gwalior", "ujjain", "dewas",
+            "sehore", "ratlam", "rewa", "satna", "morena", "vidisha",
+            "narmadapuram", "hoshangabad", "mpmkvvcl", "mppkvvcl",
+            "mukhyamantri kisan kalyan",
+        ),
+        "weak": (),
+    },
+    "Maharashtra": {
+        "strong": ("maharashtra",),
+        "medium": (
+            "mumbai", "pune", "nashik", "nagpur", "thane", "kolhapur", "solapur",
+            "ahmednagar", "ahilyanagar", "satara", "sangli", "aurangabad",
+            "chhatrapati sambhajinagar", "jalgaon", "amravati", "latur", "akola",
+            "yavatmal", "nanded", "baramati", "wardha", "buldhana", "washim",
+            "beed", "dharashiv", "parbhani", "hingoli", "chandrapur", "gadchiroli",
+            "ratnagiri", "sindhudurg", "vidarbha", "marathwada", "konkan",
+            "lasalgaon", "msedcl", "mahavitaran", "mahadiscom", "mahadbt",
+            "namo shetkari", "saur krishi vahini", "magel tyala", "mpkv rahuri",
+        ),
+        "weak": (),
+    },
+    "Manipur": {
+        "strong": ("manipur",),
+        "medium": ("imphal", "thoubal", "bishnupur", "churachandpur", "ukhrul", "senapati", "mspdcl"),
+        "weak": (),
+    },
+    "Meghalaya": {
+        "strong": ("meghalaya",),
+        "medium": ("shillong", "tura", "jowai", "nongpoh", "garo hills", "khasi hills", "meecl"),
+        "weak": (),
+    },
+    "Mizoram": {
+        "strong": ("mizoram",),
+        "medium": ("aizawl", "lunglei", "champhai", "serchhip", "kolasib"),
+        "weak": (),
+    },
+    "Nagaland": {
+        "strong": ("nagaland",),
+        "medium": ("kohima", "dimapur", "mokokchung", "tuensang", "wokha"),
+        "weak": (),
+    },
+    "Odisha": {
+        "strong": ("odisha", "orissa"),
+        "medium": (
+            "bhubaneswar", "cuttack", "sambalpur", "puri", "rourkela", "berhampur",
+            "balasore", "bhadrak", "baripada", "koraput", "kalahandi", "bolangir",
+            "bargarh", "hirakud", "ouat", "kalia", "omfed", "tpcodl", "tpnodl",
+            "tpsodl", "tpwodl",
+        ),
+        "weak": (),
+    },
+    "Punjab": {
+        "strong": ("punjab",),
+        "medium": (
+            "amritsar", "ludhiana", "jalandhar", "patiala", "bathinda", "mohali",
+            "moga", "ferozepur", "khanna", "sangrur", "hoshiarpur", "gurdaspur",
+            "pathankot", "barnala", "mansa", "muktsar", "fazilka", "kapurthala",
+            "doaba", "majha", "pspcl", "pau ludhiana", "verka", "markfed",
+        ),
+        "weak": (),
+    },
+    "Rajasthan": {
+        "strong": ("rajasthan",),
+        "medium": (
+            "jaipur", "jodhpur", "udaipur", "kota", "bikaner", "ajmer", "alwar",
+            "bhilwara", "sri ganganagar", "sikar", "nagaur", "barmer", "jaisalmer",
+            "bharatpur", "hanumangarh", "jhunjhunu", "chittorgarh", "mewar",
+            "marwar", "shekhawati", "jvvnl", "avvnl", "jdvvnl", "saras dairy", "rajfed",
+        ),
+        "weak": (),
+    },
+    "Sikkim": {
+        "strong": ("sikkim",),
+        "medium": ("gangtok", "namchi", "gyalshing", "mangan", "pakyong"),
+        "weak": (),
+    },
+    "Tamil Nadu": {
+        "strong": ("tamil nadu", "tamilnadu"),
+        "medium": (
+            "chennai", "coimbatore", "madurai", "salem", "tiruchirappalli", "trichy",
+            "thanjavur", "erode", "tirunelveli", "vellore", "pollachi", "tiruppur",
+            "kangayam", "thoothukudi", "dindigul", "cuddalore", "krishnagiri",
+            "namakkal", "kanyakumari", "karur", "villupuram", "nagapattinam",
+            "thiruvarur", "virudhunagar", "sivaganga", "ramanathapuram", "dharmapuri",
+            "nilgiris", "tangedco", "tnpdcl", "tnerc", "tnau", "aavin", "mettur",
+            "cauvery delta", "uzhavar sandhai", "kuruvai", "samba paddy",
+        ),
+        "weak": ("cauvery",),
+    },
+    "Telangana": {
+        "strong": ("telangana",),
+        "medium": (
+            "hyderabad", "secunderabad", "warangal", "karimnagar", "nizamabad",
+            "khammam", "nalgonda", "suryapet", "mahabubnagar", "adilabad",
+            "siddipet", "medak", "mancherial", "sangareddy", "jagtial",
+            "rangareddy", "kamareddy", "bhadradri", "kaleshwaram", "tsdiscom",
+            "tsspdcl", "tsnpdcl", "tgspdcl", "tgnpdcl", "rythu bandhu",
+            "rythu bima", "pjtsau", "tserc",
+        ),
+        "weak": ("rythu bharosa",),
+    },
+    "Tripura": {
+        "strong": ("tripura",),
+        "medium": ("agartala", "dharmanagar", "kailashahar", "ambassa", "tsecl"),
+        "weak": (),
+    },
+    "Uttar Pradesh": {
+        "strong": ("uttar pradesh",),
+        "medium": (
+            "lucknow", "kanpur", "varanasi", "agra", "meerut", "prayagraj",
+            "allahabad", "gorakhpur", "bareilly", "aligarh", "noida", "ghaziabad",
+            "jhansi", "moradabad", "saharanpur", "muzaffarnagar", "ayodhya",
+            "mathura", "azamgarh", "lakhimpur kheri", "uppcl", "pvvnl", "mvvnl",
+            "dvvnl", "puvvnl", "parag dairy",
+        ),
+        "weak": (),
+    },
+    "Uttarakhand": {
+        "strong": ("uttarakhand", "uttaranchal"),
+        "medium": (
+            "dehradun", "haridwar", "haldwani", "nainital", "rishikesh", "roorkee",
+            "udham singh nagar", "pantnagar", "almora", "pithoragarh", "garhwal",
+            "kumaon", "upcl", "gbpuat",
+        ),
+        "weak": (),
+    },
+    "West Bengal": {
+        "strong": ("west bengal",),
+        "medium": (
+            "kolkata", "calcutta", "howrah", "hooghly", "siliguri", "bardhaman",
+            "burdwan", "durgapur", "asansol", "nadia", "murshidabad", "malda",
+            "medinipur", "midnapore", "bankura", "purulia", "birbhum", "cooch behar",
+            "jalpaiguri", "darjeeling", "sundarbans", "wbsedcl", "krishak bandhu",
+            "bangla shasya bima",
+        ),
+        "weak": (),
+    },
+}
+
+STATE_URL_HINTS: Tuple[Tuple[str, str], ...] = (
+    ("/news/national/karnataka", "Karnataka"),
+    ("/news/national/tamil-nadu", "Tamil Nadu"),
+    ("/news/national/kerala", "Kerala"),
+    ("/news/national/andhra-pradesh", "Andhra Pradesh"),
+    ("/news/national/telangana", "Telangana"),
+    ("/states/karnataka", "Karnataka"),
+    ("/states/maharashtra", "Maharashtra"),
+    ("/states/tamil-nadu", "Tamil Nadu"),
+    ("/states/andhra-pradesh", "Andhra Pradesh"),
+    ("/states/telangana", "Telangana"),
+    ("/states/kerala", "Kerala"),
+    ("telanganatoday.com", "Telangana"),
+    ("lokmat.com", "Maharashtra"),
+    ("sakal.com", "Maharashtra"),
+)
+
+CENTRAL_NATIONAL_KEYWORDS: Tuple[str, ...] = (
+    "pm-kisan", "pm kisan", "pmfby", "fasal bima", "pm-kusum", "pm kusum",
+    "union cabinet", "ccea", "ministry of agriculture", "agriculture ministry",
+    "union minister", "central government", "central govt", "centre approves",
+    "centre hikes", "centre cuts", "niti aayog", "cacp", "minimum support price",
+    "msp", "export ban", "export duty", "import duty", "customs duty",
+    "all-india", "all india", "pan-india", "pan india", "nationwide",
+    "across india", "countrywide", "cwc reservoir", "all-india reservoir",
+    "fertilizer subsidy", "nutrient based subsidy", "urea subsidy",
+    "nafed", "fci", "apeda", "icar", "nabard", "union budget", "kisan credit card",
+)
 
 STOPWORDS = {
     "a", "an", "the", "in", "on", "at", "for", "of", "to", "and", "or", "by", "with", "from",
@@ -317,26 +628,53 @@ STOPWORDS = {
 }
 
 
-def build_google_news_queries(state: str) -> List[Tuple[int, str]]:
-    """Build 9 topic-targeted Google News India RSS query strings scoped to `state` + India."""
-    st = (state or "Karnataka").strip()
-    scope = f'("{st}" OR India)' if st.lower() != "india" else "India"
+def build_central_google_news_queries() -> List[Tuple[int, str]]:
+    """Build 9 topic-targeted Google News India RSS query strings strictly for Central / All India news."""
     raw_queries: List[Tuple[int, str]] = [
-        (1, f'{scope} (mandi OR APMC OR MSP OR "crop price" OR "commodity rates" OR onion OR paddy OR soybean OR cotton) agriculture'),
-        (2, f'{scope} ("farm machinery" OR "tractor subsidy" OR "agricultural tools" OR SMAM OR "drone didi" OR "custom hiring") farmers'),
-        (3, f'{scope} (IMD OR monsoon OR rainfall OR "weather advisory" OR hailstorm OR drought) (farmers OR crop OR agriculture)'),
-        (4, f'{scope} (tractor OR harvester OR sprayer OR "power tiller" OR "agri equipment") (price OR discount OR launch OR GST OR offer)'),
-        (5, f'{scope} ("PM-KISAN" OR "farmer scheme" OR "Kisan Credit Card" OR "farm subsidy" OR "welfare scheme" OR "Rythu" OR "Raitha") farmers'),
-        (6, f'{scope} (PMFBY OR "crop insurance" OR "Fasal Bima" OR "insurance claim" OR "Samrakshane") farmers'),
-        (7, f'{scope} ("irrigation pump" OR "water pump" OR "pumpset" OR "submersible pump" OR "micro irrigation" OR "drip irrigation") farmers'),
-        (8, f'{scope} ("certified seeds" OR "nano urea" OR fertilizer OR pesticide OR "green fodder" OR ICAR OR "soil health") agriculture'),
-        (9, f'{scope} ("PM-KUSUM" OR "solar pump" OR "Surya Raitha" OR "solar irrigation" OR agrivoltaic OR "solar feeder") farmers'),
+        (1, 'India (mandi OR APMC OR MSP OR "minimum support price" OR "crop price" OR "agri export") agriculture'),
+        (2, 'India ("farm machinery" OR "tractor subsidy" OR SMAM OR "drone didi" OR "Kisan Drone") farmers'),
+        (3, 'India (IMD OR monsoon OR rainfall OR "weather advisory" OR reservoir OR drought) (farmers OR crop OR agriculture)'),
+        (4, 'India (tractor OR harvester OR sprayer OR "agri equipment") (price OR discount OR launch OR GST OR offer)'),
+        (5, 'India ("PM-KISAN" OR "Union Cabinet" OR "Kisan Credit Card" OR "agriculture budget" OR "farmer scheme") farmers'),
+        (6, 'India (PMFBY OR "crop insurance" OR "Fasal Bima") farmers'),
+        (7, 'India ("micro irrigation" OR "drip irrigation" OR "irrigation pump" OR "pumpset") farmers'),
+        (8, 'India ("fertilizer subsidy" OR "nano urea" OR pesticide OR "certified seeds" OR ICAR OR "soil health") agriculture'),
+        (9, 'India ("PM-KUSUM" OR "solar pump" OR "solar irrigation" OR agrivoltaic OR MNRE) farmers'),
     ]
     out: List[Tuple[int, str]] = []
     for topic_id, q in raw_queries:
         url = f"{GOOGLE_NEWS_BASE}?q={quote_plus(q)}&hl=en-IN&gl=IN&ceid=IN:en"
         out.append((topic_id, url))
     return out
+
+
+def build_state_google_news_queries(state: str) -> List[Tuple[int, str]]:
+    """Build 9 topic-targeted Google News India RSS queries tailored specifically to `state`."""
+    st = (state or "Karnataka").strip()
+    raw_queries: List[Tuple[int, str]] = [
+        (1, f'"{st}" (mandi OR APMC OR "crop price" OR procurement OR paddy OR cotton OR onion OR soybean) agriculture'),
+        (2, f'"{st}" ("farm machinery" OR "tractor subsidy" OR "custom hiring" OR "agri drone") farmers'),
+        (3, f'"{st}" (IMD OR monsoon OR rainfall OR hailstorm OR drought OR "weather alert") (farmers OR crop OR agriculture)'),
+        (4, f'"{st}" (tractor OR harvester OR "power tiller" OR sprayer) (price OR discount OR subsidy OR loan)'),
+        (5, f'"{st}" ("farmer scheme" OR "farm subsidy" OR "loan waiver" OR "agriculture budget" OR kisan OR rythu OR raitha OR shetkari) farmers'),
+        (6, f'"{st}" ("crop insurance" OR PMFBY OR "Fasal Bima" OR "crop loss" OR compensation) farmers'),
+        (7, f'"{st}" ("power tariff" OR "electricity tariff" OR "free power" OR "solar feeder" OR "irrigation pump" OR borewell OR "drip irrigation") farmers'),
+        (8, f'"{st}" (seeds OR fertilizer OR urea OR pesticide OR horticulture OR dairy OR crops) (farmers OR agriculture)'),
+        (9, f'"{st}" ("PM-KUSUM" OR "solar pump" OR "agricultural power" OR DISCOM OR "daytime power") farmers'),
+    ]
+    out: List[Tuple[int, str]] = []
+    for topic_id, q in raw_queries:
+        url = f"{GOOGLE_NEWS_BASE}?q={quote_plus(q)}&hl=en-IN&gl=IN&ceid=IN:en"
+        out.append((topic_id, url))
+    return out
+
+
+def build_google_news_queries(state: str) -> List[Tuple[int, str]]:
+    """Build 9 topic-targeted Google News India RSS query strings for `state` or Central (`All India`)."""
+    st = (state or "").strip()
+    if not st or st.lower() in ("all india", "india", "central", "all"):
+        return build_central_google_news_queries()
+    return build_state_google_news_queries(st)
 
 
 # ---------------------------------------------------------------------------
@@ -349,9 +687,9 @@ class BoundedTTLCache:
     def __init__(self, maxsize: int = NEWS_CACHE_MAX_SIZE, ttl_seconds: int = NEWS_CACHE_TTL_SECONDS):
         self.maxsize = maxsize
         self.ttl_seconds = ttl_seconds
-        self._store: OrderedDict[Tuple[str, str], Tuple[float, Dict[str, Any]]] = OrderedDict()
+        self._store: OrderedDict[Tuple[str, ...], Tuple[float, Dict[str, Any]]] = OrderedDict()
 
-    def get(self, key: Tuple[str, str]) -> Optional[Dict[str, Any]]:
+    def get(self, key: Tuple[str, ...]) -> Optional[Dict[str, Any]]:
         entry = self._store.get(key)
         if not entry:
             return None
@@ -362,7 +700,7 @@ class BoundedTTLCache:
         self._store.move_to_end(key)
         return payload
 
-    def set(self, key: Tuple[str, str], value: Dict[str, Any]) -> None:
+    def set(self, key: Tuple[str, ...], value: Dict[str, Any]) -> None:
         expires_at = time.monotonic() + self.ttl_seconds
         if key in self._store:
             self._store.move_to_end(key)
@@ -698,6 +1036,98 @@ def is_agriculturally_relevant(
     return any(_contains_term(title_low, kw) for kw in AGRI_CORE_KEYWORDS)
 
 
+def normalize_scope(scope: Optional[str]) -> str:
+    """Normalize scope query parameter into 'all', 'state', or 'central'."""
+    if not scope:
+        return "all"
+    cleaned = scope.strip().lower()
+    if cleaned in ("state", "regional", "local"):
+        return "state"
+    if cleaned in ("central", "national", "all india", "india"):
+        return "central"
+    return "all"
+
+
+def classify_article_scope_and_state(
+    title: str,
+    description: str = "",
+    *,
+    source: str = "",
+    source_url: str = "",
+    feed_kind: str = "general",
+    target_state: Optional[str] = None,
+) -> Tuple[str, str]:
+    """
+    Classify an article cleanly into:
+      - ("central", "All India") for national agricultural news not tied to a single state
+      - ("state", "<DetectedState>") for state-specific schemes, tariffs, weather, or mandi news
+    Prevents cross-state leakage even when fetched from national or mis-scoped feeds.
+    """
+    title_low = (title or "").lower()
+    desc_low = (description or "").lower()
+    combined_low = f"{title_low} {desc_low}"
+    url_low = (source_url or "").lower()
+
+    scores: Dict[str, int] = {}
+    for st, rules in STATE_CLASSIFIER_RULES.items():
+        sc = 0
+        for kw in rules.get("strong", ()):
+            if _contains_term(title_low, kw):
+                sc += 8
+            elif _contains_term(desc_low, kw):
+                sc += 4
+        for kw in rules.get("medium", ()):
+            if _contains_term(title_low, kw):
+                sc += 6
+            elif _contains_term(desc_low, kw):
+                sc += 3
+        for kw in rules.get("weak", ()):
+            if _contains_term(title_low, kw):
+                sc += 3
+            elif _contains_term(desc_low, kw):
+                sc += 1
+        if sc > 0:
+            scores[st] = sc
+
+    for hint_substr, hint_state in STATE_URL_HINTS:
+        if hint_substr in url_low:
+            scores[hint_state] = scores.get(hint_state, 0) + 5
+
+    ranked = sorted(scores.items(), key=lambda kv: (-kv[1], kv[0]))
+    top_state, top_score = ranked[0] if ranked else ("", 0)
+    second_score = ranked[1][1] if len(ranked) > 1 else 0
+
+    has_national = any(_contains_term(combined_low, kw) for kw in CENTRAL_NATIONAL_KEYWORDS)
+    is_pib = (
+        feed_kind == "pib"
+        or "pib.gov.in" in url_low
+        or (source or "").strip().lower() == "pib india"
+    )
+    if is_pib and top_score < 8:
+        return "central", CENTRAL_STATE_LABEL
+
+    if top_score <= 0:
+        return "central", CENTRAL_STATE_LABEL
+
+    # Multi-state national stories (e.g. "MSP hike benefits Punjab, Haryana, UP") stay Central
+    if second_score >= 6 and (top_score - second_score) <= 2 and has_national:
+        return "central", CENTRAL_STATE_LABEL
+
+    tied_states = [st for st, sc in ranked if sc == top_score]
+    if len(tied_states) > 1:
+        if target_state and target_state in tied_states:
+            return "state", target_state
+        if has_national:
+            return "central", CENTRAL_STATE_LABEL
+        return "state", tied_states[0]
+
+    # Single-state match: strong/medium keyword (>=4) or weak regional keyword without national signal
+    if top_score >= 4 or not has_national:
+        return "state", top_state
+
+    return "central", CENTRAL_STATE_LABEL
+
+
 def classify_topic(
     title: str,
     description: str,
@@ -822,6 +1252,7 @@ def parse_rss_xml(
     feed_source: str,
     feed_kind: str = "general",
     topic_hint: Optional[int] = None,
+    target_state: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """
     Parse RSS 2.0 or Atom XML bytes into raw normalized article candidates.
@@ -924,6 +1355,14 @@ def parse_rss_xml(
         source_name = infer_source_name(link, feed_source=feed_source, raw_source=extracted_src)
         published_at, published_date, pub_ts = parse_pub_date(raw_date)
         category_id = classify_topic(title, desc_text, topic_hint=topic_hint)
+        scope, detected_state = classify_article_scope_and_state(
+            title,
+            desc_text,
+            source=source_name,
+            source_url=link.strip(),
+            feed_kind=feed_kind,
+            target_state=target_state,
+        )
 
         results.append({
             "title": title,
@@ -937,6 +1376,8 @@ def parse_rss_xml(
             "image_url": image_url,
             "category_id": category_id,
             "feed_kind": feed_kind,
+            "scope": scope,
+            "state": detected_state,
         })
 
     return results
@@ -953,6 +1394,7 @@ async def _fetch_single_feed(
     feed_source: str,
     feed_kind: str,
     topic_hint: Optional[int] = None,
+    target_state: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     async with sem:
         try:
@@ -965,6 +1407,7 @@ async def _fetch_single_feed(
                 feed_source=feed_source,
                 feed_kind=feed_kind,
                 topic_hint=topic_hint,
+                target_state=target_state,
             )
         except Exception as exc:
             logger.info("[AgriNews] Feed %s failed: %s", feed_source, exc)
@@ -1193,6 +1636,17 @@ def finalize_article_record(
     image_url = raw.get("image_url") if is_valid_image_url(raw.get("image_url")) else fallback_img
     article_id = make_stable_article_id(source_url, title)
 
+    art_state = str(raw.get("state") or "").strip()
+    art_scope = str(raw.get("scope") or "").strip().lower()
+    if not art_state or art_scope not in ("central", "state"):
+        art_scope, art_state = classify_article_scope_and_state(
+            title,
+            raw.get("description") or "",
+            source=source,
+            source_url=source_url,
+            feed_kind=str(raw.get("feed_kind") or "general"),
+        )
+
     return {
         "id": article_id,
         "topic": cid,
@@ -1217,13 +1671,20 @@ def finalize_article_record(
         "key_takeaways": key_takeaways,
         "voice_query_prompt": f"Tell me more about: {title}",
         "is_live": True,
+        "state": art_state,
+        "scope": art_scope,
     }
 
 
-def apply_fallback_images_to_articles(articles: List[Dict[str, Any]], lang: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Ensure every article dict (live or template fallback) has valid image_url, fallback_image_url, topic, is_live."""
+def apply_fallback_images_to_articles(
+    articles: List[Dict[str, Any]],
+    lang: Optional[str] = None,
+    default_state: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Ensure every article dict (live or template fallback) has valid image_url, fallback_image_url, topic, is_live, state, and scope."""
     norm = normalize_news_lang(lang) if lang else None
     cats_by_id = {c["id"]: c for c in get_localized_categories(norm or "en")}
+    fallback_state = (default_state or "").strip() or CENTRAL_STATE_LABEL
     out: List[Dict[str, Any]] = []
     for a in articles:
         item = dict(a)
@@ -1240,6 +1701,25 @@ def apply_fallback_images_to_articles(articles: List[Dict[str, Any]], lang: Opti
             item["source_url"] = item["action_url"]
         if not item.get("published_at"):
             item["published_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        raw_state = str(item.get("state") or "").strip()
+        raw_scope = str(item.get("scope") or "").strip().lower()
+        if not raw_state:
+            if raw_scope == "central":
+                raw_state = CENTRAL_STATE_LABEL
+            elif not item.get("is_live"):
+                raw_state = fallback_state
+            else:
+                _, raw_state = classify_article_scope_and_state(
+                    str(item.get("title") or ""),
+                    str(item.get("summary") or item.get("content") or ""),
+                    source=str(item.get("source") or ""),
+                    source_url=str(item.get("source_url") or ""),
+                    target_state=None if fallback_state == CENTRAL_STATE_LABEL else fallback_state,
+                )
+        item["state"] = raw_state
+        item["scope"] = "central" if raw_state == CENTRAL_STATE_LABEL else "state"
+
         if norm:
             cat = cats_by_id[cid]
             item["category_name"] = cat["name"]
@@ -1258,58 +1738,77 @@ async def fetch_live_agri_news(
     location: Optional[str] = None,
     use_cache: bool = True,
     translate_non_english: bool = True,
+    feed_mode: str = "combined",
 ) -> Dict[str, Any]:
     """
-    Aggregate real, genuine agricultural news from all configured live RSS feeds
-    for `(state, lang)`. Returns:
-      {
-        "articles": [...],          # finalized, deduplicated, sorted live articles
-        "cached": bool,
-        "generation_source": "live_rss",
-        "topics_covered": [1, 2, ...],
-        "stats": {...}
-      }
+    Aggregate real, genuine agricultural news from configured live RSS feeds
+    for `(state, lang)` under `feed_mode` (`"central"`, `"state"`, or `"combined"`).
     """
-    norm_state = (state or "Karnataka").strip()
+    norm_mode = (feed_mode or "combined").strip().lower()
+    if norm_mode not in ("central", "state", "combined"):
+        norm_mode = "combined"
+    norm_state = CENTRAL_STATE_LABEL if norm_mode == "central" else (state or "Karnataka").strip()
     norm_lang = normalize_news_lang(lang)
-    cache_key = (norm_state.lower(), norm_lang)
+    cache_key = (norm_state.lower(), norm_mode, norm_lang)
 
     if use_cache:
         cached = _MEMORY_CACHE.get(cache_key)
         if cached:
             return {**cached, "cached": True}
 
-    # Build English live pool first (shared across languages within cache window)
-    en_key = (norm_state.lower(), "en")
+    en_key = (norm_state.lower(), norm_mode, "en")
     en_cached = _MEMORY_CACHE.get(en_key) if use_cache else None
 
     if en_cached and en_cached.get("articles"):
         base_articles = en_cached["articles"]
         en_stats = dict(en_cached.get("stats") or {})
     else:
-        feed_specs: List[Tuple[str, str, str, Optional[int]]] = [
-            (THE_HINDU_AGRI_RSS, "The Hindu", "agri_rss", None),
-            (BUSINESSLINE_AGRI_RSS, "BusinessLine", "agri_rss", None),
-            (PIB_PRESS_RELEASE_RSS, "PIB India", "pib", None),
-        ]
-        for topic_id, g_url in build_google_news_queries(norm_state):
-            feed_specs.append((g_url, "Google News India", "google_news", topic_id))
+        feed_specs: List[Tuple[str, str, str, Optional[int], Optional[str]]] = []
+        if norm_mode in ("central", "combined"):
+            feed_specs.extend([
+                (THE_HINDU_AGRI_RSS, "The Hindu", "agri_rss", None, None),
+                (BUSINESSLINE_AGRI_RSS, "BusinessLine", "agri_rss", None, None),
+                (PIB_PRESS_RELEASE_RSS, "PIB India", "pib", None, None),
+            ])
+            for topic_id, g_url in build_central_google_news_queries():
+                feed_specs.append((g_url, "Google News India", "google_news", topic_id, None))
+
+        if norm_mode in ("state", "combined") and norm_state != CENTRAL_STATE_LABEL:
+            for topic_id, g_url in build_state_google_news_queries(norm_state):
+                feed_specs.append((g_url, "Google News India", "google_news", topic_id, norm_state))
+            hindu_state_url = THE_HINDU_STATE_RSS.get(norm_state)
+            if hindu_state_url:
+                feed_specs.append((hindu_state_url, "The Hindu", "general", None, norm_state))
 
         sem = asyncio.Semaphore(6)
         raw_candidates: List[Dict[str, Any]] = []
         async with httpx.AsyncClient(follow_redirects=True, headers=HTTP_HEADERS) as client:
             tasks = [
-                _fetch_single_feed(client, sem, url, src, kind, hint)
-                for (url, src, kind, hint) in feed_specs
+                _fetch_single_feed(client, sem, url, src, kind, hint, target_state=t_state)
+                for (url, src, kind, hint, t_state) in feed_specs
             ]
             feed_results = await asyncio.gather(*tasks, return_exceptions=True)
             for res in feed_results:
                 if isinstance(res, list):
                     raw_candidates.extend(res)
 
+            # Enforce strict scope & prevent cross-state leakage
+            filtered_candidates: List[Dict[str, Any]] = []
+            for cand in raw_candidates:
+                c_scope = cand.get("scope")
+                c_state = cand.get("state")
+                if norm_mode == "state":
+                    if c_scope == "state" and c_state == norm_state:
+                        filtered_candidates.append(cand)
+                elif norm_mode == "combined" and norm_state != CENTRAL_STATE_LABEL:
+                    if c_scope == "central" or (c_scope == "state" and c_state == norm_state):
+                        filtered_candidates.append(cand)
+                else:
+                    filtered_candidates.append(cand)
+
             # Prefer newer articles, and prefer direct publisher feeds (with richer descriptions/images)
-            kind_priority = {"agri_rss": 0, "pib": 1, "google_news": 2}
-            raw_candidates.sort(
+            kind_priority = {"agri_rss": 0, "pib": 1, "general": 1, "google_news": 2}
+            filtered_candidates.sort(
                 key=lambda x: (-float(x.get("pub_ts") or 0), kind_priority.get(x.get("feed_kind", "google_news"), 2))
             )
 
@@ -1318,28 +1817,48 @@ async def fetch_live_agri_news(
             seen_titles: set[str] = set()
             seen_tokens: List[set[str]] = []
             deduped: List[Dict[str, Any]] = []
-            for cand in raw_candidates:
+            for cand in filtered_candidates:
                 if not is_duplicate_article(cand, seen_urls, seen_titles, seen_tokens):
                     deduped.append(cand)
 
-            # Select up to MAX_ARTICLES_PER_TOPIC balanced across topics 1..9
+            # Select up to MAX_ARTICLES_PER_TOPIC balanced across topics 1..9 (and across scopes in combined mode)
             selected: List[Dict[str, Any]] = []
-            by_topic: Dict[int, List[Dict[str, Any]]] = {cid: [] for cid in range(1, 10)}
-            for cand in deduped:
-                cid = int(cand["category_id"])
-                if len(by_topic[cid]) < MAX_ARTICLES_PER_TOPIC:
-                    by_topic[cid].append(cand)
+            if norm_mode == "combined" and norm_state != CENTRAL_STATE_LABEL:
+                by_scope_topic: Dict[Tuple[str, int], List[Dict[str, Any]]] = {
+                    (sc, cid): [] for sc in ("state", "central") for cid in range(1, 10)
+                }
+                for cand in deduped:
+                    sc = "state" if cand.get("scope") == "state" else "central"
+                    cid = int(cand["category_id"])
+                    if len(by_scope_topic[(sc, cid)]) < MAX_ARTICLES_PER_TOPIC:
+                        by_scope_topic[(sc, cid)].append(cand)
+                for cid in range(1, 10):
+                    for sc in ("state", "central"):
+                        bucket = by_scope_topic[(sc, cid)]
+                        bucket.sort(
+                            key=lambda x: (
+                                0 if is_valid_image_url(x.get("image_url")) else 1,
+                                kind_priority.get(x.get("feed_kind", "google_news"), 2),
+                                -float(x.get("pub_ts") or 0),
+                            )
+                        )
+                        selected.extend(bucket)
+            else:
+                by_topic: Dict[int, List[Dict[str, Any]]] = {cid: [] for cid in range(1, 10)}
+                for cand in deduped:
+                    cid = int(cand["category_id"])
+                    if len(by_topic[cid]) < MAX_ARTICLES_PER_TOPIC:
+                        by_topic[cid].append(cand)
 
-            for cid in range(1, 10):
-                # Prioritize items that already have a real publisher image inside each topic
-                by_topic[cid].sort(
-                    key=lambda x: (
-                        0 if is_valid_image_url(x.get("image_url")) else 1,
-                        kind_priority.get(x.get("feed_kind", "google_news"), 2),
-                        -float(x.get("pub_ts") or 0),
+                for cid in range(1, 10):
+                    by_topic[cid].sort(
+                        key=lambda x: (
+                            0 if is_valid_image_url(x.get("image_url")) else 1,
+                            kind_priority.get(x.get("feed_kind", "google_news"), 2),
+                            -float(x.get("pub_ts") or 0),
+                        )
                     )
-                )
-                selected.extend(by_topic[cid])
+                    selected.extend(by_topic[cid])
 
             # Enrich missing thumbnails via bounded <head> og:image fetch
             await enrich_missing_thumbnails(selected, client=client, max_fetches=MAX_OG_FETCH_PER_CYCLE)
@@ -1353,6 +1872,7 @@ async def fetch_live_agri_news(
         )
         en_stats = {
             "raw_candidates": len(raw_candidates),
+            "filtered_candidates": len(filtered_candidates),
             "deduped": len(deduped),
             "selected": len(base_articles),
             "with_publisher_image": real_img_count,
@@ -1373,7 +1893,7 @@ async def fetch_live_agri_news(
             return en_bundle
 
     # Localize category names & read_time and translate content if requested
-    localized_articles = apply_fallback_images_to_articles(base_articles, lang=norm_lang)
+    localized_articles = apply_fallback_images_to_articles(base_articles, lang=norm_lang, default_state=norm_state)
     if norm_lang != "en" and translate_non_english and localized_articles:
         localized_articles = await _localize_articles_via_gemini(localized_articles, norm_lang)
 
@@ -1412,28 +1932,70 @@ def _parse_iso_to_utc_naive(raw_iso: Optional[str]) -> datetime:
         return utc_now()
 
 
+def count_fresh_state_articles(
+    db: Session,
+    state: str,
+    max_age_hours: int = 12,
+) -> int:
+    """Count persisted rows for `state` fetched or published within `max_age_hours`."""
+    norm_state = (state or "").strip()
+    if not norm_state or norm_state == CENTRAL_STATE_LABEL:
+        return 0
+    cutoff = utc_now() - timedelta(hours=max(1, int(max_age_hours)))
+    try:
+        return int(
+            db.query(models.AgriNewsArticle)
+            .filter(
+                models.AgriNewsArticle.state == norm_state,
+                or_(
+                    models.AgriNewsArticle.fetched_at >= cutoff,
+                    models.AgriNewsArticle.published_at >= cutoff,
+                ),
+            )
+            .count()
+        )
+    except Exception as exc:
+        logger.warning("[AgriNews DB] Fresh count failed for state=%s: %s", norm_state, exc)
+        return 0
+
+
 def load_agri_news_from_db(
     db: Session,
     state: str = "Karnataka",
     lang: str = "en",
-    limit: int = 36,
+    scope: str = "all",
+    limit: int = 120,
 ) -> List[Dict[str, Any]]:
     """
-    Read persisted live articles for `state` ordered by `published_at DESC`
-    and project them into the standard `/api/news` article schema.
+    Read persisted live articles from `agri_news_articles` strictly scoped by
+    `state IN (resolved_state, "All India")` (or only `resolved_state` when `scope="state"`,
+    only `"All India"` when `scope="central"`), ordered by `published_at DESC`.
     """
     norm_state = (state or "Karnataka").strip()
     norm_lang = normalize_news_lang(lang)
+    norm_scope = normalize_scope(scope)
+
+    if norm_scope == "central":
+        target_states = [CENTRAL_STATE_LABEL]
+    elif norm_scope == "state":
+        target_states = [norm_state]
+    else:
+        target_states = (
+            [CENTRAL_STATE_LABEL]
+            if norm_state == CENTRAL_STATE_LABEL
+            else [norm_state, CENTRAL_STATE_LABEL]
+        )
+
     try:
         rows = (
             db.query(models.AgriNewsArticle)
-            .filter(models.AgriNewsArticle.state == norm_state)
+            .filter(models.AgriNewsArticle.state.in_(target_states))
             .order_by(models.AgriNewsArticle.published_at.desc())
             .limit(limit)
             .all()
         )
     except Exception as exc:
-        logger.warning("[AgriNews DB] Read failed for state=%s: %s", norm_state, exc)
+        logger.warning("[AgriNews DB] Read failed for state=%s scope=%s: %s", norm_state, norm_scope, exc)
         return []
 
     if not rows:
@@ -1460,6 +2022,8 @@ def load_agri_news_from_db(
         minutes = max(2, min(5, round(word_count / 60) + 1))
         fallback_img = get_topic_fallback_image(cid)
         img_url = row.image_url if (is_valid_image_url(row.image_url) or str(row.image_url or "").startswith("/news-thumbs/")) else fallback_img
+        row_state = (row.state or "").strip() or CENTRAL_STATE_LABEL
+        row_scope = "central" if row_state == CENTRAL_STATE_LABEL else "state"
 
         articles.append({
             "id": int(row.id),
@@ -1485,6 +2049,8 @@ def load_agri_news_from_db(
             "key_takeaways": takeaways[:3],
             "voice_query_prompt": f"Tell me more about: {row.title}",
             "is_live": True,
+            "state": row_state,
+            "scope": row_scope,
         })
 
     return articles
@@ -1494,13 +2060,15 @@ async def localize_db_articles(
     articles: List[Dict[str, Any]],
     state: str,
     lang: str,
+    scope: str = "all",
 ) -> List[Dict[str, Any]]:
     """Localize DB-loaded English articles for non-English `lang`, caching result in `_MEMORY_CACHE`."""
     norm_lang = normalize_news_lang(lang)
     if norm_lang == "en" or not articles:
         return articles
 
-    cache_key = ((state or "Karnataka").strip().lower(), norm_lang)
+    norm_scope = normalize_scope(scope)
+    cache_key = ((state or "Karnataka").strip().lower(), norm_scope, norm_lang)
     cached = _MEMORY_CACHE.get(cache_key)
     if cached and cached.get("articles"):
         return cached["articles"]
@@ -1519,54 +2087,92 @@ async def localize_db_articles(
     return localized
 
 
-async def sync_agri_news_to_db(
+def _clear_memory_cache_for_states(states: Optional[set[str]] = None) -> None:
+    """Clear in-memory cache entries for affected states (or all entries if central changed)."""
+    if not states or CENTRAL_STATE_LABEL.lower() in {s.lower() for s in states}:
+        _MEMORY_CACHE.clear()
+        return
+    lowered = {s.lower() for s in states}
+    for k in list(_MEMORY_CACHE._store.keys()):
+        if k and k[0] in lowered:
+            _MEMORY_CACHE._store.pop(k, None)
+
+
+def _upsert_articles_to_db(
     db: Session,
-    state: str = "Karnataka",
+    live_articles: List[Dict[str, Any]],
     *,
+    default_state: str,
+    enforce_state_only: Optional[str] = None,
     dry_run: bool = False,
     retention_days: int = 30,
+    prune_expired: bool = True,
+    skip_hashes: Optional[set[str]] = None,
 ) -> Dict[str, Any]:
     """
-    Idempotently ingest live RSS agricultural news for `state` into `agri_news_articles`,
-    upserting by `url_hash` (SHA-256 of `source_url`) and pruning articles older than 30 days.
+    Idempotently upsert classified articles into `agri_news_articles` by `url_hash`,
+    optionally pruning rows older than `retention_days`.
     """
-    norm_state = (state or "Karnataka").strip()
-    bundle = await fetch_live_agri_news(
-        state=norm_state,
-        lang="en",
-        use_cache=False,
-        translate_non_english=False,
-    )
-    live_articles = bundle.get("articles") or []
-
     now = utc_now()
     cutoff = now - timedelta(days=max(1, int(retention_days)))
 
     inserted = 0
     updated = 0
     pruned = 0
+    fetched_count = 0
     topic_counts: Dict[int, int] = {cid: 0 for cid in range(1, 10)}
     seen_hashes: Dict[str, models.AgriNewsArticle] = {}
+    upserted_hashes: set[str] = set()
+    touched_states: set[str] = set()
 
-    if live_articles:
-        candidate_hashes = [
-            compute_url_hash(str(a.get("source_url") or ""))
-            for a in live_articles
-            if a.get("source_url")
-        ]
-        if candidate_hashes:
-            existing_rows = (
-                db.query(models.AgriNewsArticle)
-                .filter(models.AgriNewsArticle.url_hash.in_(candidate_hashes))
-                .all()
-            )
-            seen_hashes = {row.url_hash: row for row in existing_rows}
-
+    # Classify and filter candidates before DB query
+    prepared: List[Tuple[str, Dict[str, Any], str, str]] = []
     for art in live_articles:
         src_url = str(art.get("source_url") or "").strip()
         if not src_url:
             continue
         u_hash = compute_url_hash(src_url)
+        if skip_hashes and u_hash in skip_hashes:
+            continue
+        if u_hash in upserted_hashes:
+            continue
+
+        title = str(art.get("title") or "")[:500].strip()
+        summary = str(art.get("summary") or title).strip()
+        source_name = str(art.get("source") or "Agri News India")[:150].strip()
+        art_scope = str(art.get("scope") or "").strip().lower()
+        art_state = str(art.get("state") or "").strip()
+        if not art_state or art_scope not in ("central", "state"):
+            art_scope, art_state = classify_article_scope_and_state(
+                title,
+                summary,
+                source=source_name,
+                source_url=src_url,
+                target_state=enforce_state_only,
+            )
+        else:
+            # Re-normalize scope from state name to keep invariant strict
+            art_scope = "central" if art_state == CENTRAL_STATE_LABEL else "state"
+
+        if enforce_state_only:
+            if art_scope != "state" or art_state != enforce_state_only:
+                continue
+
+        upserted_hashes.add(u_hash)
+        prepared.append((u_hash, art, art_state, art_scope))
+
+    fetched_count = len(prepared)
+    if prepared:
+        candidate_hashes = [item[0] for item in prepared]
+        existing_rows = (
+            db.query(models.AgriNewsArticle)
+            .filter(models.AgriNewsArticle.url_hash.in_(candidate_hashes))
+            .all()
+        )
+        seen_hashes = {row.url_hash: row for row in existing_rows}
+
+    for u_hash, art, art_state, _art_scope in prepared:
+        src_url = str(art.get("source_url") or "").strip()
         cid = max(1, min(9, int(art.get("topic") or art.get("category_id") or 1)))
         topic_counts[cid] += 1
         title = str(art.get("title") or "")[:500].strip()
@@ -1575,6 +2181,7 @@ async def sync_agri_news_to_db(
         source_name = str(art.get("source") or "Agri News India")[:150].strip()
         image_url = str(art.get("image_url") or get_topic_fallback_image(cid)).strip()
         pub_dt = _parse_iso_to_utc_naive(art.get("published_at"))
+        touched_states.add(art_state)
 
         existing = seen_hashes.get(u_hash)
         if existing is not None:
@@ -1583,7 +2190,7 @@ async def sync_agri_news_to_db(
             existing.summary = summary
             existing.key_takeaways_json = takeaways_json
             existing.topic = cid
-            existing.state = norm_state
+            existing.state = art_state
             existing.source = source_name
             existing.image_url = image_url
             existing.published_at = pub_dt
@@ -1597,7 +2204,7 @@ async def sync_agri_news_to_db(
                 summary=summary,
                 key_takeaways_json=takeaways_json,
                 topic=cid,
-                state=norm_state,
+                state=art_state,
                 source=source_name,
                 image_url=image_url,
                 published_at=pub_dt,
@@ -1609,32 +2216,168 @@ async def sync_agri_news_to_db(
             inserted += 1
 
     if dry_run:
-        pruned = (
-            db.query(models.AgriNewsArticle)
-            .filter(models.AgriNewsArticle.published_at < cutoff)
-            .count()
-        )
+        if prune_expired:
+            pruned = (
+                db.query(models.AgriNewsArticle)
+                .filter(models.AgriNewsArticle.published_at < cutoff)
+                .count()
+            )
         db.rollback()
     else:
-        pruned = (
-            db.query(models.AgriNewsArticle)
-            .filter(models.AgriNewsArticle.published_at < cutoff)
-            .delete(synchronize_session="evaluate")
-        )
+        if prune_expired:
+            pruned = (
+                db.query(models.AgriNewsArticle)
+                .filter(models.AgriNewsArticle.published_at < cutoff)
+                .delete(synchronize_session=False)
+            )
         db.commit()
-        # Clear in-memory cache entries for this state so reads see freshly synced DB rows
-        state_low = norm_state.lower()
-        for k in list(_MEMORY_CACHE._store.keys()):
-            if k[0] == state_low:
-                _MEMORY_CACHE._store.pop(k, None)
+        _clear_memory_cache_for_states(touched_states or {default_state})
 
     return {
         "ok": True,
-        "state": norm_state,
-        "fetched": len(live_articles),
+        "state": default_state,
+        "fetched": fetched_count,
         "inserted": inserted,
         "updated": updated,
         "pruned": int(pruned or 0),
         "topic_counts": topic_counts,
         "dry_run": dry_run,
+        "upserted_hashes": upserted_hashes,
+    }
+
+
+async def sync_central_agri_news_to_db(
+    db: Session,
+    *,
+    dry_run: bool = False,
+    retention_days: int = 30,
+) -> Dict[str, Any]:
+    """
+    Fetch national agricultural sources (The Hindu Agri-Business, Sci-Tech Agri,
+    BusinessLine, PIB India, Central Google News queries), classify each article,
+    and store Central rows under `state="All India"` (and any state-specific
+    articles under their detected state).
+    """
+    bundle = await fetch_live_agri_news(
+        state=CENTRAL_STATE_LABEL,
+        lang="en",
+        use_cache=False,
+        translate_non_english=False,
+        feed_mode="central",
+    )
+    live_articles = bundle.get("articles") or []
+    res = _upsert_articles_to_db(
+        db,
+        live_articles,
+        default_state=CENTRAL_STATE_LABEL,
+        enforce_state_only=None,
+        dry_run=dry_run,
+        retention_days=retention_days,
+        prune_expired=True,
+    )
+    return res
+
+
+async def sync_state_agri_news_to_db(
+    db: Session,
+    state: str,
+    *,
+    dry_run: bool = False,
+    retention_days: int = 30,
+    prune_expired: bool = True,
+    skip_hashes: Optional[set[str]] = None,
+) -> Dict[str, Any]:
+    """
+    Fetch state-specific agricultural news for `<state>` (tailored Google News RSS +
+    The Hindu state feed when available) and upsert strictly under `state=<state>`.
+    """
+    resolved_state, _ = resolve_location_and_state(location=None, state=state)
+    bundle = await fetch_live_agri_news(
+        state=resolved_state,
+        lang="en",
+        use_cache=False,
+        translate_non_english=False,
+        feed_mode="state",
+    )
+    live_articles = bundle.get("articles") or []
+    res = _upsert_articles_to_db(
+        db,
+        live_articles,
+        default_state=resolved_state,
+        enforce_state_only=resolved_state,
+        dry_run=dry_run,
+        retention_days=retention_days,
+        prune_expired=prune_expired,
+        skip_hashes=skip_hashes,
+    )
+    return res
+
+
+async def sync_agri_news_to_db(
+    db: Session,
+    state: Optional[str] = None,
+    *,
+    dry_run: bool = False,
+    retention_days: int = 30,
+) -> Dict[str, Any]:
+    """
+    Sync Central ("All India") agricultural news plus either the specified `state`
+    or `DEFAULT_CORE_STATES` when `state` is omitted.
+    """
+    central_raw = await sync_central_agri_news_to_db(
+        db=db,
+        dry_run=dry_run,
+        retention_days=retention_days,
+    )
+    central_hashes = set(central_raw.pop("upserted_hashes", set()))
+
+    raw_state = (state or "").strip()
+    if not raw_state:
+        target_states = list(DEFAULT_CORE_STATES)
+        summary_state = f"{CENTRAL_STATE_LABEL} + Core States"
+    elif raw_state.lower() in ("all india", "india", "central", "all"):
+        target_states = []
+        summary_state = CENTRAL_STATE_LABEL
+    else:
+        resolved_state, _ = resolve_location_and_state(location=None, state=raw_state)
+        target_states = [resolved_state]
+        summary_state = resolved_state
+
+    total_fetched = int(central_raw["fetched"])
+    total_inserted = int(central_raw["inserted"])
+    total_updated = int(central_raw["updated"])
+    total_pruned = int(central_raw["pruned"])
+    total_topics: Dict[int, int] = dict(central_raw["topic_counts"])
+    state_summaries: Dict[str, Dict[str, Any]] = {}
+    seen_hashes = set(central_hashes)
+
+    for st in target_states:
+        st_raw = await sync_state_agri_news_to_db(
+            db=db,
+            state=st,
+            dry_run=dry_run,
+            retention_days=retention_days,
+            prune_expired=False,
+            skip_hashes=seen_hashes,
+        )
+        seen_hashes.update(st_raw.pop("upserted_hashes", set()))
+        total_fetched += int(st_raw["fetched"])
+        total_inserted += int(st_raw["inserted"])
+        total_updated += int(st_raw["updated"])
+        total_pruned += int(st_raw["pruned"])
+        for cid, cnt in (st_raw.get("topic_counts") or {}).items():
+            total_topics[cid] = total_topics.get(cid, 0) + int(cnt)
+        state_summaries[st] = st_raw
+
+    return {
+        "ok": True,
+        "state": summary_state,
+        "fetched": total_fetched,
+        "inserted": total_inserted,
+        "updated": total_updated,
+        "pruned": total_pruned,
+        "topic_counts": total_topics,
+        "dry_run": dry_run,
+        "central": central_raw,
+        "states": state_summaries,
     }

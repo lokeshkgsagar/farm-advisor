@@ -5,7 +5,7 @@ import {
   ArrowRight, CheckCircle2, Filter, Volume2, ExternalLink,
   Trophy, MapPin, PhoneCall
 } from 'lucide-react'
-import { newsApi, successRatesApi } from '../api/client'
+import api, { successRatesApi } from '../api/client'
 import { useLocationContext } from '../context/LocationContext'
 import { useI18n } from '../context/I18nContext'
 import SuccessRateBadge from '../components/SuccessRateBadge'
@@ -50,6 +50,33 @@ function handleThumbError(e, article) {
   if (img.dataset.fallbackApplied === '1') return
   img.dataset.fallbackApplied = '1'
   img.src = getFallbackThumb(article)
+}
+
+function renderScopeBadge(article, fallbackState) {
+  const isState =
+    article?.scope === 'state' ||
+    (article?.scope !== 'central' && Boolean(article?.state) && article.state !== 'All India')
+  if (isState) {
+    const label = article?.state && article.state !== 'All India'
+      ? article.state
+      : (fallbackState || 'State')
+    return (
+      <span
+        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-700/95 text-white border border-emerald-300/70 shadow-sm backdrop-blur-sm"
+      >
+        <span aria-hidden="true">📍</span>
+        <span className="truncate max-w-[140px]">{label}</span>
+      </span>
+    )
+  }
+  return (
+    <span
+      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-700/95 text-white border border-blue-300/70 shadow-sm backdrop-blur-sm"
+    >
+      <span aria-hidden="true">🇮🇳</span>
+      <span>All India</span>
+    </span>
+  )
 }
 
 function NewsSkeletonGrid() {
@@ -100,6 +127,8 @@ export default function NewsPage({ onAskVoice }) {
 
   const [categories, setCategories] = useState([])
   const [selectedCatId, setSelectedCatId] = useState(null) // null = all
+  const [scope, setScope] = useState('all') // 'all' | 'state' | 'central'
+  const [scopeCounts, setScopeCounts] = useState(null)
   const [articles, setArticles] = useState([])
   const [resolvedState, setResolvedState] = useState(activeState)
   const [search, setSearch] = useState('')
@@ -112,27 +141,30 @@ export default function NewsPage({ onAskVoice }) {
   const [leaderboardFilter, setLeaderboardFilter] = useState('all')
   const [districtOnly, setDistrictOnly] = useState(false)
 
-  // Close open article modal when location or language changes
+  // Close open article modal and clear stale scope counts when location or language changes
   useEffect(() => {
     setActiveArticleModal(null)
+    setScopeCounts(null)
   }, [activeLocation, activeState, lang])
 
-  // Fetch location- and language-aware articles & categories
+  // Fetch location-, scope-, and language-aware articles & categories
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
 
-    newsApi
-      .getArticles(
-        selectedCatId,
-        search,
-        {
-          location: activeLocation,
-          state: activeState,
-          lang,
+    api
+      .get('/news/', {
+        params: {
+          category_id: selectedCatId || undefined,
+          search: search || undefined,
+          ...(activeLocation ? { location: activeLocation } : {}),
+          ...(activeState ? { state: activeState } : {}),
+          ...(lang ? { lang } : {}),
+          scope,
         },
-        controller.signal
-      )
+        signal: controller.signal,
+        timeout: 35000,
+      })
       .then((res) => {
         setArticles(res.data?.articles || [])
         if (Array.isArray(res.data?.categories)) {
@@ -140,6 +172,9 @@ export default function NewsPage({ onAskVoice }) {
         }
         if (res.data?.state) {
           setResolvedState(res.data.state)
+        }
+        if (res.data?.scope_counts && typeof res.data.scope_counts === 'object') {
+          setScopeCounts(res.data.scope_counts)
         }
         setLoading(false)
       })
@@ -151,7 +186,7 @@ export default function NewsPage({ onAskVoice }) {
       })
 
     return () => controller.abort()
-  }, [selectedCatId, search, activeLocation, activeState, lang])
+  }, [selectedCatId, search, activeLocation, activeState, lang, scope])
 
   // Fetch Field-Tested Success Leaderboard when Quality Reviews tab (id=8) is active
   useEffect(() => {
@@ -236,6 +271,63 @@ export default function NewsPage({ onAskVoice }) {
           className="w-full sm:w-64 sm:shrink-0"
           inputClassName="py-1.5 focus:ring-purple-500"
         />
+      </div>
+
+      {/* COMPACT 3-BUTTON SCOPE TOGGLE */}
+      <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="News scope filter">
+        {[
+          {
+            value: 'all',
+            label: t('news_scope_all', 'All News'),
+            count: scopeCounts?.all,
+            activeClass: 'bg-purple-700 text-white border-purple-800 shadow-sm',
+            badgeActiveClass: 'bg-purple-900 text-white',
+          },
+          {
+            value: 'state',
+            label: t('news_scope_state', '{state} News').replace(
+              '{state}',
+              resolvedState || activeState || 'My State'
+            ),
+            count: scopeCounts?.state,
+            activeClass: 'bg-emerald-700 text-white border-emerald-800 shadow-sm',
+            badgeActiveClass: 'bg-emerald-900 text-white',
+          },
+          {
+            value: 'central',
+            label: t('news_scope_central', 'All India (Central)'),
+            count: scopeCounts?.central,
+            activeClass: 'bg-blue-700 text-white border-blue-800 shadow-sm',
+            badgeActiveClass: 'bg-blue-900 text-white',
+          },
+        ].map((opt) => {
+          const isActive = scope === opt.value
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setScope(opt.value)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+                isActive
+                  ? opt.activeClass
+                  : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+              }`}
+            >
+              <span>{opt.label}</span>
+              {typeof opt.count === 'number' && (
+                <span
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                    isActive ? opt.badgeActiveClass : 'bg-gray-100 text-gray-600'
+                  }`}
+                >
+                  {opt.count}
+                </span>
+              )}
+            </button>
+          )
+        })}
       </div>
 
       {/* STRICT 9 CATEGORY FILTER PILLS */}
@@ -462,7 +554,7 @@ export default function NewsPage({ onAskVoice }) {
             {t('news_no_results', 'No articles found matching your filter.')}
           </p>
           <button
-            onClick={() => { setSelectedCatId(null); setSearch('') }}
+            onClick={() => { setSelectedCatId(null); setSearch(''); setScope('all') }}
             className="text-xs text-purple-600 font-medium underline"
           >
             {t('news_reset_filters', 'Reset Filters')}
@@ -482,6 +574,9 @@ export default function NewsPage({ onAskVoice }) {
                 <div>
                   {/* 16:9 Thumbnail Banner */}
                   <div className="w-full h-44 bg-gray-100 overflow-hidden rounded-t-xl relative">
+                    <div className="absolute top-2.5 left-2.5 z-10 pointer-events-none">
+                      {renderScopeBadge(article, resolvedState || activeState)}
+                    </div>
                     <img
                       src={getThumbSrc(article)}
                       alt={article.title}
@@ -575,13 +670,16 @@ export default function NewsPage({ onAskVoice }) {
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4">
           <div className="w-full sm:max-w-2xl bg-white rounded-t-3xl sm:rounded-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
             {/* Modal Header */}
-            <div className="px-5 py-4 bg-purple-800 text-white flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-purple-200">
-                {t(`news_cat_${activeArticleModal.category_id}`, activeArticleModal.category_name)}
-              </span>
+            <div className="px-5 py-4 bg-purple-800 text-white flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                {renderScopeBadge(activeArticleModal, resolvedState || activeState)}
+                <span className="text-xs font-bold uppercase tracking-wider text-purple-200 truncate">
+                  {t(`news_cat_${activeArticleModal.category_id}`, activeArticleModal.category_name)}
+                </span>
+              </div>
               <button
                 onClick={() => setActiveArticleModal(null)}
-                className="p-1 rounded-full text-white/80 hover:text-white hover:bg-white/10"
+                className="p-1 rounded-full text-white/80 hover:text-white hover:bg-white/10 shrink-0"
               >
                 ✕
               </button>

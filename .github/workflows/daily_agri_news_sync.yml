@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       state:
-        description: "Indian state to sync (default Karnataka)"
+        description: "Optional Indian state to sync (leave blank to sync All India + core states)"
         required: false
-        default: "Karnataka"
+        default: ""
       dry_run:
         description: "Preview upsert/prune counts without writing to Neon"
         required: false
@@ -36,7 +36,10 @@ jobs:
           INPUT_STATE: ${{ github.event.inputs.state }}
           INPUT_DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: |
-          ARGS=(--state "${INPUT_STATE:-Karnataka}")
+          ARGS=()
+          if [ -n "$INPUT_STATE" ]; then
+            ARGS+=(--state "$INPUT_STATE")
+          fi
           if [ "$INPUT_DRY_RUN" = "true" ]; then
             ARGS+=(--dry-run)
           fi
