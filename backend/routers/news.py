@@ -30,6 +30,7 @@ from services.agri_news_service import (
     apply_fallback_images_to_articles,
     count_fresh_state_articles,
     fetch_live_agri_news,
+    get_or_generate_article_brief,
     get_topic_fallback_image,
     load_agri_news_from_db,
     localize_db_articles,
@@ -619,6 +620,25 @@ async def get_articles(
         "categories": get_localized_categories(norm_lang, counts=counts),
         "articles": filtered,
     }
+
+
+@router.get("/{article_id}/brief")
+async def get_article_brief(
+    article_id: str,
+    lang: Optional[str] = Query("en", description="Language code: en, kn, te, ta, hi, mr, ml, gu, pa, bn"),
+    db: Session = Depends(get_db),
+):
+    """
+    Return a Farmer Brief (`{id, title, summary, key_takeaways, source, source_url, state, scope, enriched}`)
+    for an article in `agri_news_articles` (matching integer `id` or string `url_hash`).
+    Reuses persisted enriched English brief when already rich; otherwise extracts article
+    body text and enriches via Gemini, persisting back to Neon.
+    """
+    norm_lang = normalize_news_lang(lang)
+    brief = await get_or_generate_article_brief(db=db, article_id=article_id, lang=norm_lang)
+    if not brief:
+        raise HTTPException(status_code=404, detail="Article not found")
+    return brief
 
 
 @router.get("/{article_id}")

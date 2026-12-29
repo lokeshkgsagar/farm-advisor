@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import {
   Newspaper, TrendingUp, Tractor, CloudRain, Tag, Landmark,
   ShieldCheck, Gauge, Sparkles, SunMedium, Clock,
   ArrowRight, CheckCircle2, Filter, Volume2, ExternalLink,
   Trophy, MapPin, PhoneCall
 } from 'lucide-react'
-import api, { successRatesApi } from '../api/client'
+import api, { newsApi, successRatesApi } from '../api/client'
 import { useLocationContext } from '../context/LocationContext'
 import { useI18n } from '../context/I18nContext'
 import SuccessRateBadge from '../components/SuccessRateBadge'
@@ -50,6 +50,76 @@ function handleThumbError(e, article) {
   if (img.dataset.fallbackApplied === '1') return
   img.dataset.fallbackApplied = '1'
   img.src = getFallbackThumb(article)
+}
+
+function normalizeCompareText(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function isPlaceholderTakeaway(text) {
+  const trimmed = String(text || '').trim().toLowerCase()
+  if (!trimmed) return true
+  return trimmed.includes('open the original article') || trimmed.startsWith('source:')
+}
+
+function getCleanTakeaways(article) {
+  const raw = Array.isArray(article?.key_takeaways) ? article.key_takeaways : []
+  const summaryNorm = normalizeCompareText(article?.summary)
+  const seen = new Set()
+  const out = []
+  for (const item of raw) {
+    const text = String(item || '').trim()
+    if (!text || isPlaceholderTakeaway(text)) continue
+    const norm = normalizeCompareText(text)
+    if (!norm || seen.has(norm)) continue
+    if (summaryNorm && norm === summaryNorm) continue
+    seen.add(norm)
+    out.push(text)
+  }
+  return out
+}
+
+function getDistinctContent(article) {
+  const rawContent = String(article?.content || '').trim()
+  if (!rawContent) return ''
+  const contentNorm = normalizeCompareText(rawContent)
+  const summaryNorm = normalizeCompareText(article?.summary)
+  if (!contentNorm) return ''
+  if (
+    summaryNorm &&
+    (contentNorm === summaryNorm ||
+      summaryNorm.includes(contentNorm) ||
+      contentNorm.includes(summaryNorm))
+  ) {
+    return ''
+  }
+  return rawContent
+}
+
+function buildGroundedVoicePrompt(article, fallbackState) {
+  const title = String(article?.title || '').trim()
+  const scopeLabel =
+    article?.scope === 'central' || article?.state === 'All India'
+      ? 'All India (Central)'
+      : (article?.state || fallbackState || 'India')
+  const summary = String(article?.summary || '').trim()
+  const takeaways = getCleanTakeaways(article)
+
+  const lines = [
+    'Give me clear, practical farmer takeaways from this agri news update in simple spoken language so I do not need to read the original article myself.',
+    'Explain what changed, any amounts, rates, dates, or eligibility, and the exact next steps I should take.',
+  ]
+  if (title) lines.push(`Headline: ${title}`)
+  lines.push(`Region/Scope: ${scopeLabel}`)
+  if (summary) lines.push(`Summary: ${summary}`)
+  if (takeaways.length > 0) {
+    lines.push(`Key Takeaways: ${takeaways.map((tk, i) => `${i + 1}) ${tk}`).join(' ')}`)
+  }
+  return lines.join('\n')
 }
 
 function renderScopeBadge(article, fallbackState) {
@@ -134,6 +204,8 @@ export default function NewsPage({ onAskVoice }) {
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [activeArticleModal, setActiveArticleModal] = useState(null)
+  const [briefLoadingId, setBriefLoadingId] = useState(null)
+  const briefAbortRef = useRef(null)
 
   // Live Field-Tested Leaderboard State (Category 8: Quality Reviews of Agri Products)
   const [leaderboardItems, setLeaderboardItems] = useState([])
@@ -141,8 +213,23 @@ export default function NewsPage({ onAskVoice }) {
   const [leaderboardFilter, setLeaderboardFilter] = useState('all')
   const [districtOnly, setDistrictOnly] = useState(false)
 
+  // Abort any in-flight brief fetch on unmount
+  useEffect(() => {
+    return () => {
+      if (briefAbortRef.current) {
+        briefAbortRef.current.abort()
+        briefAbortRef.current = null
+      }
+    }
+  }, [])
+
   // Close open article modal and clear stale scope counts when location or language changes
   useEffect(() => {
+    if (briefAbortRef.current) {
+      briefAbortRef.current.abort()
+      briefAbortRef.current = null
+    }
+    setBriefLoadingId(null)
     setActiveArticleModal(null)
     setScopeCounts(null)
   }, [activeLocation, activeState, lang])
@@ -222,6 +309,73 @@ export default function NewsPage({ onAskVoice }) {
     } else {
       window.dispatchEvent(new CustomEvent('farmAdvisor:voiceQuery', { detail: { prompt } }))
     }
+  }
+
+  const closeArticleModal = () => {
+    if (briefAbortRef.current) {
+      briefAbortRef.current.abort()
+      briefAbortRef.current = null
+    }
+    setBriefLoadingId(null)
+    setActiveArticleModal(null)
+  }
+
+  const openArticleModal = (article) => {
+    if (!article) return
+    if (briefAbortRef.current) {
+      briefAbortRef.current.abort()
+      briefAbortRef.current = null
+    }
+    setActiveArticleModal(article)
+
+    const cleanTakeaways = getCleanTakeaways(article)
+    const shouldFetchBrief =
+      article.id != null &&
+      article.is_live !== false &&
+      (Boolean(article.needs_brief) || cleanTakeaways.length < 3)
+
+    if (!shouldFetchBrief) {
+      setBriefLoadingId(null)
+      return
+    }
+
+    const targetId = article.id
+    const controller = new AbortController()
+    briefAbortRef.current = controller
+    setBriefLoadingId(targetId)
+
+    newsApi
+      .getBrief(targetId, { lang }, controller.signal)
+      .then((res) => {
+        const brief = res?.data
+        if (!brief || controller.signal.aborted) return
+        const patch = {
+          ...(brief.title ? { title: brief.title } : {}),
+          ...(brief.summary ? { summary: brief.summary } : {}),
+          ...(Array.isArray(brief.key_takeaways) ? { key_takeaways: brief.key_takeaways } : {}),
+          ...(brief.source ? { source: brief.source } : {}),
+          ...(brief.source_url ? { source_url: brief.source_url } : {}),
+          ...(brief.state ? { state: brief.state } : {}),
+          ...(brief.scope ? { scope: brief.scope } : {}),
+          needs_brief: false,
+          enriched: Boolean(brief.enriched),
+        }
+        setActiveArticleModal((prev) =>
+          prev && String(prev.id) === String(targetId) ? { ...prev, ...patch } : prev
+        )
+        setArticles((prev) =>
+          prev.map((item) =>
+            String(item.id) === String(targetId) ? { ...item, ...patch } : item
+          )
+        )
+        setBriefLoadingId((prev) => (String(prev) === String(targetId) ? null : prev))
+      })
+      .catch((err) => {
+        if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+          return
+        }
+        setBriefLoadingId((prev) => (String(prev) === String(targetId) ? null : prev))
+      })
   }
 
   const stateForSubtitle = activeState || resolvedState || 'Karnataka'
@@ -565,10 +719,11 @@ export default function NewsPage({ onAskVoice }) {
           {articles.map((article) => {
             const badgeClass = BADGE_COLORS[article.badge_color] || BADGE_COLORS.emerald
             const cardCatName = t(`news_cat_${article.category_id}`, article.category_name)
+            const cardTakeaways = getCleanTakeaways(article)
             return (
               <article
                 key={article.id}
-                onClick={() => setActiveArticleModal(article)}
+                onClick={() => openArticleModal(article)}
                 className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm hover:shadow-md hover:border-purple-300 transition-all cursor-pointer flex flex-col justify-between group"
               >
                 <div>
@@ -615,12 +770,12 @@ export default function NewsPage({ onAskVoice }) {
                     </p>
 
                     {/* Key Takeaways Preview */}
-                    {article.key_takeaways?.length > 0 && (
+                    {cardTakeaways.length > 0 && (
                       <div className="mt-3 bg-gray-50 rounded-xl p-2.5 space-y-1">
                         <p className="text-[10px] font-bold uppercase text-gray-500 tracking-wider">
                           {t('news_key_takeaways', 'KEY TAKEAWAYS')}:
                         </p>
-                        {article.key_takeaways.slice(0, 2).map((takeaway, idx) => (
+                        {cardTakeaways.slice(0, 2).map((takeaway, idx) => (
                           <div key={idx} className="flex items-start gap-1.5 text-xs text-gray-700">
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0 mt-0.5" />
                             <span className="line-clamp-1">{takeaway}</span>
@@ -640,12 +795,12 @@ export default function NewsPage({ onAskVoice }) {
                     )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    {article.voice_query_prompt && (
+                    {(article.voice_query_prompt || article.title) && (
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation()
-                          triggerVoiceWithPrompt(article.voice_query_prompt)
+                          triggerVoiceWithPrompt(buildGroundedVoicePrompt(article, resolvedState || activeState))
                         }}
                         className="px-2.5 py-1 rounded-lg bg-purple-50 text-purple-700 hover:bg-purple-100 font-semibold flex items-center gap-1 text-[11px]"
                         title={t('news_ask_voice_lang', 'Ask Voice Advisor in My Language')}
@@ -666,7 +821,12 @@ export default function NewsPage({ onAskVoice }) {
       )}
 
       {/* ARTICLE DETAIL MODAL */}
-      {activeArticleModal && (
+      {activeArticleModal && (() => {
+        const modalTakeaways = getCleanTakeaways(activeArticleModal)
+        const modalDistinctContent = getDistinctContent(activeArticleModal)
+        const isBriefLoading =
+          briefLoadingId != null && String(briefLoadingId) === String(activeArticleModal.id)
+        return (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4">
           <div className="w-full sm:max-w-2xl bg-white rounded-t-3xl sm:rounded-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
             {/* Modal Header */}
@@ -678,7 +838,7 @@ export default function NewsPage({ onAskVoice }) {
                 </span>
               </div>
               <button
-                onClick={() => setActiveArticleModal(null)}
+                onClick={closeArticleModal}
                 className="p-1 rounded-full text-white/80 hover:text-white hover:bg-white/10 shrink-0"
               >
                 ✕
@@ -713,29 +873,51 @@ export default function NewsPage({ onAskVoice }) {
                 )}
               </div>
 
-              <div className="bg-purple-50 border border-purple-100 rounded-xl p-3 text-xs text-purple-950 font-medium">
-                {activeArticleModal.summary}
+              <div className="bg-purple-50 border border-purple-100 rounded-xl p-3.5 space-y-1">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-purple-700">
+                  {t('news_at_a_glance', 'At-a-Glance Summary')}
+                </p>
+                <p className="text-xs sm:text-sm text-purple-950 font-medium leading-relaxed">
+                  {activeArticleModal.summary}
+                </p>
               </div>
 
-              {activeArticleModal.content && (
+              {modalDistinctContent && (
                 <div className="text-sm text-gray-700 leading-relaxed space-y-2">
-                  <p>{activeArticleModal.content}</p>
+                  <p>{modalDistinctContent}</p>
                 </div>
               )}
 
-              {activeArticleModal.key_takeaways?.length > 0 && (
+              {(isBriefLoading || modalTakeaways.length > 0) && (
                 <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-2">
                   <p className="text-xs font-bold text-emerald-800 uppercase tracking-wide">
                     {t('news_action_points', 'Farmer Action Points:')}
                   </p>
-                  <ul className="space-y-1.5">
-                    {activeArticleModal.key_takeaways.map((item, idx) => (
-                      <li key={idx} className="flex items-start gap-2 text-xs text-emerald-950 font-medium">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  {isBriefLoading ? (
+                    <div className="space-y-2 pt-0.5 animate-pulse" aria-busy="true" aria-label="Loading farmer takeaways">
+                      <div className="flex items-center gap-2">
+                        <div className="w-4 h-4 rounded-full bg-emerald-200 shrink-0" />
+                        <div className="h-3 w-11/12 rounded bg-emerald-200/80" />
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="w-4 h-4 rounded-full bg-emerald-200 shrink-0" />
+                        <div className="h-3 w-4/5 rounded bg-emerald-200/80" />
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="w-4 h-4 rounded-full bg-emerald-200 shrink-0" />
+                        <div className="h-3 w-5/6 rounded bg-emerald-200/80" />
+                      </div>
+                    </div>
+                  ) : (
+                    <ul className="space-y-1.5">
+                      {modalTakeaways.map((item, idx) => (
+                        <li key={idx} className="flex items-start gap-2 text-xs text-emerald-950 font-medium">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
               </div>
@@ -758,11 +940,11 @@ export default function NewsPage({ onAskVoice }) {
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 )}
-                {activeArticleModal.voice_query_prompt && (
+                {(activeArticleModal.voice_query_prompt || activeArticleModal.title) && (
                   <button
                     onClick={() => {
-                      triggerVoiceWithPrompt(activeArticleModal.voice_query_prompt)
-                      setActiveArticleModal(null)
+                      triggerVoiceWithPrompt(buildGroundedVoicePrompt(activeArticleModal, resolvedState || activeState))
+                      closeArticleModal()
                     }}
                     className="px-3.5 py-1.5 bg-purple-700 text-white rounded-lg hover:bg-purple-800 font-semibold flex items-center gap-1.5 shadow-sm"
                   >
@@ -771,7 +953,7 @@ export default function NewsPage({ onAskVoice }) {
                   </button>
                 )}
                 <button
-                  onClick={() => setActiveArticleModal(null)}
+                  onClick={closeArticleModal}
                   className="px-4 py-1.5 bg-gray-800 text-white rounded-lg hover:bg-gray-700 font-medium"
                 >
                   {t('news_close', 'Close')}
@@ -780,7 +962,8 @@ export default function NewsPage({ onAskVoice }) {
             </div>
           </div>
         </div>
-      )}
+        )
+      })()}
     </div>
   )
 }

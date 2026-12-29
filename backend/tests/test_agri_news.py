@@ -1025,3 +1025,398 @@ def test_upsert_articles_autoflush_false_no_stale_data_error_on_expired_existing
         db.close()
         engine.dispose()
 
+
+def test_build_summary_and_takeaways_zero_placeholders_and_dedup():
+    # 1. Stub / title-echo RSS description: no placeholders, no duplicated title/source bullets
+    summary_stub, content_stub, tk_stub, _ = svc.build_summary_and_takeaways(
+        title="Karnataka announces solar pump subsidy for small farmers - The Hindu",
+        raw_description="Karnataka announces solar pump subsidy for small farmers",
+        source="The Hindu",
+        published_date="29 Dec 2026",
+        category_name="Solar Energy Utilization & Govt Subsidy Schemes",
+    )
+    assert "open the original article" not in summary_stub.lower()
+    assert "open original article" not in summary_stub.lower()
+    assert content_stub == ""
+    assert tk_stub == []
+    assert svc._needs_brief_enrichment(summary_stub, tk_stub) is True
+
+    # 2. Multi-sentence RSS with repeated lines: disjoint normalized sentences across summary/content/takeaways
+    raw_desc = (
+        "APMC mandi paddy rates rose 12% across Shivamogga and Mysuru this week. "
+        "Higher mill demand pushed modal prices above Rs 3,250 per quintal. "
+        "Farmers should clean and dry grain to 14% moisture before e-NAM auction. "
+        "APMC mandi paddy rates rose 12% across Shivamogga and Mysuru this week. "
+        "Kharif arrivals are expected to stay steady through January across southern districts. "
+        "Cooperative societies opened additional procurement desks for smallholders."
+    )
+    summary, content, takeaways, _ = svc.build_summary_and_takeaways(
+        title="Shivamogga paddy rates rise 12% - BusinessLine",
+        raw_description=raw_desc,
+        source="BusinessLine",
+        published_date="29 Dec 2026",
+        category_name="Commodity Rates & Market Trends",
+    )
+    all_parts = [summary, content, *takeaways]
+    for part in all_parts:
+        assert "open the original article" not in part.lower()
+        assert "source:" not in part.lower()
+
+    # Check sentence-level normalized uniqueness across summary, content, and key_takeaways
+    seen_norms = set()
+    for block in ([summary] + ([content] if content else []) + takeaways):
+        for sent in [s.strip() for s in block.split(".") if len(s.strip()) >= 20]:
+            norm = svc._normalize_sentence_key(sent)
+            assert norm not in seen_norms, f"Duplicate normalized sentence found: {sent}"
+            seen_norms.add(norm)
+
+    # 3. _needs_brief_enrichment checks
+    assert svc._needs_brief_enrichment("Valid summary.", ["Short bullet", "Another short"]) is True
+    assert svc._needs_brief_enrichment(
+        "Valid summary.",
+        [
+            "Wheat MSP rises by Rs 150 per quintal for the 2026-27 Rabi season.",
+            "All registered farmers at APMC centres are eligible for procurement.",
+            "Source: The Hindu (29 Dec 2026)",
+        ],
+    ) is True
+    assert svc._needs_brief_enrichment(
+        "Valid summary.",
+        [
+            "Wheat MSP rises by Rs 150 per quintal for the 2026-27 Rabi season.",
+            "All registered farmers at APMC centres are eligible for procurement.",
+            "Complete Aadhaar bank seeding and land record verification before April.",
+        ],
+    ) is False
+
+
+def test_fetch_article_body_text_extracts_paragraphs_and_handles_failures():
+    sample_html = (
+        "<html><head><script>var x=1;</script><style>.ad{display:none}</style></head>"
+        "<body>"
+        "<nav><p>Home Markets Weather Subscribe Now Login</p></nav>"
+        "<div class='advert-banner'><p>Buy Tractor Insurance Today Limited Offer!</p></div>"
+        "<article>"
+        "<p>The Union Cabinet raised the Minimum Support Price for Rabi wheat by Rs 150 to Rs 2,425 per quintal for 2026-27.</p>"
+        "<p>Small and marginal farmers registered on the state e-procurement portal can sell up to 25 quintals per acre from April 1.</p>"
+        "</article>"
+        "<footer><p>Copyright 2026 All rights reserved terms and conditions apply.</p></footer>"
+        "</body></html>"
+    ).encode("utf-8")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "ok-article.in" in str(request.url):
+            return httpx.Response(200, headers={"content-type": "text/html; charset=utf-8"}, content=sample_html)
+        if "paywall.in" in str(request.url):
+            return httpx.Response(403, content=b"Forbidden")
+        raise httpx.ReadTimeout("Timed out", request=request)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            ok_text = await svc._fetch_article_body_text("https://ok-article.in/wheat-msp", client=client)
+            pw_text = await svc._fetch_article_body_text("https://paywall.in/locked", client=client)
+            to_text = await svc._fetch_article_body_text("https://timeout.in/slow", client=client)
+            return ok_text, pw_text, to_text
+
+    ok_text, pw_text, to_text = asyncio.run(run())
+    assert "Rs 2,425 per quintal" in ok_text
+    assert "25 quintals per acre" in ok_text
+    assert "Subscribe Now" not in ok_text
+    assert "Buy Tractor Insurance" not in ok_text
+    assert "var x=1" not in ok_text
+    assert pw_text == ""
+    assert to_text == ""
+
+
+def test_get_article_brief_generates_persists_and_reuses_cached_db_brief(tmp_path, monkeypatch):
+    import config
+    from database import get_db
+
+    engine, TestingSession = _make_isolated_session(tmp_path)
+    db = TestingSession()
+    try:
+        now = utc_now()
+        url = "https://www.thehindu.com/sci-tech/agriculture/rabi-wheat-msp-2026.ece"
+        u_hash = svc.compute_url_hash(url)
+        # Seed 4 Karnataka rows so GET /api/news serves directly from DB without RSS backfill
+        target_row = models.AgriNewsArticle(
+            url_hash=u_hash,
+            source_url=url,
+            title="Cabinet raises Rabi wheat MSP by Rs 150 per quintal",
+            summary="Reported by The Hindu on 29 Dec 2026. Open the original article for full details.",
+            key_takeaways_json=json.dumps(["Source: The Hindu (29 Dec 2026)"]),
+            topic=1,
+            state="Karnataka",
+            source="The Hindu",
+            image_url="/news-thumbs/topic-1.jpg",
+            published_at=now - timedelta(minutes=30),
+            fetched_at=now,
+        )
+        db.add(target_row)
+        for i in range(3):
+            db.add(
+                models.AgriNewsArticle(
+                    url_hash=svc.compute_url_hash(f"https://example.com/ka-seed-{i}"),
+                    source_url=f"https://example.com/ka-seed-{i}",
+                    title=f"Karnataka drip irrigation update {i}",
+                    summary="Farmers in Karnataka get 90% subsidy on micro-irrigation kits.",
+                    key_takeaways_json=json.dumps([
+                        "Small and marginal farmers get up to 90% subsidy on drip kits.",
+                        "Apply online via state agriculture portal before January 31.",
+                        "Submit Aadhaar, RTC land record, and bank passbook copy.",
+                    ]),
+                    topic=7,
+                    state="Karnataka",
+                    source="Deccan Herald",
+                    image_url="/news-thumbs/topic-7.jpg",
+                    published_at=now - timedelta(hours=i + 1),
+                    fetched_at=now,
+                )
+            )
+        db.commit()
+        db.refresh(target_row)
+        art_id = target_row.id
+
+        def override_get_db():
+            yield db
+
+        app.dependency_overrides[get_db] = override_get_db
+        client = TestClient(app)
+
+        # GET /api/news marks un-enriched article as needs_brief=True
+        list_resp1 = client.get("/api/news?state=Karnataka&scope=state&lang=en")
+        assert list_resp1.status_code == 200
+        art_card1 = next(a for a in list_resp1.json()["articles"] if a["id"] == art_id)
+        assert art_card1["needs_brief"] is True
+
+        # Mock HTTP body fetch + Gemini brief generation
+        monkeypatch.setattr(config, "GEMINI_API_KEY", "test_gemini_key_brief")
+        call_counter = {"gemini": 0}
+        gemini_payload = {
+            "summary": (
+                "The Union Cabinet increased Rabi wheat MSP by Rs 150 to Rs 2,425 per quintal for the 2026-27 marketing season. "
+                "Procurement centres will open across major mandis from April 1 with direct bank transfer within 48 hours."
+            ),
+            "key_takeaways": [
+                "Wheat MSP rises by Rs 150 to Rs 2,425 per quintal for Rabi 2026-27.",
+                "All registered farmers selling fair-average-quality wheat at APMC or FCI centres qualify.",
+                "Complete land record verification and Aadhaar bank seeding before April 1 procurement.",
+            ],
+        }
+
+        class FakeResp:
+            text = json.dumps(gemini_payload)
+
+        class FakeModels:
+            def generate_content(self, **kwargs):
+                call_counter["gemini"] += 1
+                return FakeResp()
+
+        class FakeGenaiClient:
+            def __init__(self, **kwargs):
+                self.models = FakeModels()
+
+        with (
+            patch(
+                "services.agri_news_service._fetch_article_body_text",
+                new=AsyncMock(return_value="Full publisher text: MSP raised by Rs 150 to Rs 2,425 per quintal from April 1."),
+            ) as mock_body,
+            patch("services.agri_news_service.genai.Client", FakeGenaiClient),
+        ):
+            # First call generates & persists enriched brief
+            brief_resp1 = client.get(f"/api/news/{art_id}/brief?lang=en")
+            assert brief_resp1.status_code == 200
+            b1 = brief_resp1.json()
+            assert b1["id"] == art_id
+            assert b1["enriched"] is True
+            assert "Rs 2,425 per quintal" in b1["summary"]
+            assert len(b1["key_takeaways"]) == 3
+            assert call_counter["gemini"] == 1
+            mock_body.assert_awaited_once()
+
+            # Second call by int id reuses persisted DB brief -> ZERO second Gemini call & zero HTTP body fetch
+            brief_resp2 = client.get(f"/api/news/{art_id}/brief?lang=en")
+            assert brief_resp2.status_code == 200
+            assert brief_resp2.json()["summary"] == b1["summary"]
+            assert brief_resp2.json()["enriched"] is True
+            assert call_counter["gemini"] == 1
+            mock_body.assert_awaited_once()
+
+            # Lookup by url_hash also works and reuses DB brief
+            brief_hash = client.get(f"/api/news/{u_hash}/brief?lang=en")
+            assert brief_hash.status_code == 200
+            assert brief_hash.json()["id"] == art_id
+            assert call_counter["gemini"] == 1
+
+        # Subsequent GET /api/news sees persisted brief and sets needs_brief=False
+        list_resp2 = client.get("/api/news?state=Karnataka&scope=state&lang=en")
+        assert list_resp2.status_code == 200
+        art_card2 = next(a for a in list_resp2.json()["articles"] if a["id"] == art_id)
+        assert art_card2["needs_brief"] is False
+        assert "Rs 2,425 per quintal" in art_card2["summary"]
+        assert len(art_card2["key_takeaways"]) == 3
+    finally:
+        app.dependency_overrides.clear()
+        db.close()
+        engine.dispose()
+
+
+def test_get_article_brief_graceful_fallback_when_gemini_fails(tmp_path, monkeypatch):
+    import config
+    from database import get_db
+
+    engine, TestingSession = _make_isolated_session(tmp_path)
+    db = TestingSession()
+    try:
+        now = utc_now()
+        row = models.AgriNewsArticle(
+            url_hash=svc.compute_url_hash("https://example.com/fallback-brief"),
+            source_url="https://example.com/fallback-brief",
+            title="PMFBY crop insurance enrollment opens for Kharif paddy",
+            summary="Farmers can insure paddy crops at 2% premium before July 31. Open the original article for full details.",
+            key_takeaways_json=json.dumps([
+                "Farmers can insure paddy crops at 2% premium before July 31.",
+                "Source: BusinessLine (29 Dec 2026)",
+                "Apply through local CSC centre or bank branch with land documents.",
+            ]),
+            topic=6,
+            state="Karnataka",
+            source="BusinessLine",
+            image_url="/news-thumbs/topic-6.jpg",
+            published_at=now,
+            fetched_at=now,
+        )
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+
+        def override_get_db():
+            yield db
+
+        app.dependency_overrides[get_db] = override_get_db
+        client = TestClient(app)
+
+        monkeypatch.setattr(config, "GEMINI_API_KEY", "test_gemini_key_fail")
+
+        class FailingModels:
+            def generate_content(self, **kwargs):
+                raise RuntimeError("Simulated Gemini outage")
+
+        class FailingGenaiClient:
+            def __init__(self, **kwargs):
+                self.models = FailingModels()
+
+        with (
+            patch("services.agri_news_service._fetch_article_body_text", new=AsyncMock(return_value="")),
+            patch("services.agri_news_service.genai.Client", FailingGenaiClient),
+        ):
+            resp = client.get(f"/api/news/{row.id}/brief?lang=en")
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["enriched"] is False
+            assert "open the original article" not in data["summary"].lower()
+            assert "2% premium" in data["summary"]
+            for tk in data["key_takeaways"]:
+                assert "source:" not in tk.lower()
+                assert "open the original article" not in tk.lower()
+                assert svc._normalize_sentence_key(tk) != svc._normalize_sentence_key(data["summary"])
+
+        # Missing article returns 404
+        missing_resp = client.get("/api/news/999999/brief?lang=en")
+        assert missing_resp.status_code == 404
+    finally:
+        app.dependency_overrides.clear()
+        db.close()
+        engine.dispose()
+
+
+def test_sync_agri_news_batch_enrichment_and_non_fatal_failure(tmp_path, monkeypatch):
+    import config
+
+    engine, TestingSession = _make_isolated_session(tmp_path)
+    db = TestingSession()
+    try:
+        now = utc_now()
+        row = models.AgriNewsArticle(
+            url_hash=svc.compute_url_hash("https://example.com/batch-1"),
+            source_url="https://example.com/batch-1",
+            title="KREDL expands PM-KUSUM solar pump subsidy in Karnataka",
+            summary="Small farmers get solar pump subsidy.",
+            key_takeaways_json=json.dumps(["Source: Deccan Herald"]),
+            topic=9,
+            state="Karnataka",
+            source="Deccan Herald",
+            image_url="/news-thumbs/topic-9.jpg",
+            published_at=now,
+            fetched_at=now,
+        )
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+
+        monkeypatch.setattr(config, "GEMINI_API_KEY", "test_batch_key")
+        batch_resp_json = json.dumps({
+            "items": [{
+                "id": row.id,
+                "summary": (
+                    "KREDL has expanded PM-KUSUM Component-B solar pump installations across Karnataka districts. "
+                    "Eligible farmers receive up to 80% combined central and state subsidy for standalone 5HP pumps."
+                ),
+                "key_takeaways": [
+                    "Up to 80% subsidy available for 5HP standalone solar irrigation pumps.",
+                    "Small and marginal farmers in off-grid areas are prioritized for approval.",
+                    "Apply on the KREDL portal with RTC land record and Aadhaar details.",
+                ],
+            }]
+        })
+
+        class BatchFakeResp:
+            text = batch_resp_json
+
+        class BatchFakeModels:
+            def generate_content(self, **kwargs):
+                return BatchFakeResp()
+
+        class BatchFakeClient:
+            def __init__(self, **kwargs):
+                self.models = BatchFakeModels()
+
+        with patch("services.agri_news_service.genai.Client", BatchFakeClient):
+            enriched_cnt = asyncio.run(svc._batch_enrich_newest_articles(db, max_articles=10, timeout_seconds=5.0))
+
+        assert enriched_cnt == 1
+        db.refresh(row)
+        assert not svc._needs_brief_enrichment(row.summary, row.key_takeaways_json)
+
+        # Non-fatal when Gemini raises
+        row2 = models.AgriNewsArticle(
+            url_hash=svc.compute_url_hash("https://example.com/batch-2"),
+            source_url="https://example.com/batch-2",
+            title="New drip irrigation scheme announced",
+            summary="Short summary.",
+            key_takeaways_json=json.dumps([]),
+            topic=7,
+            state="Karnataka",
+            source="The Hindu",
+            image_url="/news-thumbs/topic-7.jpg",
+            published_at=now,
+            fetched_at=now,
+        )
+        db.add(row2)
+        db.commit()
+
+        class FailingBatchModels:
+            def generate_content(self, **kwargs):
+                raise RuntimeError("Batch timeout")
+
+        class FailingBatchClient:
+            def __init__(self, **kwargs):
+                self.models = FailingBatchModels()
+
+        with patch("services.agri_news_service.genai.Client", FailingBatchClient):
+            failed_cnt = asyncio.run(svc._batch_enrich_newest_articles(db, max_articles=10, timeout_seconds=5.0))
+        assert failed_cnt == 0
+    finally:
+        db.close()
+        engine.dispose()
+

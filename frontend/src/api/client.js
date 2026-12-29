@@ -261,6 +261,14 @@ export const newsApi = {
         ...(lang ? { lang } : {}),
       },
     }),
+  getBrief: (id, { lang } = {}, signal) =>
+    api.get(`/news/${encodeURIComponent(id)}/brief`, {
+      params: {
+        ...(lang ? { lang } : {}),
+      },
+      signal,
+      timeout: 30000,
+    }),
 }
 
 export const dairyApi = {
