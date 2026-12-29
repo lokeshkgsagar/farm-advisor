@@ -939,3 +939,89 @@ def test_maharashtra_balanced_interleaving_district_boost_and_on_demand_backfill
         db.close()
         engine.dispose()
 
+
+def test_upsert_articles_autoflush_false_no_stale_data_error_on_expired_existing_row(tmp_path):
+    engine, TestingSession = _make_isolated_session(tmp_path)
+    db = TestingSession()
+    assert db.autoflush is False
+    try:
+        now = utc_now()
+        expired_dt = now - timedelta(days=35)
+        expired_url = "https://www.thehindu.com/sci-tech/agriculture/expired-existing.ece"
+        expired_hash = svc.compute_url_hash(expired_url)
+
+        db.add(
+            models.AgriNewsArticle(
+                url_hash=expired_hash,
+                source_url=expired_url,
+                title="Old expired Karnataka paddy report",
+                summary="Should be pruned without StaleDataError.",
+                key_takeaways_json=json.dumps(["Old point"]),
+                topic=1,
+                state="Karnataka",
+                source="The Hindu",
+                image_url="/news-thumbs/topic-1.jpg",
+                published_at=expired_dt,
+                fetched_at=expired_dt,
+            )
+        )
+        db.commit()
+
+        incoming = [
+            {
+                "topic": 1,
+                "category_id": 1,
+                "title": "Old expired Karnataka paddy report (updated title)",
+                "summary": "Still older than 30 days cutoff.",
+                "key_takeaways": ["Expired item"],
+                "source": "The Hindu",
+                "source_url": expired_url,
+                "image_url": "/news-thumbs/topic-1.jpg",
+                "published_at": expired_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "scope": "state",
+                "state": "Karnataka",
+            },
+            {
+                "topic": 5,
+                "category_id": 5,
+                "title": "Fresh PM-KISAN installment national bulletin",
+                "summary": "Recent article that must be kept.",
+                "key_takeaways": ["Fresh item"],
+                "source": "PIB India",
+                "source_url": "https://pib.gov.in/PressReleasePage.aspx?PRID=888001",
+                "image_url": "/news-thumbs/topic-5.jpg",
+                "published_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "scope": "central",
+                "state": "All India",
+            },
+        ]
+
+        res = svc._upsert_articles_to_db(
+            db,
+            incoming,
+            default_state="All India",
+            dry_run=False,
+            retention_days=30,
+            prune_expired=True,
+        )
+
+        assert res["ok"] is True
+        assert res["inserted"] == 1
+        assert res["updated"] == 0
+        assert res["pruned"] == 1
+        assert res["topic_counts"][1] == 0
+        assert res["topic_counts"][5] == 1
+
+        remaining = db.query(models.AgriNewsArticle).all()
+        assert len(remaining) == 1
+        assert remaining[0].source_url == "https://pib.gov.in/PressReleasePage.aspx?PRID=888001"
+        assert (
+            db.query(models.AgriNewsArticle)
+            .filter(models.AgriNewsArticle.url_hash == expired_hash)
+            .first()
+            is None
+        )
+    finally:
+        db.close()
+        engine.dispose()
+

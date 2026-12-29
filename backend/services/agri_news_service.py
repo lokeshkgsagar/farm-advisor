@@ -2173,6 +2173,9 @@ def _upsert_articles_to_db(
 
     for u_hash, art, art_state, _art_scope in prepared:
         src_url = str(art.get("source_url") or "").strip()
+        pub_dt = _parse_iso_to_utc_naive(art.get("published_at"))
+        if prune_expired and pub_dt < cutoff:
+            continue
         cid = max(1, min(9, int(art.get("topic") or art.get("category_id") or 1)))
         topic_counts[cid] += 1
         title = str(art.get("title") or "")[:500].strip()
@@ -2180,7 +2183,6 @@ def _upsert_articles_to_db(
         takeaways_json = json.dumps(list(art.get("key_takeaways") or []), ensure_ascii=False)
         source_name = str(art.get("source") or "Agri News India")[:150].strip()
         image_url = str(art.get("image_url") or get_topic_fallback_image(cid)).strip()
-        pub_dt = _parse_iso_to_utc_naive(art.get("published_at"))
         touched_states.add(art_state)
 
         existing = seen_hashes.get(u_hash)
@@ -2224,13 +2226,14 @@ def _upsert_articles_to_db(
             )
         db.rollback()
     else:
+        db.commit()
         if prune_expired:
             pruned = (
                 db.query(models.AgriNewsArticle)
                 .filter(models.AgriNewsArticle.published_at < cutoff)
                 .delete(synchronize_session=False)
             )
-        db.commit()
+            db.commit()
         _clear_memory_cache_for_states(touched_states or {default_state})
 
     return {
