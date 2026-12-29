@@ -1,71 +1,58 @@
 """
-Agri-Only Curated News Router — Location- & Language-Aware with SQLite Caching.
-Curates 9 foundational agricultural topics tailored to the farmer's Indian State/Location
-and native language, cached by (state, lang) in `news_cache`.
+Agri-Only Live News Router — Neon/SQLite DB-First Read with Live RSS Fallback,
+Bounded TTL Caching, 9-Topic Classification, Guaranteed Thumbnails,
+Multilingual Localization, and Secured Cron Sync (`POST /api/news/sync`).
 """
-import asyncio
-from datetime import datetime, timedelta
+from datetime import timedelta
 import json
 import logging
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-import config
 from database import get_db, utc_now
-import language_config
 import models
 from news_templates import (
-    CATEGORY_META,
-    LANG_DISPLAY_NAMES,
     build_state_fallback_articles,
     format_read_time,
     get_localized_categories,
-    get_state_profile,
     normalize_news_lang,
     resolve_location_and_state,
 )
-
-try:
-    from google import genai
-    from google.genai import types as gtypes
-    HAS_GENAI_SDK = True
-except ImportError:
-    genai = None
-    gtypes = None
-    HAS_GENAI_SDK = False
+from services.agri_news_service import (
+    _MEMORY_CACHE,
+    apply_fallback_images_to_articles,
+    fetch_live_agri_news,
+    get_topic_fallback_image,
+    load_agri_news_from_db,
+    localize_db_articles,
+    sync_agri_news_to_db,
+)
 
 logger = logging.getLogger("news")
 router = APIRouter(prefix="/api/news", tags=["news"])
 
-NEWS_CACHE_TTL_HOURS = 12
-CANDIDATE_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"]
+NEWS_CACHE_TTL_MINUTES = 45
+CACHE_STATE_PREFIX = "v2:"
 
 
-class GeneratedNewsItemSchema(BaseModel):
-    category_id: int = Field(..., ge=1, le=9)
-    title: str
-    summary: str
-    content: str
-    source: str
-    read_time_minutes: int = Field(3, ge=1, le=10)
-    key_takeaways: List[str] = Field(..., min_length=2, max_length=4)
-    voice_query_prompt: str
+class SyncNewsRequest(BaseModel):
+    state: Optional[str] = None
 
 
-class CuratedNewsResponseSchema(BaseModel):
-    articles: List[GeneratedNewsItemSchema] = Field(..., min_length=1, max_length=9)
+def _cache_state_key(state: str) -> str:
+    return f"{CACHE_STATE_PREFIX}{state}"
 
 
 def _read_news_cache(db: Session, state: str, lang: str) -> Optional[Dict[str, Any]]:
-    """Return unexpired cached 9-article payload for (state, lang) if present."""
+    """Return unexpired cached live payload for (state, lang) if present in `news_cache`."""
     try:
         row = (
             db.query(models.NewsCache)
             .filter(
-                models.NewsCache.state == state,
+                models.NewsCache.state == _cache_state_key(state),
                 models.NewsCache.lang == lang,
             )
             .first()
@@ -75,10 +62,12 @@ def _read_news_cache(db: Session, state: str, lang: str) -> Optional[Dict[str, A
         if row.expires_at and row.expires_at < utc_now():
             return None
         parsed = json.loads(row.articles_json)
-        if isinstance(parsed, list) and len(parsed) >= 9:
+        if isinstance(parsed, list) and len(parsed) > 0:
+            if row.source == "template_fallback":
+                return None
             return {
                 "articles": parsed,
-                "source": row.source or "cache",
+                "source": row.source or "live_rss",
             }
     except Exception as exc:
         logger.warning("[NewsCache] Read failed for (%s, %s): %s", state, lang, exc)
@@ -92,15 +81,16 @@ def _write_news_cache(
     articles: List[Dict[str, Any]],
     source: str,
 ) -> None:
-    """Upsert curated 9-article payload into `news_cache` keyed by (state, lang)."""
+    """Upsert news payload into `news_cache` keyed by (v2:state, lang) with 45-min TTL."""
     now = utc_now()
-    expires_at = now + timedelta(hours=NEWS_CACHE_TTL_HOURS)
+    expires_at = now + timedelta(minutes=NEWS_CACHE_TTL_MINUTES)
     payload_json = json.dumps(articles, ensure_ascii=False)
+    key = _cache_state_key(state)
     try:
         row = (
             db.query(models.NewsCache)
             .filter(
-                models.NewsCache.state == state,
+                models.NewsCache.state == key,
                 models.NewsCache.lang == lang,
             )
             .first()
@@ -112,7 +102,7 @@ def _write_news_cache(
             row.expires_at = expires_at
         else:
             row = models.NewsCache(
-                state=state,
+                state=key,
                 lang=lang,
                 articles_json=payload_json,
                 source=source,
@@ -127,140 +117,54 @@ def _write_news_cache(
         logger.warning("[NewsCache] Write failed for (%s, %s): %s", state, lang, exc)
 
 
-def _build_gemini_prompt(state: str, location: str, lang: str) -> str:
-    profile = get_state_profile(state, location)
-    target_lang_name = LANG_DISPLAY_NAMES.get(lang, "English")
-    pure_script_rule = language_config.build_pure_script_prompt_rule(lang)
-    pure_script_bullet = f"\n- {pure_script_rule}" if pure_script_rule else ""
-    topics_lines = "\n".join(
-        f"  {c['id']}. {c['names']['en']} (local topic name: {c['names'].get(lang, c['names']['en'])})"
-        for c in CATEGORY_META
-    )
-    place_label = location if location and location.lower() != state.lower() else state
+def _merge_with_topic_fallback(
+    live_articles: List[Dict[str, Any]],
+    state: str,
+    location: str,
+    lang: str,
+    source_label: str = "live_rss",
+) -> tuple[List[Dict[str, Any]], str]:
+    """
+    Keep ALL live articles in their original order (e.g. `published_at DESC`).
+    Only append `news_templates.py` fallback items for topics (1..9) that have zero live articles.
+    """
+    normalized_live = apply_fallback_images_to_articles(live_articles, lang=lang)
+    covered_topics = {int(a["category_id"]) for a in normalized_live}
 
-    return f"""You are Farm Advisor's Agricultural News Curator for India.
-Curate exactly 9 strictly agricultural news & advisory articles for farmers in **{place_label}, {state}**, covering all 9 topics below (one article per category_id 1 through 9).
+    if len(covered_topics) == 9 and normalized_live:
+        return normalized_live, source_label
 
-TARGET LANGUAGE: **{target_lang_name}** (code: `{lang}`)
-CRITICAL LANGUAGE RULES:
-- Write EVERY field (`title`, `summary`, `content`, `source`, `key_takeaways`, `voice_query_prompt`) natively and naturally in **{target_lang_name}**.
-- Do NOT write Kannada text when `lang` is not `kn`. Do NOT include untranslated English words, acronyms, or paragraphs when `lang` is an Indic language.{pure_script_bullet}
+    fallback_all = build_state_fallback_articles(state, location, lang)
+    merged: List[Dict[str, Any]] = list(normalized_live)
+    added_fallback = False
 
-GROUNDING CONTEXT FOR {state} ({place_label}):
-- State Agriculture Dept & Portal: {profile['agri_dept']}
-- State Dairy Federation & Incentive: {profile['dairy_fed']} ({profile['dairy_scheme']})
-- Major Mandi Crops & Markets: {profile['mandi_crops']} at {profile['mandi_centers']} (typical rates: {profile['mandi_rate']})
-- Farm Mechanization Scheme: {profile['machinery_scheme']}
-- Solar Pump Scheme & Agency: {profile['solar_scheme']} ({profile['solar_agency']})
-- Weather & Met Agency: {profile['weather_agency']} ({profile['weather_zone']})
-- Crop Insurance Portal: {profile['insurance_portal']}
-- Agricultural University / KVK: {profile['agri_university']}
-- Farmer Support Scheme: {profile['state_support_scheme']}
+    for fb in fallback_all:
+        cid = int(fb["category_id"])
+        if cid not in covered_topics:
+            item = dict(fb)
+            item["topic"] = cid
+            item["is_live"] = False
+            item["source_url"] = None
+            item["action_url"] = None
+            item["published_at"] = utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")
+            item["image_url"] = get_topic_fallback_image(cid)
+            item["fallback_image_url"] = get_topic_fallback_image(cid)
+            merged.append(item)
+            added_fallback = True
 
-STRICT 9 ESSENTIAL AGRICULTURAL TOPICS (generate exactly 1 article for each category_id 1..9):
-{topics_lines}
-
-For each article return:
-- `category_id`: integer 1 to 9
-- `title`: crisp, informative news headline in {target_lang_name} referencing {state}/{place_label} realities
-- `summary`: 1-2 sentence practical summary in {target_lang_name}
-- `content`: 2-3 sentence actionable farmer brief in {target_lang_name} mentioning real portals, crops, or agencies in {state}
-- `source`: credible {state} agency/institution name in {target_lang_name}
-- `read_time_minutes`: integer between 2 and 5
-- `key_takeaways`: array of exactly 3 concise bullet strings in {target_lang_name}
-- `voice_query_prompt`: natural farmer question in {target_lang_name} to ask the voice assistant
-"""
+    if not normalized_live:
+        return merged, "template_fallback"
+    return merged, (f"{source_label}+template_fallback" if added_fallback else source_label)
 
 
-async def _generate_news_via_gemini(state: str, location: str, lang: str) -> Optional[List[Dict[str, Any]]]:
-    """Call Gemini with structured JSON output to generate all 9 localized state-specific articles."""
-    if not HAS_GENAI_SDK or not config.has_gemini():
-        return None
-
-    client = genai.Client(
-        api_key=config.GEMINI_API_KEY,
-        http_options=gtypes.HttpOptions(
-            timeout=25000,
-            retry_options=gtypes.HttpRetryOptions(attempts=1),
-        ),
-    )
-    prompt = _build_gemini_prompt(state, location, lang)
-    target_lang_name = LANG_DISPLAY_NAMES.get(lang, "English")
-    pure_script_rule = language_config.build_pure_script_prompt_rule(lang)
-    pure_script_suffix = f" {pure_script_rule}" if pure_script_rule else ""
-
-    for model_name in CANDIDATE_MODELS:
-        try:
-            response = await asyncio.to_thread(
-                client.models.generate_content,
-                model=model_name,
-                contents=[prompt],
-                config=gtypes.GenerateContentConfig(
-                    system_instruction=(
-                        f"You curate verified Indian agricultural news strictly in {target_lang_name}.{pure_script_suffix} "
-                        f"Output valid JSON matching the schema with all 9 categories (1..9) tailored to {state}."
-                    ),
-                    response_mime_type="application/json",
-                    response_schema=CuratedNewsResponseSchema,
-                    max_output_tokens=6000,
-                    thinking_config=gtypes.ThinkingConfig(thinking_level="LOW"),
-                ),
-            )
-            raw_text = (response.text or "").strip()
-            if not raw_text:
-                continue
-            parsed = json.loads(raw_text)
-            raw_articles = parsed.get("articles") if isinstance(parsed, dict) else None
-            if not isinstance(raw_articles, list) or not raw_articles:
-                continue
-
-            # Build baseline fallback map so every category 1..9 is guaranteed present
-            fallback_list = build_state_fallback_articles(state, location, lang)
-            by_cat: Dict[int, Dict[str, Any]] = {a["category_id"]: a for a in fallback_list}
-            cats_by_id = {c["id"]: c for c in get_localized_categories(lang)}
-            today_str = utc_now().strftime("%d %b %Y")
-
-            for item in raw_articles:
-                if not isinstance(item, dict):
-                    continue
-                cid = item.get("category_id")
-                if not isinstance(cid, int) or cid < 1 or cid > 9:
-                    continue
-                cat = cats_by_id[cid]
-                minutes = int(item.get("read_time_minutes") or 3)
-                minutes = max(1, min(10, minutes))
-                takeaways = [str(t).strip() for t in (item.get("key_takeaways") or []) if str(t).strip()]
-                if not takeaways:
-                    takeaways = by_cat[cid]["key_takeaways"]
-                by_cat[cid] = {
-                    "id": cid,
-                    "category_id": cid,
-                    "category_name": cat["name"],
-                    "badge_color": cat["badge_color"],
-                    "icon": cat["icon"],
-                    "title": str(item.get("title") or by_cat[cid]["title"]).strip(),
-                    "title_kannada": None,
-                    "summary": str(item.get("summary") or by_cat[cid]["summary"]).strip(),
-                    "summary_kannada": None,
-                    "content": str(item.get("content") or by_cat[cid]["content"]).strip(),
-                    "source": str(item.get("source") or by_cat[cid]["source"]).strip(),
-                    "read_time_minutes": minutes,
-                    "read_time": format_read_time(minutes, lang),
-                    "published_date": today_str,
-                    "image_url": None,
-                    "key_takeaways": takeaways[:4],
-                    "action_url": None,
-                    "voice_query_prompt": str(
-                        item.get("voice_query_prompt") or by_cat[cid]["voice_query_prompt"]
-                    ).strip(),
-                }
-
-            return [by_cat[cid] for cid in range(1, 10)]
-        except Exception as exc:
-            logger.warning("[News Gemini] Model %s failed for (%s, %s): %s", model_name, state, lang, exc)
-            continue
-
-    return None
+def _normalize_article_list_for_lang(articles: List[Dict[str, Any]], lang: str) -> List[Dict[str, Any]]:
+    """Ensure localized category names, read_time, image fallbacks, and clean language fields."""
+    out = apply_fallback_images_to_articles(articles, lang=lang)
+    for item in out:
+        if lang != "kn":
+            item["title_kannada"] = None
+            item["summary_kannada"] = None
+    return out
 
 
 async def _get_or_curate_articles(
@@ -270,49 +174,141 @@ async def _get_or_curate_articles(
     lang: str,
     refresh: bool = False,
 ) -> Dict[str, Any]:
-    """Return all 9 curated articles for (state, lang), hitting `news_cache` unless `refresh=True`."""
+    """
+    Return agricultural news for (state, lang):
+      1. Fast bounded in-memory cache (when refresh=False)
+      2. Persisted `agri_news_articles` table ordered by `published_at DESC`
+      3. Live RSS aggregator fallback ONLY when DB has 0 rows for `state` (or refresh=True)
+      4. Template fallback only for any topics lacking live coverage
+    """
     if not refresh:
-        cached = _read_news_cache(db, state, lang)
-        if cached:
-            # Ensure localized category names & no leaked Kannada subtitles on cached rows
-            cats_by_id = {c["id"]: c for c in get_localized_categories(lang)}
-            normalized_articles = []
-            for a in cached["articles"]:
-                cid = int(a.get("category_id", 1))
-                cat = cats_by_id.get(cid, cats_by_id[1])
-                minutes = int(a.get("read_time_minutes") or 3)
-                item = dict(a)
-                item["category_name"] = cat["name"]
-                item["badge_color"] = cat["badge_color"]
-                item["icon"] = cat["icon"]
-                item["read_time_minutes"] = minutes
-                item["read_time"] = a.get("read_time") or format_read_time(minutes, lang)
-                if lang != "kn":
-                    item["title_kannada"] = None
-                    item["summary_kannada"] = None
-                normalized_articles.append(item)
+        mem_hit = _MEMORY_CACHE.get((state.lower(), lang))
+        if mem_hit and mem_hit.get("articles"):
+            merged, gen_src = _merge_with_topic_fallback(
+                mem_hit["articles"],
+                state,
+                location,
+                lang,
+                source_label=str(mem_hit.get("generation_source") or "live_rss"),
+            )
             return {
-                "articles": normalized_articles,
+                "articles": _normalize_article_list_for_lang(merged, lang),
                 "cached": True,
-                "generation_source": cached["source"],
+                "generation_source": gen_src,
             }
 
-    generated = await _generate_news_via_gemini(state, location, lang)
-    if generated:
-        _write_news_cache(db, state, lang, generated, source="gemini")
-        return {
-            "articles": generated,
-            "cached": False,
-            "generation_source": "gemini",
-        }
+        db_rows = load_agri_news_from_db(db, state=state, lang=lang)
+        if db_rows:
+            if lang != "en":
+                db_cached = _read_news_cache(db, state, lang)
+                if db_cached:
+                    return {
+                        "articles": _normalize_article_list_for_lang(db_cached["articles"], lang),
+                        "cached": True,
+                        "generation_source": db_cached["source"],
+                    }
+                localized_rows = await localize_db_articles(db_rows, state=state, lang=lang)
+                merged, gen_src = _merge_with_topic_fallback(
+                    localized_rows, state, location, lang, source_label="neon_db"
+                )
+                normalized = _normalize_article_list_for_lang(merged, lang)
+                _write_news_cache(db, state, lang, normalized, source=gen_src)
+                return {
+                    "articles": normalized,
+                    "cached": False,
+                    "generation_source": gen_src,
+                }
 
-    fallback = build_state_fallback_articles(state, location, lang)
-    _write_news_cache(db, state, lang, fallback, source="template_fallback")
+            merged, gen_src = _merge_with_topic_fallback(
+                db_rows, state, location, lang, source_label="neon_db"
+            )
+            normalized = _normalize_article_list_for_lang(merged, lang)
+            _MEMORY_CACHE.set(
+                (state.lower(), "en"),
+                {
+                    "articles": db_rows,
+                    "cached": False,
+                    "generation_source": "neon_db",
+                    "topics_covered": sorted({int(a["category_id"]) for a in db_rows}),
+                    "stats": {},
+                },
+            )
+            return {
+                "articles": normalized,
+                "cached": False,
+                "generation_source": gen_src,
+            }
+
+        db_cached = _read_news_cache(db, state, lang)
+        if db_cached:
+            return {
+                "articles": _normalize_article_list_for_lang(db_cached["articles"], lang),
+                "cached": True,
+                "generation_source": db_cached["source"],
+            }
+
+    # DB has 0 rows for `state` (or `refresh=True`): fall back to live RSS ingestion
+    live_bundle = await fetch_live_agri_news(
+        state=state,
+        lang=lang,
+        location=location,
+        use_cache=not refresh,
+        translate_non_english=True,
+    )
+    live_articles = live_bundle.get("articles") or []
+    merged, gen_src = _merge_with_topic_fallback(live_articles, state, location, lang, source_label="live_rss")
+    normalized = _normalize_article_list_for_lang(merged, lang)
+
+    if live_articles:
+        _write_news_cache(db, state, lang, normalized, source=gen_src)
+
     return {
-        "articles": fallback,
-        "cached": False,
-        "generation_source": "template_fallback",
+        "articles": normalized,
+        "cached": bool(live_bundle.get("cached", False)),
+        "generation_source": gen_src,
     }
+
+
+@router.post("/sync")
+async def sync_news(
+    payload: Optional[SyncNewsRequest] = Body(default=None),
+    state: Optional[str] = Query(default=None, description="Indian state to sync (default Karnataka)"),
+    x_cron_secret: Optional[str] = Header(default=None, alias="X-Cron-Secret"),
+    authorization: Optional[str] = Header(default=None, alias="Authorization"),
+    cron_secret: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    """
+    Secured cron trigger for syncing live RSS agricultural news into `agri_news_articles`.
+    Protected by CRON_SECRET via X-Cron-Secret header, Authorization: Bearer token, or cron_secret query param.
+    """
+    from routers import alerts as alerts_router
+
+    alerts_router._verify_cron_secret(
+        x_cron_secret=x_cron_secret,
+        authorization=authorization,
+        cron_secret_query=cron_secret,
+    )
+    raw_state = (payload.state if payload else None) or state or "Karnataka"
+    resolved_state, _ = resolve_location_and_state(location=None, state=raw_state)
+    summary = await sync_agri_news_to_db(db=db, state=resolved_state)
+    # Also clear persisted news_cache rows for this state so localized cache refreshes cleanly
+    try:
+        db.query(models.NewsCache).filter(
+            models.NewsCache.state == _cache_state_key(resolved_state)
+        ).delete(synchronize_session=False)
+        db.commit()
+    except Exception:
+        db.rollback()
+    logger.info(
+        "[AgriNews Sync] state=%s fetched=%d inserted=%d updated=%d pruned=%d",
+        summary["state"],
+        summary["fetched"],
+        summary["inserted"],
+        summary["updated"],
+        summary["pruned"],
+    )
+    return summary
 
 
 @router.get("/categories")
@@ -322,7 +318,7 @@ async def list_categories(
     lang: Optional[str] = Query("en", description="Language code: en, kn, te, ta, hi, mr, ml, gu, pa, bn"),
     db: Session = Depends(get_db),
 ):
-    """Return strictly the 9 curated agricultural news topics localized to `lang` with counts."""
+    """Return strictly the 9 curated agricultural news topics localized to `lang` with live counts."""
     norm_lang = normalize_news_lang(lang)
     resolved_state, display_loc = resolve_location_and_state(location, state)
     bundle = await _get_or_curate_articles(db, resolved_state, display_loc, norm_lang, refresh=False)
@@ -340,15 +336,15 @@ async def get_articles(
     location: Optional[str] = Query(None, description="City or district name (e.g. Bengaluru, Hyderabad, Pune)"),
     state: Optional[str] = Query(None, description="Optional Indian state name"),
     lang: Optional[str] = Query("en", description="Language code: en, kn, te, ta, hi, mr, ml, gu, pa, bn"),
-    refresh: bool = Query(False, description="Bypass cache and regenerate curated 9-topic news"),
+    refresh: bool = Query(False, description="Bypass cache and re-fetch live RSS agricultural news"),
     category_id: Optional[int] = Query(None, description="Category ID 1 to 9"),
     search: Optional[str] = Query(None, description="Keyword search query"),
     db: Session = Depends(get_db),
 ):
     """
-    Fetch agricultural news articles across the 9 essential topics,
-    tailored to the resolved Indian state/location and native language.
-    Cached per (state, lang) in `news_cache`.
+    Fetch real, genuine agricultural news articles across the 9 essential topics,
+    reading from `agri_news_articles` first (ordered by `published_at DESC`),
+    and falling back to live RSS ingestion when the DB has 0 rows for the requested state.
     """
     norm_lang = normalize_news_lang(lang)
     resolved_state, display_loc = resolve_location_and_state(location, state)
@@ -392,6 +388,7 @@ async def get_articles(
         "lang": norm_lang,
         "cached": bundle["cached"],
         "generation_source": bundle["generation_source"],
+        "is_live": any(bool(a.get("is_live")) for a in filtered),
         "categories": get_localized_categories(norm_lang, counts=counts),
         "articles": filtered,
     }
@@ -409,11 +406,40 @@ def get_article_detail(
     norm_lang = normalize_news_lang(lang)
     resolved_state, display_loc = resolve_location_and_state(location, state)
 
-    if 1 <= article_id <= 9:
-        cached = _read_news_cache(db, resolved_state, norm_lang)
-        pool = cached["articles"] if cached else build_state_fallback_articles(resolved_state, display_loc, norm_lang)
-        match = next((a for a in pool if int(a.get("category_id", 0)) == article_id), None)
+    # Check persisted agri_news_articles by primary key id first
+    db_row = db.query(models.AgriNewsArticle).filter(models.AgriNewsArticle.id == article_id).first()
+    if db_row:
+        rows = load_agri_news_from_db(db, state=db_row.state, lang=norm_lang, limit=50)
+        match = next((a for a in rows if int(a.get("id", -1)) == article_id), None)
         if match:
+            return _normalize_article_list_for_lang([match], norm_lang)[0]
+
+    mem_hit = _MEMORY_CACHE.get((resolved_state.lower(), norm_lang))
+    cached_pool: List[Dict[str, Any]] = []
+    if mem_hit and mem_hit.get("articles"):
+        cached_pool = mem_hit["articles"]
+    else:
+        db_cached = _read_news_cache(db, resolved_state, norm_lang)
+        if db_cached:
+            cached_pool = db_cached["articles"]
+
+    if cached_pool:
+        match = next((a for a in cached_pool if int(a.get("id", -1)) == article_id), None)
+        if not match and 1 <= article_id <= 9:
+            match = next((a for a in cached_pool if int(a.get("category_id", 0)) == article_id), None)
+        if match:
+            return _normalize_article_list_for_lang([match], norm_lang)[0]
+
+    if 1 <= article_id <= 9:
+        fallback_pool = build_state_fallback_articles(resolved_state, display_loc, norm_lang)
+        match = next((a for a in fallback_pool if int(a.get("category_id", 0)) == article_id), None)
+        if match:
+            match["is_live"] = False
+            match["topic"] = article_id
+            match["source_url"] = None
+            match["published_at"] = utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")
+            match["image_url"] = get_topic_fallback_image(article_id)
+            match["fallback_image_url"] = get_topic_fallback_image(article_id)
             return match
 
     a = db.query(models.NewsArticle).filter(models.NewsArticle.id == article_id).first()
@@ -429,9 +455,11 @@ def get_article_detail(
 
     cats = get_localized_categories(norm_lang)
     cat_meta = next((c for c in cats if c["id"] == a.category_id), cats[0])
+    fallback_img = get_topic_fallback_image(a.category_id)
 
     return {
         "id": a.id,
+        "topic": a.category_id,
         "category_id": a.category_id,
         "category_name": cat_meta["name"],
         "badge_color": cat_meta.get("badge_color", "emerald"),
@@ -442,10 +470,14 @@ def get_article_detail(
         "summary_kannada": a.summary_kannada if norm_lang == "kn" else None,
         "content": a.content,
         "source": a.source,
-        "read_time": a.read_time,
+        "source_url": a.action_url,
+        "read_time": a.read_time or format_read_time(3, norm_lang),
         "published_date": a.published_date,
-        "image_url": a.image_url,
+        "published_at": utc_now().strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "image_url": a.image_url or fallback_img,
+        "fallback_image_url": fallback_img,
         "key_takeaways": takeaways,
         "action_url": a.action_url,
         "voice_query_prompt": a.voice_query_prompt,
+        "is_live": False,
     }

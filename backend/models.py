@@ -945,3 +945,27 @@ class DiversificationSignal(Base):
         default=lambda: datetime.now(timezone.utc),
         index=True,
     )
+
+
+class AgriNewsArticle(Base):
+    """Persisted live agricultural news articles synced from Indian & state RSS feeds."""
+
+    __tablename__ = "agri_news_articles"
+    __table_args__ = (
+        UniqueConstraint("url_hash", name="uq_agri_news_articles_url_hash"),
+        Index("ix_agri_news_articles_state_topic_published", "state", "topic", "published_at"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    url_hash = Column(String(64), nullable=False, unique=True, index=True)
+    source_url = Column(Text, nullable=False)
+    title = Column(String(500), nullable=False)
+    summary = Column(Text, nullable=False)
+    key_takeaways_json = Column(Text, nullable=False)
+    topic = Column(Integer, nullable=False)
+    state = Column(String(120), nullable=False)
+    source = Column(String(150), nullable=False)
+    image_url = Column(Text, nullable=False)
+    published_at = Column(DateTime, nullable=False, index=True)
+    fetched_at = Column(DateTime, nullable=False, default=utc_now)
+

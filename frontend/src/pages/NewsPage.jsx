@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react'
 import {
   Newspaper, TrendingUp, Tractor, CloudRain, Tag, Landmark,
   ShieldCheck, Gauge, Sparkles, SunMedium, Clock,
-  ArrowRight, CheckCircle2, Filter, Volume2,
+  ArrowRight, CheckCircle2, Filter, Volume2, ExternalLink,
   Trophy, MapPin, PhoneCall
 } from 'lucide-react'
 import { newsApi, successRatesApi } from '../api/client'
@@ -35,34 +35,54 @@ const BADGE_COLORS = {
   yellow:  'bg-yellow-100 text-yellow-800 border-yellow-200',
 }
 
+function getFallbackThumb(article) {
+  const topicId = Number(article?.topic || article?.category_id || 1)
+  const clamped = Number.isFinite(topicId) && topicId >= 1 && topicId <= 9 ? topicId : 1
+  return article?.fallback_image_url || `/news-thumbs/topic-${clamped}.jpg`
+}
+
+function getThumbSrc(article) {
+  return article?.image_url || getFallbackThumb(article)
+}
+
+function handleThumbError(e, article) {
+  const img = e.currentTarget
+  if (img.dataset.fallbackApplied === '1') return
+  img.dataset.fallbackApplied = '1'
+  img.src = getFallbackThumb(article)
+}
+
 function NewsSkeletonGrid() {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4" aria-busy="true" aria-label="Loading curated news">
       {Array.from({ length: 6 }).map((_, idx) => (
         <div
           key={idx}
-          className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm animate-pulse space-y-3"
+          className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm animate-pulse"
         >
-          <div className="flex items-center justify-between gap-2">
-            <div className="h-5 w-40 bg-purple-100 rounded-full" />
-            <div className="h-4 w-16 bg-gray-100 rounded-full" />
-          </div>
-          <div className="space-y-2 pt-1">
-            <div className="h-4 w-full bg-gray-200 rounded" />
-            <div className="h-4 w-3/4 bg-gray-200 rounded" />
-          </div>
-          <div className="space-y-1.5">
-            <div className="h-3 w-full bg-gray-100 rounded" />
-            <div className="h-3 w-5/6 bg-gray-100 rounded" />
-          </div>
-          <div className="bg-gray-50 rounded-xl p-2.5 space-y-1.5">
-            <div className="h-2.5 w-24 bg-gray-200 rounded" />
-            <div className="h-3 w-11/12 bg-gray-100 rounded" />
-            <div className="h-3 w-4/5 bg-gray-100 rounded" />
-          </div>
-          <div className="pt-3 border-t border-gray-100 flex items-center justify-between">
-            <div className="h-3 w-28 bg-gray-100 rounded" />
-            <div className="h-5 w-20 bg-purple-50 rounded-lg" />
+          <div className="w-full h-44 bg-gray-200 rounded-t-xl" />
+          <div className="p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="h-5 w-40 bg-purple-100 rounded-full" />
+              <div className="h-4 w-16 bg-gray-100 rounded-full" />
+            </div>
+            <div className="space-y-2 pt-1">
+              <div className="h-4 w-full bg-gray-200 rounded" />
+              <div className="h-4 w-3/4 bg-gray-200 rounded" />
+            </div>
+            <div className="space-y-1.5">
+              <div className="h-3 w-full bg-gray-100 rounded" />
+              <div className="h-3 w-5/6 bg-gray-100 rounded" />
+            </div>
+            <div className="bg-gray-50 rounded-xl p-2.5 space-y-1.5">
+              <div className="h-2.5 w-24 bg-gray-200 rounded" />
+              <div className="h-3 w-11/12 bg-gray-100 rounded" />
+              <div className="h-3 w-4/5 bg-gray-100 rounded" />
+            </div>
+            <div className="pt-3 border-t border-gray-100 flex items-center justify-between">
+              <div className="h-3 w-28 bg-gray-100 rounded" />
+              <div className="h-5 w-20 bg-purple-50 rounded-lg" />
+            </div>
           </div>
         </div>
       ))}
@@ -457,55 +477,74 @@ export default function NewsPage({ onAskVoice }) {
               <article
                 key={article.id}
                 onClick={() => setActiveArticleModal(article)}
-                className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm hover:shadow-md hover:border-purple-300 transition-all cursor-pointer flex flex-col justify-between group"
+                className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm hover:shadow-md hover:border-purple-300 transition-all cursor-pointer flex flex-col justify-between group"
               >
                 <div>
-                  {/* Category Pill & Read Time */}
-                  <div className="flex items-center justify-between gap-2 mb-2.5">
-                    <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${badgeClass} flex items-center gap-1.5 min-w-0`}>
-                      {renderCatIcon(article.icon, 'w-3 h-3 shrink-0')}
-                      <span className="truncate max-w-[190px]">{cardCatName}</span>
-                    </span>
-                    <span className="text-[11px] text-gray-400 flex items-center gap-1 shrink-0">
-                      <Clock className="w-3 h-3" /> {formatReadTime(article)}
-                    </span>
+                  {/* 16:9 Thumbnail Banner */}
+                  <div className="w-full h-44 bg-gray-100 overflow-hidden rounded-t-xl relative">
+                    <img
+                      src={getThumbSrc(article)}
+                      alt={article.title}
+                      className="object-cover w-full h-44 rounded-t-xl group-hover:scale-[1.03] transition-transform duration-300"
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => handleThumbError(e, article)}
+                    />
                   </div>
 
-                  {/* Title */}
-                  <h3 className="font-bold text-gray-800 text-sm sm:text-base leading-snug group-hover:text-purple-700 transition-colors">
-                    {article.title}
-                  </h3>
-                  {lang === 'kn' && article.title_kannada && article.title_kannada !== article.title && (
-                    <p className="text-xs font-semibold text-purple-900 mt-1 line-clamp-1">
-                      {article.title_kannada}
-                    </p>
-                  )}
-
-                  {/* Summary */}
-                  <p className="text-xs text-gray-600 mt-2 line-clamp-2 leading-relaxed">
-                    {article.summary}
-                  </p>
-
-                  {/* Key Takeaways Preview */}
-                  {article.key_takeaways?.length > 0 && (
-                    <div className="mt-3 bg-gray-50 rounded-xl p-2.5 space-y-1">
-                      <p className="text-[10px] font-bold uppercase text-gray-500 tracking-wider">
-                        {t('news_key_takeaways', 'KEY TAKEAWAYS')}:
-                      </p>
-                      {article.key_takeaways.slice(0, 2).map((takeaway, idx) => (
-                        <div key={idx} className="flex items-start gap-1.5 text-xs text-gray-700">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0 mt-0.5" />
-                          <span className="line-clamp-1">{takeaway}</span>
-                        </div>
-                      ))}
+                  <div className="p-5 pb-0">
+                    {/* Category Pill & Read Time */}
+                    <div className="flex items-center justify-between gap-2 mb-2.5">
+                      <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${badgeClass} flex items-center gap-1.5 min-w-0`}>
+                        {renderCatIcon(article.icon, 'w-3 h-3 shrink-0')}
+                        <span className="truncate max-w-[190px]">{cardCatName}</span>
+                      </span>
+                      <span className="text-[11px] text-gray-400 flex items-center gap-1 shrink-0">
+                        <Clock className="w-3 h-3" /> {formatReadTime(article)}
+                      </span>
                     </div>
-                  )}
+
+                    {/* Title */}
+                    <h3 className="font-bold text-gray-800 text-sm sm:text-base leading-snug group-hover:text-purple-700 transition-colors">
+                      {article.title}
+                    </h3>
+                    {lang === 'kn' && article.title_kannada && article.title_kannada !== article.title && (
+                      <p className="text-xs font-semibold text-purple-900 mt-1 line-clamp-1">
+                        {article.title_kannada}
+                      </p>
+                    )}
+
+                    {/* Summary */}
+                    <p className="text-xs text-gray-600 mt-2 line-clamp-2 leading-relaxed">
+                      {article.summary}
+                    </p>
+
+                    {/* Key Takeaways Preview */}
+                    {article.key_takeaways?.length > 0 && (
+                      <div className="mt-3 bg-gray-50 rounded-xl p-2.5 space-y-1">
+                        <p className="text-[10px] font-bold uppercase text-gray-500 tracking-wider">
+                          {t('news_key_takeaways', 'KEY TAKEAWAYS')}:
+                        </p>
+                        {article.key_takeaways.slice(0, 2).map((takeaway, idx) => (
+                          <div key={idx} className="flex items-start gap-1.5 text-xs text-gray-700">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0 mt-0.5" />
+                            <span className="line-clamp-1">{takeaway}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Footer */}
-                <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs text-gray-400">
-                  <span className="truncate max-w-[140px]">{article.source}</span>
-                  <div className="flex items-center gap-2">
+                <div className="mx-5 mb-5 mt-4 pt-3 border-t border-gray-100 flex items-center justify-between gap-2 text-xs text-gray-400">
+                  <div className="min-w-0 truncate">
+                    <span className="font-medium text-gray-500">{article.source}</span>
+                    {article.published_date && (
+                      <span className="text-gray-400"> · {article.published_date}</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
                     {article.voice_query_prompt && (
                       <button
                         type="button"
@@ -549,7 +588,19 @@ export default function NewsPage({ onAskVoice }) {
             </div>
 
             {/* Modal Body */}
-            <div className="p-5 sm:p-6 overflow-y-auto space-y-4">
+            <div className="overflow-y-auto">
+              {/* Thumbnail Banner */}
+              <div className="w-full h-52 sm:h-60 bg-gray-100 overflow-hidden">
+                <img
+                  src={getThumbSrc(activeArticleModal)}
+                  alt={activeArticleModal.title}
+                  className="object-cover w-full h-full"
+                  referrerPolicy="no-referrer"
+                  onError={(e) => handleThumbError(e, activeArticleModal)}
+                />
+              </div>
+
+              <div className="p-5 sm:p-6 space-y-4">
               <div>
                 <span className="text-xs text-gray-400">
                   {activeArticleModal.published_date} · {activeArticleModal.source} · {formatReadTime(activeArticleModal)}
@@ -589,6 +640,7 @@ export default function NewsPage({ onAskVoice }) {
                   </ul>
                 </div>
               )}
+              </div>
             </div>
 
             {/* Modal Footer */}
@@ -596,7 +648,18 @@ export default function NewsPage({ onAskVoice }) {
               <span>
                 {t('news_modal_footer', 'Category {id} of 9 · Farm Advisor News').replace('{id}', activeArticleModal.category_id)}
               </span>
-              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+                {(activeArticleModal.source_url || activeArticleModal.action_url) && (
+                  <a
+                    href={activeArticleModal.source_url || activeArticleModal.action_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3.5 py-1.5 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 font-semibold flex items-center gap-1.5 shadow-sm"
+                  >
+                    <span>{t('news_read_original', 'Read Original Article')}</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
                 {activeArticleModal.voice_query_prompt && (
                   <button
                     onClick={() => {

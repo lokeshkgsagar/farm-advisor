@@ -1,0 +1,43 @@
+name: Daily Agri News RSS Sync
+
+on:
+  schedule:
+    - cron: "37 1,12 * * *"   # 7:07 AM & 6:07 PM IST (twice daily)
+  workflow_dispatch:
+    inputs:
+      state:
+        description: "Indian state to sync (default Karnataka)"
+        required: false
+        default: "Karnataka"
+      dry_run:
+        description: "Preview upsert/prune counts without writing to Neon"
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  sync-agri-news:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install lightweight sync dependencies
+        run: pip install httpx sqlalchemy psycopg[binary] psycopg2-binary python-dotenv pydantic
+
+      - name: Sync live agricultural RSS news into Neon
+        env:
+          PYTHONUNBUFFERED: "1"
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          INPUT_STATE: ${{ github.event.inputs.state }}
+          INPUT_DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          ARGS=(--state "${INPUT_STATE:-Karnataka}")
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          python backend/scripts/run_agri_news_sync.py "${ARGS[@]}"
