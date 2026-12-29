@@ -1,8 +1,8 @@
-﻿name: Daily KRAMA Karnataka Mandi Sync
+name: Daily KRAMA Karnataka Mandi Sync
 
 on:
   schedule:
-    - cron: "30 14 * * *"   # 8:00 PM IST daily
+    - cron: "37 14 * * *"   # 8:00 PM IST daily
   workflow_dispatch:
     inputs:
       date:
