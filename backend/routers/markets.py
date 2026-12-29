@@ -6,10 +6,13 @@ Handles:
 - Real recorded APMC price history & across-mandi live comparison (GET /api/markets/history & GET /api/markets/{commodity_name})
 Zero synthetic or formula-based price curves.
 """
+from collections import OrderedDict
 import hmac
 import logging
 import os
-from typing import Optional, List, Dict, Any, Union
+import threading
+import time
+from typing import Optional, List, Dict, Any, Tuple, Union
 from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -40,6 +43,59 @@ router = APIRouter(prefix="/api/markets", tags=["markets"])
 
 # Canonical commodity name aliases mapping
 COMMODITY_ALIASES = dict(EXPANDED_ALIASES)
+
+MARKET_ANALYTICS_CACHE_TTL_SECONDS = 600.0
+MARKET_ANALYTICS_CACHE_MAXSIZE = 64
+_MARKET_ANALYTICS_CACHE: "OrderedDict[Tuple[str, str, Optional[str], str], Tuple[float, Dict[str, Any]]]" = OrderedDict()
+_MARKET_ANALYTICS_CACHE_LOCK = threading.Lock()
+
+
+def _is_market_analytics_cache_enabled() -> bool:
+    return not bool(os.getenv("PYTEST_CURRENT_TEST"))
+
+
+def clear_market_analytics_cache() -> None:
+    """Clear the in-memory GET /api/markets/{commodity} TTL cache (used on sync/ingest/import and tests)."""
+    with _MARKET_ANALYTICS_CACHE_LOCK:
+        _MARKET_ANALYTICS_CACHE.clear()
+
+
+def _get_cached_market_analytics(
+    cache_key: Tuple[str, str, Optional[str], str],
+) -> Optional[Dict[str, Any]]:
+    if not _is_market_analytics_cache_enabled():
+        return None
+    now = time.monotonic()
+    with _MARKET_ANALYTICS_CACHE_LOCK:
+        entry = _MARKET_ANALYTICS_CACHE.get(cache_key)
+        if entry is None:
+            return None
+        expires_at, payload = entry
+        if now >= expires_at:
+            _MARKET_ANALYTICS_CACHE.pop(cache_key, None)
+            return None
+        _MARKET_ANALYTICS_CACHE.move_to_end(cache_key)
+        return payload
+
+
+def _set_cached_market_analytics(
+    cache_key: Tuple[str, str, Optional[str], str],
+    payload: Dict[str, Any],
+) -> None:
+    if not _is_market_analytics_cache_enabled():
+        return
+    now = time.monotonic()
+    expires_at = now + MARKET_ANALYTICS_CACHE_TTL_SECONDS
+    with _MARKET_ANALYTICS_CACHE_LOCK:
+        if cache_key in _MARKET_ANALYTICS_CACHE:
+            _MARKET_ANALYTICS_CACHE.move_to_end(cache_key)
+        _MARKET_ANALYTICS_CACHE[cache_key] = (expires_at, payload)
+        # Evict expired entries first, then oldest entries if over maxsize
+        expired_keys = [k for k, (exp, _) in _MARKET_ANALYTICS_CACHE.items() if now >= exp]
+        for k in expired_keys:
+            _MARKET_ANALYTICS_CACHE.pop(k, None)
+        while len(_MARKET_ANALYTICS_CACHE) > MARKET_ANALYTICS_CACHE_MAXSIZE:
+            _MARKET_ANALYTICS_CACHE.popitem(last=False)
 
 
 def _resolve_commodity_name(name: str) -> str:
@@ -110,6 +166,7 @@ def sync_daily_agmarknet(
         limit=eff_limit,
         records=req.records,
     )
+    clear_market_analytics_cache()
     logger.info(
         "[Agmarknet SyncDaily] state=%s ok=%s status=%s records_fetched=%d synced_count=%d commodities_updated=%d error=%s",
         target_state,
@@ -150,11 +207,13 @@ def sync_live_agmarknet(
     the live ticker cache, and return sync diagnostics.
     """
     canonical_state = resolve_state(state=state, location_name=location_name, district=district, lat=lat, lon=lon)
-    return agmarknet.fetch_and_sync_agmarknet_prices(
+    res = agmarknet.fetch_and_sync_agmarknet_prices(
         db=db,
         state=canonical_state,
         limit=limit,
     )
+    clear_market_analytics_cache()
+    return res
 
 
 class AgmarknetIngestPayload(BaseModel):
@@ -219,13 +278,15 @@ def ingest_agmarknet_payload(
         )
 
     canonical_state = resolve_state(state=target_state)
-    return agmarknet.ingest_agmarknet_records(
+    res = agmarknet.ingest_agmarknet_records(
         db=db,
         records=records,
         state=canonical_state,
         upstream_source=target_upstream,
         source=target_source,
     )
+    clear_market_analytics_cache()
+    return res
 
 
 @router.post("/import-agmarknet-csv")
@@ -248,7 +309,9 @@ async def import_agmarknet_csv_endpoint(
         text_content = raw.decode("latin-1")
 
     try:
-        return agmarknet.import_agmarknet_csv(db=db, csv_text=text_content, default_state=state)
+        res = agmarknet.import_agmarknet_csv(db=db, csv_text=text_content, default_state=state)
+        clear_market_analytics_cache()
+        return res
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -543,8 +606,19 @@ def get_commodity_analytics(
     if cat_entry:
         canonical_name = cat_entry["name"]
 
-    # Auto-sync live Agmarknet batch when configured and stale
-    agmarknet_live = _fetch_agmarknet_prices(canonical_name, state=canonical_state, db=db)
+    normalized_variety = agmarknet.normalize_variety(canonical_name, variety)
+    cache_key = (canonical_name, canonical_state, normalized_variety, short_lang)
+    cached_payload = _get_cached_market_analytics(cache_key)
+    if cached_payload is not None:
+        return cached_payload
+
+    # Check latest live sync timestamp once (read-path Neon PostgreSQL check)
+    try:
+        state_live_at = agmarknet._latest_live_sync_at(db=db, state=canonical_state)
+    except Exception as e:
+        logger.warning("[Agmarknet] Error checking Neon market rows for %s in %s: %s", canonical_name, canonical_state, e)
+        state_live_at = None
+    agmarknet_live = state_live_at is not None
 
     # Fetch commodity metadata (from models.Commodity, MandiPriceCache, or catalog)
     commodity_record = None
@@ -608,7 +682,7 @@ def get_commodity_analytics(
     commodity_dict["unit_localized"] = translate_unit(commodity_dict.get("unit"), short_lang)
     commodity_dict["by_products"] = localize_by_products(commodity_dict.get("by_products", []), short_lang)
 
-    # Fetch 100% real MarketPriceHistory data (already synced above if stale)
+    # Fetch 100% real MarketPriceHistory data (reusing state_live_at and deferring forecast computation)
     history_bundle = agmarknet.get_market_price_history_series(
         db=db,
         commodity_name=active_crop_name,
@@ -616,6 +690,8 @@ def get_commodity_analytics(
         years=6,
         sync_live=False,
         variety=variety,
+        state_live_at=state_live_at,
+        include_forecast=False,
     )
     recorded_history = history_bundle["history"]
     daily_30d = history_bundle.get("daily_30d") or []
@@ -761,7 +837,7 @@ def get_commodity_analytics(
         variety=history_bundle.get("selected_variety"),
     )
 
-    return {
+    response_payload = {
         "state": canonical_state,
         "language": norm_lang,
         "commodity": commodity_dict,
@@ -805,6 +881,8 @@ def get_commodity_analytics(
         "last_synced_at": history_bundle.get("last_synced_at"),
         "api_status": {"data_gov": "live" if has_live_sync else "offline"},
     }
+    _set_cached_market_analytics(cache_key, response_payload)
+    return response_payload
 
 
 def _generate_real_selling_advice(

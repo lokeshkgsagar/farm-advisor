@@ -120,6 +120,7 @@ export const marketApi = {
       ...(lon != null ? { lon } : {}),
       ...(language ? { language } : {}),
     },
+    timeout: 45000,
   }),
   getCommodityAnalytics: (commodityName, state, district, locationName, lat, lon, language, variety) =>
     api.get(`/markets/${encodeURIComponent(commodityName)}`, {
@@ -132,6 +133,7 @@ export const marketApi = {
         ...(language ? { language } : {}),
         ...(variety ? { variety } : {}),
       },
+      timeout: 45000,
     }),
   getHistory: (commodityName, state, district, locationName, lat, lon, years = 6, variety, marketName, days) =>
     api.get('/markets/history', {
@@ -147,6 +149,7 @@ export const marketApi = {
         ...(days != null ? { days } : {}),
         years,
       },
+      timeout: 45000,
     }),
   getMandiHistory: (commodityName, marketName, state, district, locationName, lat, lon, days = 30, variety) =>
     api.get('/markets/mandi-history', {
@@ -161,6 +164,7 @@ export const marketApi = {
         days,
         ...(variety ? { variety } : {}),
       },
+      timeout: 45000,
     }),
   getCommodityMandis: (commodityName, state, district, locationName, lat, lon, variety) => {
     const cSlug = encodeURIComponent(
@@ -175,6 +179,7 @@ export const marketApi = {
         ...(lon != null ? { lon } : {}),
         ...(variety ? { variety } : {}),
       },
+      timeout: 45000,
     })
   },
   getMandiVarieties: (commodityName, marketName, state, district, locationName, lat, lon) => {
@@ -192,6 +197,7 @@ export const marketApi = {
         ...(lat != null ? { lat } : {}),
         ...(lon != null ? { lon } : {}),
       },
+      timeout: 45000,
     })
   },
   getMandiVarietyAnalytics: (commodityName, marketName, variety, state, district, locationName, lat, lon, language) => {
@@ -213,6 +219,7 @@ export const marketApi = {
         ...(lon != null ? { lon } : {}),
         ...(language ? { language } : {}),
       },
+      timeout: 45000,
     })
   },
   syncLive: (state = 'Karnataka', limit = 500) =>

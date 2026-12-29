@@ -59,15 +59,30 @@ const ADMIN_PORTAL_SWITCHES = [
   { id: 'service_provider', label: 'Service Pro' },
 ]
 
+function stripStaleMarketsQueryParams() {
+  if (typeof window === 'undefined') return
+  const url = new URL(window.location.href)
+  const currentTab = (url.searchParams.get('tab') || '').toLowerCase()
+  let changed = false
+  if (currentTab === 'markets' || currentTab === 'market') {
+    url.searchParams.delete('tab')
+    changed = true
+  }
+  if (url.searchParams.has('crop')) {
+    url.searchParams.delete('crop')
+    changed = true
+  }
+  if (changed) {
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+  }
+}
+
 function AppContent() {
   const initialSearchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
   const initialPathname = typeof window !== 'undefined' ? window.location.pathname : ''
-  const initialTabParam = (initialSearchParams?.get('tab') || '').toLowerCase()
-  const initialCropParam = initialSearchParams?.get('crop') || ''
   const initialDairySubTab = initialSearchParams?.get('tab') || null
   const initialQueryRole = normalizeBackendRole(initialSearchParams?.get('role'))
   const startsAtDairy = initialPathname.startsWith('/dairy') || initialDairySubTab === 'passbook'
-  const startsAtMarkets = initialTabParam === 'markets' || initialTabParam === 'market'
 
   const {
     user,
@@ -81,9 +96,9 @@ function AppContent() {
   const [verifyRoute, setVerifyRoute] = useState(() => parseVerifyCertificateRoute(initialPathname))
   const [adminLoginRoute, setAdminLoginRoute] = useState(() => isAdminLoginPath(initialPathname))
   const [adminInspectPortal, setAdminInspectPortal] = useState('admin')
-  const [activeTab, setActiveTab] = useState(startsAtDairy ? 'dairy' : startsAtMarkets ? 'market' : 'home')
+  const [activeTab, setActiveTab] = useState(startsAtDairy ? 'dairy' : 'home')
   const [helpCategoryFilter, setHelpCategoryFilter] = useState({ category: 'All', nonce: 0 })
-  const [selectedMarketCrop, setSelectedMarketCrop] = useState(initialCropParam || 'Areca Nut')
+  const [selectedMarketCrop, setSelectedMarketCrop] = useState('Areca Nut')
   const [marketSelectionNonce, setMarketSelectionNonce] = useState(0)
   const [marketViewAllNonce, setMarketViewAllNonce] = useState(0)
   const [voiceQueryTrigger, setVoiceQueryTrigger] = useState(null)
@@ -106,6 +121,7 @@ function AppContent() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return
+    stripStaleMarketsQueryParams()
     const handlePopState = () => {
       setVerifyRoute(parseVerifyCertificateRoute(window.location.pathname))
       setAdminLoginRoute(isAdminLoginPath(window.location.pathname))
@@ -199,24 +215,8 @@ function AppContent() {
     return () => controller.abort()
   }, [isAuthenticated, isFarmerPortal, farmerProfileUserId, state, district, location_name, activeLang, profileVersion])
 
-  const syncMarketsQueryParams = (isMarkets, cropName = null) => {
-    if (typeof window === 'undefined') return
-    const url = new URL(window.location.href)
-    if (isMarkets) {
-      url.searchParams.set('tab', 'markets')
-      if (cropName) {
-        url.searchParams.set('crop', cropName)
-      } else {
-        url.searchParams.delete('crop')
-      }
-    } else {
-      const currentTab = (url.searchParams.get('tab') || '').toLowerCase()
-      if (currentTab === 'markets' || currentTab === 'market') {
-        url.searchParams.delete('tab')
-      }
-      url.searchParams.delete('crop')
-    }
-    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+  const syncMarketsQueryParams = () => {
+    stripStaleMarketsQueryParams()
   }
 
   const handleSelectCommodity = (commodityName) => {
