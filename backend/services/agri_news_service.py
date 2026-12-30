@@ -108,7 +108,7 @@ BODY_TEXT_MAX_CHARS = 2500
 BRIEF_TIMEOUT_SECONDS = 12.0
 BATCH_ENRICH_TIMEOUT_SECONDS = 15.0
 ENRICH_CHUNK_TIMEOUT_SECONDS = 20.0
-TRANSLATION_CANDIDATE_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite"]
+TRANSLATION_CANDIDATE_MODELS = ["gemini-3.5-flash-lite"]
 
 HTTP_HEADERS = {
     "User-Agent": (
@@ -2400,7 +2400,8 @@ async def enrich_unenriched_articles_in_db(
             f"ARTICLES:\n{json.dumps(payload, ensure_ascii=False)}"
         )
 
-        async def _call_chunk() -> Dict[int, Dict[str, Any]]:
+        async def _call_chunk() -> Tuple[Dict[int, Dict[str, Any]], bool]:
+            hit_retryable = False
             for model_name in TRANSLATION_CANDIDATE_MODELS:
                 try:
                     resp = await asyncio.to_thread(
@@ -2417,14 +2418,23 @@ async def enrich_unenriched_articles_in_db(
                     )
                     by_id = _parse_batch_brief_response(resp.text or "")
                     if by_id:
-                        return by_id
+                        return by_id, False
                 except Exception as exc:
+                    err_upper = str(exc).upper()
+                    if any(tok in err_upper for tok in ("503", "UNAVAILABLE", "429")):
+                        hit_retryable = True
                     logger.warning("[AgriNews BatchEnrich] Chunk model %s failed: %s", model_name, exc)
                     continue
-            return {}
+            return {}, hit_retryable
 
         try:
-            by_id = await asyncio.wait_for(_call_chunk(), timeout=ENRICH_CHUNK_TIMEOUT_SECONDS)
+            by_id: Dict[int, Dict[str, Any]] = {}
+            for attempt in range(2):
+                by_id, hit_retryable = await asyncio.wait_for(_call_chunk(), timeout=ENRICH_CHUNK_TIMEOUT_SECONDS)
+                if by_id or not hit_retryable or attempt == 1:
+                    break
+                logger.info("[AgriNews BatchEnrich] Transient Gemini error (503/UNAVAILABLE/429); retrying chunk once after 2s")
+                await asyncio.sleep(2)
             if not by_id:
                 continue
 
