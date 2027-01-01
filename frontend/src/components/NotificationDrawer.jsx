@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import {
   X, Bell, CheckCircle2, Circle, Clock, ExternalLink, Phone,
-  CheckSquare, ChevronDown, ChevronUp, Edit3, ShieldAlert, Sparkles, Lock
+  CheckSquare, ChevronDown, ChevronUp, Edit3, ShieldAlert, Sparkles, Lock,
+  AlertTriangle, Droplets, TrendingDown, Stethoscope, ClipboardCheck, Volume2
 } from 'lucide-react'
-import { schemesApi } from '../api/client'
+import { schemesApi, notificationApi } from '../api/client'
 import { useLocation } from '../context/LocationContext'
 import { useI18n } from '../context/I18nContext'
 import { useAuth } from '../context/AuthContext'
@@ -14,6 +15,7 @@ const DRAWER_I18N = {
     subtitle: 'Schemes, Subsidies & Relief Notifications',
     markAllRead: 'Mark all read',
     all: 'All Alerts',
+    dairyHealth: 'Dairy Health',
     fellowships: 'Fellowships',
     subsidies: 'Subsidies',
     insurance: 'Insurance',
@@ -75,6 +77,7 @@ const DRAWER_I18N = {
     subtitle: 'योजनाएं, सब्सिडी और राहत सूचनाएं',
     markAllRead: 'सभी को पढ़ा हुआ चिह्नित करें',
     all: 'सभी अलर्ट',
+    dairyHealth: 'डेयरी स्वास्थ्य',
     fellowships: 'फ़ेलोशिप',
     subsidies: 'सब्सिडी',
     insurance: 'फसल बीमा',
@@ -131,6 +134,7 @@ const DRAWER_I18N = {
     subtitle: 'ಯೋಜನೆ, ಸಬ್ಸಿಡಿ ಮತ್ತು ಪರಿಹಾರ ಅಧಿಸೂಚನೆಗಳು',
     markAllRead: 'ಎಲ್ಲವನ್ನೂ ಓದಲಾಗಿದೆ ಎಂದು ಗುರುತಿಸಿ',
     all: 'ಎಲ್ಲಾ ಅಧಿಸೂಚನೆಗಳು',
+    dairyHealth: 'ಹೈನು ಆರೋಗ್ಯ',
     fellowships: 'ಫೆಲೋಶಿಪ್‌ಗಳು',
     subsidies: 'ಸಬ್ಸಿಡಿಗಳು',
     insurance: 'ಬೆಳೆ ವಿಮೆ',
@@ -187,6 +191,7 @@ const DRAWER_I18N = {
     subtitle: 'పథకాలు, సబ్సిడీలు & సహాయక సమాచారం',
     markAllRead: 'అన్నీ చదివినట్లు గుర్తించు',
     all: 'అన్ని హెచ్చరికలు',
+    dairyHealth: 'డెయిరీ ఆరోగ్యం',
     fellowships: 'ఫెలోషిప్‌లు',
     subsidies: 'సబ్సిడీలు',
     insurance: 'పంట బీమా',
@@ -243,6 +248,7 @@ const DRAWER_I18N = {
     subtitle: 'திட்டங்கள், மானியங்கள் & நிவாரணத் தகவல்கள்',
     markAllRead: 'அனைத்தையும் படித்ததாகக் குறி',
     all: 'அனைத்தும்',
+    dairyHealth: 'பால்வள ஆரோக்கியம்',
     fellowships: 'உதவித்தொகை',
     subsidies: 'மானியங்கள்',
     insurance: 'பயிர் காப்பீடு',
@@ -299,6 +305,7 @@ const DRAWER_I18N = {
     subtitle: 'योजना, अनुदान आणि मदत अधिसूचना',
     markAllRead: 'सर्व वाचलेले चिन्हांकित करा',
     all: 'सर्व सूचना',
+    dairyHealth: 'दुग्ध आरोग्य',
     fellowships: 'फेलोशिप',
     subsidies: 'अनुदान',
     insurance: 'पीक विमा',
@@ -370,6 +377,7 @@ export default function NotificationDrawer({
   isOpen,
   onClose,
   onUnreadCountChange,
+  initialCategory = null,
   farmerId = '',
   farmerProfile,
   profileVersion = 0,
@@ -386,8 +394,11 @@ export default function NotificationDrawer({
   const labels = useMemo(() => DRAWER_I18N[shortLang] || DRAWER_I18N.en, [shortLang])
   const langParam = activeLang.includes('-') ? activeLang : `${activeLang}-IN`
 
-  const [activeCategory, setActiveCategory] = useState('all')
+  const [activeCategory, setActiveCategory] = useState(initialCategory || 'all')
   const [schemes, setSchemes] = useState([])
+  const [dairySnfAlert, setDairySnfAlert] = useState(null)
+  const [snfDetailsExpanded, setSnfDetailsExpanded] = useState(false)
+  const [snfReadVersion, setSnfReadVersion] = useState(0)
   const [loadedProfile, setLoadedProfile] = useState(null)
   const [readIds, setReadIds] = useState({})
   const [loading, setLoading] = useState(false)
@@ -398,6 +409,26 @@ export default function NotificationDrawer({
   const [reminderEarTag, setReminderEarTag] = useState('')
   const [sendingReminderCode, setSendingReminderCode] = useState(null)
   const [reminderResult, setReminderResult] = useState(null)
+
+  useEffect(() => {
+    if (isOpen && initialCategory) {
+      setActiveCategory(initialCategory)
+    }
+  }, [isOpen, initialCategory])
+
+  useEffect(() => {
+    if (!isOpen) return
+    let cancelled = false
+    notificationApi.getAll()
+      .then(res => {
+        if (cancelled) return
+        setDairySnfAlert(res?.data?.dairy_snf_alert || null)
+      })
+      .catch(() => {
+        if (!cancelled) setDairySnfAlert(null)
+      })
+    return () => { cancelled = true }
+  }, [isOpen, effectiveFarmerId, profileVersion])
 
   const handleSendCowInsuranceReminder = async (schemeCode = 'central-pashu-aadhaar-renewal', e = null) => {
     if (e) e.stopPropagation()
@@ -435,7 +466,7 @@ export default function NotificationDrawer({
       {
         user_id: effectiveFarmerId,
         state,
-        category: activeCategory === 'closed' ? 'all' : activeCategory,
+        category: activeCategory === 'closed' || activeCategory === 'dairy_health' ? 'all' : activeCategory,
         language: langParam,
       },
       controller.signal
@@ -449,9 +480,6 @@ export default function NotificationDrawer({
             ...res.data.profile,
           })
         }
-        const activeList = list.filter(item => !item.is_expired && item.status_badge !== 'Closed')
-        const eligibleUnread = activeList.filter(item => item.is_eligible && !readIds[item.id]).length
-        if (onUnreadCountChange) onUnreadCountChange(eligibleUnread)
         setLoading(false)
       })
       .catch(() => {
@@ -463,7 +491,61 @@ export default function NotificationDrawer({
 
   const effectiveProfile = farmerProfile?.exists ? farmerProfile : (loadedProfile || farmerProfile)
 
+  const snfStreakKey = useMemo(() => {
+    if (!dairySnfAlert?.active) return null
+    const days = Number(dairySnfAlert.consecutive_low_snf_days ?? 0)
+    const pours = Number(dairySnfAlert.consecutive_low_snf_pours ?? 0)
+    const avg = dairySnfAlert.streak_avg_snf ?? 'na'
+    return `snf_alert_read_${days}_${pours}_${avg}`
+  }, [dairySnfAlert])
+
+  const isSnfAlertRead = useMemo(() => {
+    if (!snfStreakKey) return true
+    try {
+      return localStorage.getItem(snfStreakKey) === '1'
+    } catch {
+      return false
+    }
+  }, [snfStreakKey, snfReadVersion])
+
+  const isSnfAlertUnread = Boolean(dairySnfAlert?.active && !isSnfAlertRead)
+
+  const handleMarkSnfRead = () => {
+    if (!snfStreakKey || isSnfAlertRead) return
+    try {
+      localStorage.setItem(snfStreakKey, '1')
+    } catch {
+      // ignore storage quota errors
+    }
+    setSnfReadVersion(v => v + 1)
+  }
+
+  const handleAskSnfVoice = (e) => {
+    if (e) e.stopPropagation()
+    if (!dairySnfAlert) return
+    handleMarkSnfRead()
+    const days = Number(dairySnfAlert.consecutive_low_snf_days || 0)
+    const pours = Number(dairySnfAlert.consecutive_low_snf_pours || 0)
+    const avgSnf = dairySnfAlert.streak_avg_snf != null ? `${dairySnfAlert.streak_avg_snf}%` : 'below 8.5%'
+    const yieldText =
+      dairySnfAlert.yield_drop_detected && dairySnfAlert.baseline_yield_litres != null && dairySnfAlert.latest_yield_litres != null
+        ? ` Milk yield also dropped ${Number(dairySnfAlert.yield_drop_pct || 0).toFixed(1)}% from ${Number(dairySnfAlert.baseline_yield_litres).toFixed(1)} L to ${Number(dairySnfAlert.latest_yield_litres).toFixed(1)} L.`
+        : ''
+    const missedRs = Number(dairySnfAlert.missed_incentive ?? dairySnfAlert.missed_incentive_rs ?? 0)
+    const missedText = missedRs > 0 ? ` Missed Ksheera Dhare incentive is Rs.${missedRs.toFixed(0)}.` : ''
+    const supplementNames = (dairySnfAlert.nutrition_plan || [])
+      .map(item => item?.nutrient)
+      .filter(Boolean)
+      .join(', ')
+    const prompt =
+      `My cow's milk SNF has been low (avg ${avgSnf}) for ${days > 0 ? `${days} continuous days` : `${pours} consecutive pours`}.` +
+      `${yieldText}${missedText}` +
+      `${supplementNames ? ` Recommend practical health checks and dosage for ${supplementNames}.` : ' What cattle health checks and supplements should I start to recover SNF and milk yield?'}`
+    window.dispatchEvent(new CustomEvent('farmAdvisor:voiceQuery', { detail: { prompt } }))
+  }
+
   const visibleSchemes = useMemo(() => {
+    if (activeCategory === 'dairy_health') return []
     if (activeCategory === 'closed') {
       return schemes.filter(s => Boolean(s.is_expired) || s.status_badge === 'Closed')
     }
@@ -480,25 +562,35 @@ export default function NotificationDrawer({
     [visibleSchemes]
   )
 
-  const unreadCount = useMemo(
-    () => eligibleSchemes.filter(item => !readIds[item.id]).length,
-    [eligibleSchemes, readIds]
+  const allEligibleSchemes = useMemo(
+    () => schemes.filter(s => !s.is_expired && s.status_badge !== 'Closed' && s.is_eligible),
+    [schemes]
   )
+
+  const unreadCount = useMemo(() => {
+    const schemeUnreadPool = activeCategory === 'dairy_health' ? allEligibleSchemes : eligibleSchemes
+    return schemeUnreadPool.filter(item => !readIds[item.id]).length + (isSnfAlertUnread ? 1 : 0)
+  }, [activeCategory, allEligibleSchemes, eligibleSchemes, readIds, isSnfAlertUnread])
+
+  useEffect(() => {
+    if (isOpen && onUnreadCountChange) {
+      onUnreadCountChange(unreadCount)
+    }
+  }, [isOpen, unreadCount, onUnreadCountChange])
 
   const handleMarkRead = (id) => {
     setReadIds(prev => {
       if (prev[id]) return prev
-      const next = { ...prev, [id]: true }
-      const newUnread = eligibleSchemes.filter(item => !next[item.id]).length
-      if (onUnreadCountChange) onUnreadCountChange(newUnread)
-      return next
+      return { ...prev, [id]: true }
     })
   }
 
   const handleMarkAllRead = () => {
     const next = { ...readIds }
+    allEligibleSchemes.forEach(item => { next[item.id] = true })
     eligibleSchemes.forEach(item => { next[item.id] = true })
     setReadIds(next)
+    handleMarkSnfRead()
     if (onUnreadCountChange) onUnreadCountChange(0)
   }
 
@@ -914,6 +1006,7 @@ export default function NotificationDrawer({
         <div className="px-4 py-2.5 bg-gray-50 border-b border-gray-200 flex gap-1.5 overflow-x-auto no-scrollbar">
           {[
             { id: 'all', label: labels.all },
+            { id: 'dairy_health', label: labels.dairyHealth || 'Dairy Health' },
             { id: 'cow_insurance', label: labels.cowInsurance || 'Cow & Livestock Insurance' },
             { id: 'fellowships', label: labels.fellowships },
             { id: 'subsidies', label: labels.subsidies },
@@ -931,14 +1024,205 @@ export default function NotificationDrawer({
               }`}
             >
               {tab.label}
+              {tab.id === 'dairy_health' && isSnfAlertUnread && (
+                <span className="ml-1.5 inline-block w-1.5 h-1.5 rounded-full bg-rose-500 align-middle" />
+              )}
             </button>
           ))}
         </div>
 
         {/* Notifications Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
-          {/* Active Cow & Livestock Insurance Subsidy & Renewal Alert Banner */}
-          {(activeCategory === 'cow_insurance' || schemes.some(s => s.category === 'cow_insurance')) && (
+          {/* Pinned Cattle SNF & Yield Alert Card (All Alerts & Dairy Health) */}
+          {(activeCategory === 'all' || activeCategory === 'dairy_health') && dairySnfAlert?.active && (() => {
+            const isCritical = dairySnfAlert.severity === 'critical'
+            const days = Number(dairySnfAlert.consecutive_low_snf_days || 0)
+            const pours = Number(dairySnfAlert.consecutive_low_snf_pours || 0)
+            const avgSnf = dairySnfAlert.streak_avg_snf
+            const yieldDrop = Boolean(dairySnfAlert.yield_drop_detected)
+            const yieldDropPct = Number(dairySnfAlert.yield_drop_pct || 0)
+            const missedRs = Number(dairySnfAlert.missed_incentive ?? dairySnfAlert.missed_incentive_rs ?? 0)
+            const healthChecks = Array.isArray(dairySnfAlert.health_checks) ? dairySnfAlert.health_checks : []
+            const nutritionPlan = Array.isArray(dairySnfAlert.nutrition_plan) ? dairySnfAlert.nutrition_plan : []
+
+            return (
+              <div
+                onClick={handleMarkSnfRead}
+                className={`rounded-2xl border-2 p-3.5 shadow-xs space-y-2.5 cursor-pointer transition-colors ${
+                  isCritical
+                    ? 'bg-rose-50 border-rose-300 text-rose-950'
+                    : 'bg-amber-50 border-amber-300 text-amber-950'
+                }`}
+              >
+                {/* Header & Action Row */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className={`inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full uppercase tracking-wider text-white ${
+                        isCritical ? 'bg-rose-600' : 'bg-amber-600'
+                      }`}
+                    >
+                      {isCritical ? (
+                        <ShieldAlert className="w-3 h-3" />
+                      ) : (
+                        <AlertTriangle className="w-3 h-3" />
+                      )}
+                      {isCritical ? 'CRITICAL SNF ALERT' : 'SNF DROP ALERT'}
+                    </span>
+                    {isSnfAlertUnread && (
+                      <span
+                        className={`w-2 h-2 rounded-full ${isCritical ? 'bg-rose-600' : 'bg-amber-600'}`}
+                        title="Unread"
+                      />
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAskSnfVoice}
+                    className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-white transition-colors ${
+                      isCritical
+                        ? 'bg-rose-700 hover:bg-rose-800'
+                        : 'bg-amber-600 hover:bg-amber-700'
+                    }`}
+                  >
+                    <Volume2 className="w-3 h-3" />
+                    <span>Ask Voice</span>
+                  </button>
+                </div>
+
+                {/* Headline */}
+                <p className="text-xs sm:text-[13px] font-bold leading-snug break-words">
+                  {dairySnfAlert.headline ||
+                    'Milk SNF dropped below 8.5% — check cattle health and improve nutrition.'}
+                </p>
+
+                {/* Compact Stat Pills */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {days > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/90 border border-black/10 text-gray-900">
+                      <Droplets className="w-3 h-3 text-rose-600 shrink-0" />
+                      <span>{days} Continuous Day{days === 1 ? '' : 's'}</span>
+                    </span>
+                  )}
+                  {pours > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/90 border border-black/10 text-gray-900">
+                      <span>{pours} Consecutive Pour{pours === 1 ? '' : 's'}</span>
+                    </span>
+                  )}
+                  {avgSnf != null && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/90 border border-black/10 text-gray-900">
+                      <span>Avg SNF: {Number(avgSnf).toFixed(1)}%</span>
+                    </span>
+                  )}
+                  {yieldDrop && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 border border-rose-300 text-rose-900">
+                      <TrendingDown className="w-3 h-3 text-rose-700 shrink-0" />
+                      <span>Yield -{yieldDropPct.toFixed(1)}%</span>
+                    </span>
+                  )}
+                  {missedRs > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/90 border border-rose-200 text-rose-800">
+                      <span>Missed: ₹{Number.isInteger(missedRs) ? missedRs.toLocaleString('en-IN') : missedRs.toFixed(2)}</span>
+                    </span>
+                  )}
+                </div>
+
+                {/* Collapsible Health Check & Supplement Plan */}
+                {(healthChecks.length > 0 || nutritionPlan.length > 0) && (
+                  <div className="pt-1 border-t border-black/10">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleMarkSnfRead()
+                        setSnfDetailsExpanded(prev => !prev)
+                      }}
+                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/80 hover:bg-white text-[11px] font-bold text-gray-900 border border-black/10 transition-colors"
+                    >
+                      <span>View Health Check &amp; Supplement Plan</span>
+                      {snfDetailsExpanded ? (
+                        <ChevronUp className="w-3.5 h-3.5 text-gray-600" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 text-gray-600" />
+                      )}
+                    </button>
+
+                    <div
+                      className={`grid transition-all duration-200 ease-in-out ${
+                        snfDetailsExpanded ? 'grid-rows-[1fr] opacity-100 mt-2.5' : 'grid-rows-[0fr] opacity-0'
+                      }`}
+                    >
+                      <div className="overflow-hidden space-y-2.5">
+                        {healthChecks.length > 0 && (
+                          <div className="bg-white/95 border border-black/10 rounded-xl p-2.5 space-y-1.5">
+                            <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-gray-900">
+                              <Stethoscope className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                              <span>Cattle Health Check</span>
+                            </div>
+                            <ul className="space-y-1.5">
+                              {healthChecks.map((check, idx) => (
+                                <li
+                                  key={`snf-chk-${idx}`}
+                                  className="flex items-start gap-1.5 text-[11px] text-gray-800 leading-snug"
+                                >
+                                  <ClipboardCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                                  <span>{typeof check === 'string' ? check : check?.title || check?.detail || ''}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        {nutritionPlan.length > 0 && (
+                          <div className="bg-white/95 border border-black/10 rounded-xl p-2.5 space-y-1.5">
+                            <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-gray-900">
+                              <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                              <span>Nutrients &amp; Supplements Plan</span>
+                            </div>
+                            <div className="space-y-1.5">
+                              {nutritionPlan.map((item, idx) => (
+                                <div
+                                  key={`snf-nut-${idx}-${item?.nutrient || idx}`}
+                                  className="rounded-lg bg-emerald-50/70 border border-emerald-200 px-2.5 py-1.5 text-[11px]"
+                                >
+                                  <div className="font-extrabold text-emerald-950">
+                                    {idx + 1}. {item?.nutrient}
+                                  </div>
+                                  <div className="text-gray-800 mt-0.5 leading-snug">
+                                    {item?.supplements}
+                                  </div>
+                                  {item?.dosage_hint && (
+                                    <div className="inline-flex items-center mt-1 px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-[10px] font-bold text-emerald-800">
+                                      {item.dosage_hint}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          })()}
+
+          {activeCategory === 'dairy_health' ? (
+            !dairySnfAlert?.active && (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-6 text-center space-y-2">
+                <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
+                <p className="text-sm font-bold text-emerald-950">No Active Dairy SNF Alerts</p>
+                <p className="text-xs text-emerald-800">
+                  Your recent milk pours meet the 8.5% SNF threshold for Ksheera Dhare incentive.
+                </p>
+              </div>
+            )
+          ) : (
+            <>
+              {/* Active Cow & Livestock Insurance Subsidy & Renewal Alert Banner */}
+              {(activeCategory === 'cow_insurance' || schemes.some(s => s.category === 'cow_insurance')) && (
             <div className="rounded-2xl border-2 border-orange-300 bg-gradient-to-br from-orange-50 to-amber-50 p-3.5 shadow-xs space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-orange-200 text-orange-950 uppercase tracking-wide">
@@ -1088,6 +1372,8 @@ export default function NotificationDrawer({
                   )}
                 </div>
               )}
+            </>
+          )}
             </>
           )}
         </div>

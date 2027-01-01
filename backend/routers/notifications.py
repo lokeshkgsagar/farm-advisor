@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from database import get_db, utc_now
 from eligibility_engine import compute_window_status_detail
 import models
+from routers import dairy
 from routers.auth import get_current_user
 
 router = APIRouter(prefix="/api/notifications", tags=["notifications"])
@@ -33,6 +34,97 @@ _DEFAULT_CHECKLIST_DOCS = [
 
 class ChecklistToggleRequest(BaseModel):
     is_completed: bool
+
+
+def _get_farmer_snf_health_alert(
+    db: Session,
+    current_user: Optional[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """
+    Compute the logged-in farmer's active Ksheera Dhare incentive summary + SNF/yield health alert
+    by reusing the dairy passbook analytics engine. Returns None for non-farmers or farmers with no pours.
+    """
+    try:
+        if not current_user or current_user.get("role") != "farmer":
+            return None
+
+        farmer_id = (current_user.get("linked_entity_id") or "").strip()
+        if not farmer_id:
+            phone = (current_user.get("phone_number") or "").strip()
+            uid = current_user.get("id")
+            member = None
+            if phone:
+                member = (
+                    db.query(models.DairyMember)
+                    .filter(models.DairyMember.phone_number == phone)
+                    .first()
+                )
+            if not member and uid is not None:
+                uid_candidates = [str(uid)]
+                if phone:
+                    uid_candidates.append(f"user_{phone}")
+                member = (
+                    db.query(models.DairyMember)
+                    .filter(models.DairyMember.user_id.in_(uid_candidates))
+                    .first()
+                )
+            if member and member.farmer_id:
+                farmer_id = member.farmer_id.strip()
+
+        if not farmer_id:
+            return None
+
+        analytics = dairy._compute_member_advisory_and_incentive(db, farmer_id)
+        health_advisory = (analytics or {}).get("health_advisory") or {}
+        if not health_advisory.get("days_analyzed"):
+            return None
+
+        incentive_summary = analytics.get("incentive_summary") or {}
+        snf_alert = analytics.get("snf_health_alert") or {}
+
+        has_mtd_pours = (
+            float(incentive_summary.get("eligible_litres") or 0.0) > 0
+            or float(incentive_summary.get("low_snf_litres") or 0.0) > 0
+        )
+        last_30d = incentive_summary.get("last_30_days") or {}
+        missed_incentive = (
+            float(incentive_summary.get("missed_incentive_rs") or 0.0)
+            if has_mtd_pours
+            else float(last_30d.get("missed_incentive_rs") or 0.0)
+        )
+        low_snf_pours = (
+            int(incentive_summary.get("low_snf_pour_count") or 0)
+            if has_mtd_pours
+            else int(last_30d.get("low_snf_pour_count") or 0)
+        )
+
+        return {
+            "farmer_id": farmer_id,
+            "active": bool(snf_alert.get("active", False)),
+            "severity": snf_alert.get("severity", "none"),
+            "missed_incentive": round(missed_incentive, 2),
+            "missed_incentive_rs": round(missed_incentive, 2),
+            "earned_incentive_rs": float(incentive_summary.get("earned_incentive_rs") or 0.0),
+            "low_snf_pours": low_snf_pours,
+            "low_snf_pour_count": low_snf_pours,
+            "low_snf_litres": float(incentive_summary.get("low_snf_litres") or 0.0),
+            "eligible_litres": float(incentive_summary.get("eligible_litres") or 0.0),
+            "projected_monthly_missed_rs": float(incentive_summary.get("projected_monthly_missed_rs") or 0.0),
+            "threshold_snf_pct": float(incentive_summary.get("threshold_snf_pct") or 8.5),
+            "rate_per_litre_rs": float(incentive_summary.get("rate_per_litre_rs") or 5.0),
+            "consecutive_low_snf_days": int(snf_alert.get("consecutive_low_snf_days") or 0),
+            "consecutive_low_snf_pours": int(snf_alert.get("consecutive_low_snf_pours") or 0),
+            "streak_avg_snf": snf_alert.get("streak_avg_snf"),
+            "yield_drop_detected": bool(snf_alert.get("yield_drop_detected", False)),
+            "yield_drop_pct": float(snf_alert.get("yield_drop_pct") or 0.0),
+            "latest_yield_litres": snf_alert.get("latest_yield_litres"),
+            "baseline_yield_litres": snf_alert.get("baseline_yield_litres"),
+            "headline": snf_alert.get("headline"),
+            "health_checks": list(snf_alert.get("health_checks") or []),
+            "nutrition_plan": list(snf_alert.get("nutrition_plan") or []),
+        }
+    except Exception:
+        return None
 
 
 @router.get("")
@@ -141,22 +233,29 @@ def get_notifications(
             "doc_progress_pct": doc_progress_pct,
         })
 
+    dairy_snf_alert = _get_farmer_snf_health_alert(db, current_user)
     unread_count = db.query(models.Notification).filter(models.Notification.is_read == False).count()
+    if dairy_snf_alert and dairy_snf_alert.get("active"):
+        unread_count += 1
 
     return {
         "unread_count": unread_count,
         "total": len(result),
         "notifications": result,
+        "dairy_snf_alert": dairy_snf_alert,
     }
 
 
 @router.get("/unread-count")
 def get_unread_count(
     db: Session = Depends(get_db),
-    _current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     """Quick lookup for header bell badge."""
     count = db.query(models.Notification).filter(models.Notification.is_read == False).count()
+    dairy_snf_alert = _get_farmer_snf_health_alert(db, current_user)
+    if dairy_snf_alert and dairy_snf_alert.get("active"):
+        count += 1
     return {"unread_count": count}
 
 

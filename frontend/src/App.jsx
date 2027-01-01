@@ -103,6 +103,7 @@ function AppContent() {
   const [marketViewAllNonce, setMarketViewAllNonce] = useState(0)
   const [voiceQueryTrigger, setVoiceQueryTrigger] = useState(null)
   const [isNotificationOpen, setIsNotificationOpen] = useState(false)
+  const [notificationInitialCategory, setNotificationInitialCategory] = useState(null)
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0)
   const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false)
   const [farmerProfile, setFarmerProfile] = useState(null)
@@ -134,6 +135,19 @@ function AppContent() {
   const effectivePortalRole = isAdminSession ? adminInspectPortal : portalRole
   const isFarmerPortal = isFarmerPortalRole(effectivePortalRole)
   const isPartnerPortal = isPartnerPortalRole(effectivePortalRole)
+
+  // Listen for cross-component requests to open the Notification Drawer (e.g. Dairy SNF pill)
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const handleOpenNotifications = (event) => {
+      if (isPartnerPortal) return
+      const requestedCategory = event?.detail?.category || null
+      setNotificationInitialCategory(requestedCategory)
+      setIsNotificationOpen(true)
+    }
+    window.addEventListener('farmAdvisor:openNotifications', handleOpenNotifications)
+    return () => window.removeEventListener('farmAdvisor:openNotifications', handleOpenNotifications)
+  }, [isPartnerPortal])
 
   // Reset admin portal inspector to Admin Overview whenever an admin signs in
   useEffect(() => {
@@ -400,7 +414,10 @@ function AppContent() {
       onLogout={() => logout('')}
       unreadNotificationsCount={unreadNotificationsCount}
       onOpenNotifications={() => {
-        if (!isPartnerPortal) setIsNotificationOpen(true)
+        if (!isPartnerPortal) {
+          setNotificationInitialCategory(null)
+          setIsNotificationOpen(true)
+        }
       }}
       onOpenLandModal={() => {
         if (isFarmerPortal) setIsLandModalOpen(true)
@@ -475,7 +492,11 @@ function AppContent() {
         <Suspense fallback={null}>
           <NotificationDrawer
             isOpen={isNotificationOpen}
-            onClose={() => setIsNotificationOpen(false)}
+            initialCategory={notificationInitialCategory}
+            onClose={() => {
+              setIsNotificationOpen(false)
+              setNotificationInitialCategory(null)
+            }}
             onUnreadCountChange={setUnreadNotificationsCount}
             farmerId={farmerProfileUserId}
             farmerProfile={farmerProfile}
