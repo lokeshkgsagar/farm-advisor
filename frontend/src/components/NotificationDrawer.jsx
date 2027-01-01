@@ -541,7 +541,10 @@ export default function NotificationDrawer({
       `My cow's milk SNF has been low (avg ${avgSnf}) for ${days > 0 ? `${days} continuous days` : `${pours} consecutive pours`}.` +
       `${yieldText}${missedText}` +
       `${supplementNames ? ` Recommend practical health checks and dosage for ${supplementNames}.` : ' What cattle health checks and supplements should I start to recover SNF and milk yield?'}`
-    window.dispatchEvent(new CustomEvent('farmAdvisor:voiceQuery', { detail: { prompt } }))
+    if (onClose) onClose()
+    window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('farmAdvisor:voiceQuery', { detail: { prompt } }))
+    }, 0)
   }
 
   const visibleSchemes = useMemo(() => {

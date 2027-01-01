@@ -149,6 +149,17 @@ function AppContent() {
     return () => window.removeEventListener('farmAdvisor:openNotifications', handleOpenNotifications)
   }, [isPartnerPortal])
 
+  // Close NotificationDrawer whenever any modal/drawer triggers a voice query
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const handleVoiceQueryHandoff = () => {
+      setIsNotificationOpen(false)
+      setNotificationInitialCategory(null)
+    }
+    window.addEventListener('farmAdvisor:voiceQuery', handleVoiceQueryHandoff)
+    return () => window.removeEventListener('farmAdvisor:voiceQuery', handleVoiceQueryHandoff)
+  }, [])
+
   // Reset admin portal inspector to Admin Overview whenever an admin signs in
   useEffect(() => {
     if (isAdminSession) {

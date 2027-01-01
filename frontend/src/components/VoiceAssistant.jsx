@@ -343,6 +343,9 @@ export default function VoiceAssistant({ initialQuery = null, initialTrigger = n
         activeCropContextRef.current = ctx
         setExpanded(true)
         submitTextInternal(prompt, lang, false, ctx, false)
+        window.requestAnimationFrame(() => {
+          bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+        })
       }
     }
     window.addEventListener('farmAdvisor:voiceQuery', handleVoiceEvent)
@@ -446,8 +449,9 @@ export default function VoiceAssistant({ initialQuery = null, initialTrigger = n
   }, [])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [conversation, loading])
+    if (!expanded) return
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [conversation, loading, expanded])
 
   // ─── Core: submit text query ────────────────────────────────────────────────
   const submitTextInternal = async (
