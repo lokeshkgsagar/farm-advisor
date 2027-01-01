@@ -411,3 +411,151 @@ def test_sms_outbox_missed_incentive_and_health_alert_deduplication(dairy_env):
         assert len(receipt_rows) == 2
     finally:
         db.close()
+
+
+def test_snf_health_alert_3_continuous_days_critical(dairy_env):
+    """
+    5a. 3 continuous calendar days with SNF < 8.5% -> severity == 'critical'
+        and consecutive_low_snf_days == 3, wired into Passbook API.
+    """
+    client, SessionMaker = dairy_env
+
+    pours_3d_low_snf = [
+        {"id": 1, "pour_date": "2026-12-10", "shift": "AM", "litres": 12.0, "fat_pct": 4.4, "snf_pct": 8.7},
+        {"id": 2, "pour_date": "2026-12-11", "shift": "AM", "litres": 11.8, "fat_pct": 4.2, "snf_pct": 8.4},
+        {"id": 3, "pour_date": "2026-12-12", "shift": "AM", "litres": 11.5, "fat_pct": 4.1, "snf_pct": 8.3},
+        {"id": 4, "pour_date": "2026-12-13", "shift": "AM", "litres": 11.2, "fat_pct": 4.0, "snf_pct": 8.2},
+    ]
+
+    summary = compute_incentive_summary(pours_3d_low_snf, reference_date=date(2026, 12, 13))
+    alert = summary["snf_health_alert"]
+    assert alert["active"] is True
+    assert alert["severity"] == "critical"
+    assert alert["consecutive_low_snf_days"] == 3
+    assert alert["consecutive_low_snf_pours"] == 3
+    assert alert["streak_avg_snf"] == 8.3
+    assert "3 continuous days" in alert["headline"]
+    assert "8.3%" in alert["headline"]
+    assert len(alert["health_checks"]) >= 3
+    assert len(alert["nutrition_plan"]) == 4
+
+    # 2 continuous days without >=4 pour yield drop triggers 'warning'
+    summary_2d = compute_incentive_summary(pours_3d_low_snf[:3], reference_date=date(2026, 12, 12))
+    assert summary_2d["snf_health_alert"]["active"] is True
+    assert summary_2d["snf_health_alert"]["severity"] == "warning"
+    assert summary_2d["snf_health_alert"]["consecutive_low_snf_days"] == 2
+
+    # Verify Passbook endpoint exposes snf_health_alert both inside incentive_summary and top-level
+    db = SessionMaker()
+    try:
+        for p in pours_3d_low_snf:
+            db.add(
+                models.DairyCollectionLog(
+                    collection_date=p["pour_date"],
+                    shift=p["shift"],
+                    farmer_id="DCS-401",
+                    society_code="DCS-KA-101",
+                    litres=p["litres"],
+                    fat_pct=p["fat_pct"],
+                    snf_pct=p["snf_pct"],
+                    base_rate=40.0,
+                    state_incentive=5.0 if p["snf_pct"] >= 8.5 else 0.0,
+                    total_amount=round(p["litres"] * 40.0, 2),
+                    is_locked=True,
+                )
+            )
+        db.commit()
+    finally:
+        db.close()
+
+    resp = client.get("/api/dairy/passbook/DCS-401")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["incentive_summary"]["earned_incentive_rs"] == 60.0
+    assert body["incentive_summary"]["missed_incentive_rs"] > 0
+    assert body["snf_health_alert"]["active"] is True
+    assert body["snf_health_alert"]["severity"] == "critical"
+    assert body["snf_health_alert"]["consecutive_low_snf_days"] == 3
+    assert body["incentive_summary"]["snf_health_alert"] == body["snf_health_alert"]
+
+
+def test_snf_health_alert_6_same_day_pours_with_yield_drop():
+    """
+    5b. 6 consecutive same-day pours at 8.3% SNF with yield dropping from 12.0 L to 9.4 L ->
+        consecutive_low_snf_pours == 6, yield_drop_detected == True, severity == 'critical',
+        and populated health_checks + nutrition_plan.
+    """
+    same_day_pours = [
+        {"id": 1, "pour_date": "2026-12-13", "shift": "AM", "litres": 12.0, "fat_pct": 4.2, "snf_pct": 8.3},
+        {"id": 2, "pour_date": "2026-12-13", "shift": "PM", "litres": 11.4, "fat_pct": 4.2, "snf_pct": 8.3},
+        {"id": 3, "pour_date": "2026-12-13", "shift": "AM", "litres": 10.9, "fat_pct": 4.1, "snf_pct": 8.3},
+        {"id": 4, "pour_date": "2026-12-13", "shift": "PM", "litres": 10.3, "fat_pct": 4.1, "snf_pct": 8.3},
+        {"id": 5, "pour_date": "2026-12-13", "shift": "AM", "litres": 9.8, "fat_pct": 4.0, "snf_pct": 8.3},
+        {"id": 6, "pour_date": "2026-12-13", "shift": "PM", "litres": 9.4, "fat_pct": 4.0, "snf_pct": 8.3},
+    ]
+
+    summary = compute_incentive_summary(same_day_pours, reference_date=date(2026, 12, 13))
+    alert = summary["snf_health_alert"]
+
+    assert alert["active"] is True
+    assert alert["severity"] == "critical"
+    assert alert["consecutive_low_snf_days"] == 1
+    assert alert["consecutive_low_snf_pours"] == 6
+    assert alert["streak_avg_snf"] == 8.3
+    assert alert["yield_drop_detected"] is True
+    assert alert["baseline_yield_litres"] == 12.0
+    assert alert["latest_yield_litres"] == 9.4
+    assert alert["yield_drop_pct"] == 21.7
+    assert "6 consecutive pours" in alert["headline"]
+    assert "21.7%" in alert["headline"]
+
+    # Health checks cover CMT/mastitis, deworming, heat stress/water, and vet 1962
+    checks_blob = " ".join(alert["health_checks"]).lower()
+    assert len(alert["health_checks"]) == 4
+    assert "mastitis" in checks_blob and "cmt" in checks_blob
+    assert "deworming" in checks_blob
+    assert "water" in checks_blob
+    assert "1962" in checks_blob
+
+    # Nutrition plan covers 4 structured Indian/Karnataka dairy supplement items
+    plan = alert["nutrition_plan"]
+    assert len(plan) == 4
+    for item in plan:
+        assert {"nutrient", "supplements", "dosage_hint"} <= set(item.keys())
+        assert item["nutrient"] and item["supplements"] and item["dosage_hint"]
+    nutrients_blob = " ".join(item["nutrient"].lower() for item in plan)
+    supplements_blob = " ".join(item["supplements"].lower() for item in plan)
+    assert "energy" in nutrients_blob
+    assert "protein" in nutrients_blob
+    assert "mineral" in nutrients_blob
+    assert "rumen buffer" in nutrients_blob
+    assert "samvriddhi" in supplements_blob
+    assert "nandini" in supplements_blob
+
+
+def test_snf_health_alert_normal_pours_inactive():
+    """
+    5c. Normal pours (SNF >= 8.5%) -> snf_health_alert['active'] == False.
+    Also verifies 2-shift/day AM (12L) vs PM (8L) does not trigger false yield_drop_detected.
+    """
+    normal_pours = [
+        {"id": 1, "pour_date": "2026-12-11", "shift": "AM", "litres": 12.0, "fat_pct": 4.4, "snf_pct": 8.6},
+        {"id": 2, "pour_date": "2026-12-11", "shift": "PM", "litres": 8.0, "fat_pct": 4.5, "snf_pct": 8.7},
+        {"id": 3, "pour_date": "2026-12-12", "shift": "AM", "litres": 12.0, "fat_pct": 4.4, "snf_pct": 8.5},
+        {"id": 4, "pour_date": "2026-12-12", "shift": "PM", "litres": 8.0, "fat_pct": 4.5, "snf_pct": 8.6},
+        {"id": 5, "pour_date": "2026-12-13", "shift": "AM", "litres": 12.0, "fat_pct": 4.4, "snf_pct": 8.6},
+        {"id": 6, "pour_date": "2026-12-13", "shift": "PM", "litres": 8.0, "fat_pct": 4.5, "snf_pct": 8.7},
+    ]
+
+    summary = compute_incentive_summary(normal_pours, reference_date=date(2026, 12, 13))
+    alert = summary["snf_health_alert"]
+    assert alert["active"] is False
+    assert alert["severity"] == "none"
+    assert alert["consecutive_low_snf_days"] == 0
+    assert alert["consecutive_low_snf_pours"] == 0
+    assert alert["streak_avg_snf"] is None
+    assert alert["yield_drop_detected"] is False
+    assert alert["health_checks"] == []
+    assert alert["nutrition_plan"] == []
+    assert summary["missed_incentive_rs"] == 0.0
+    assert summary["earned_incentive_rs"] == 300.0

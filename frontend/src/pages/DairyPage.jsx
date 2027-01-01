@@ -616,6 +616,8 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
           {/* Ksheera Dhare Incentive Tracker Card */}
           <KsheeraDhareIncentiveCard
             incentiveSummary={incentiveSummary}
+            snfHealthAlert={incentiveSummary?.snf_health_alert || null}
+            pours={passbookLogs}
             lang={lang}
           />
 

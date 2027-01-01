@@ -2601,6 +2601,7 @@ def get_member_monthly_history(
         "pour_count": len(serialized_pours),
         "health_advisory": analytics["health_advisory"],
         "incentive_summary": analytics["incentive_summary"],
+        "snf_health_alert": analytics["snf_health_alert"],
     }
 
 
@@ -3330,6 +3331,7 @@ def _build_pours_payload(
         "unsettled_count": len(unsettled_logs),
         "health_advisory": analytics["health_advisory"],
         "incentive_summary": analytics["incentive_summary"],
+        "snf_health_alert": analytics["snf_health_alert"],
     }
 
 

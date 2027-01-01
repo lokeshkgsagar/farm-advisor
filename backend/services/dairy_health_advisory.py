@@ -21,6 +21,7 @@ KSHEERA_DHARE_RATE_PER_LITRE: float = 5.0
 MIN_INCENTIVE_SNF: float = 8.5
 SNF_DROP_TOLERANCE: float = 0.05
 YIELD_DROP_TOLERANCE: float = 0.2
+YIELD_DROP_PCT_THRESHOLD: float = 10.0
 
 
 def _today_ist() -> date:
@@ -52,9 +53,15 @@ def _extract_verified_pour(record: Any) -> Optional[Dict[str, Any]]:
     raw_date = _get_field(record, "pour_date", "collection_date")
     if not raw_date:
         return None
-    pour_date = str(raw_date).strip()[:10]
+    raw_date_str = str(raw_date).strip()
+    pour_date = raw_date_str[:10]
     if len(pour_date) != 10:
         return None
+
+    raw_ts = _get_field(record, "poured_at", "timestamp", default=None)
+    if raw_ts is None and len(raw_date_str) > 10:
+        raw_ts = raw_date_str
+    raw_ts_str = str(raw_ts).strip() if raw_ts is not None else ""
 
     raw_shift = str(_get_field(record, "shift", default="AM") or "AM").strip().upper()
     shift = raw_shift if raw_shift in ("AM", "PM") else raw_shift
@@ -73,6 +80,7 @@ def _extract_verified_pour(record: Any) -> Optional[Dict[str, Any]]:
         "litres": round(litres, 4),
         "snf_pct": round(snf_pct, 4),
         "fat_pct": round(fat_pct, 4),
+        "_raw_ts": raw_ts_str,
     }
 
 
@@ -85,20 +93,40 @@ def _shift_sort_key(shift: str) -> int:
 
 
 def normalize_and_sort_pours(pours: Sequence[Any]) -> List[Dict[str, Any]]:
-    """Filter verified pours and order chronologically by pour_date and shift."""
-    normalized: List[Dict[str, Any]] = []
-    for item in pours or ():
+    """Filter verified pours and order chronologically by pour_date and intra-day sequence."""
+    by_date: Dict[str, List[Dict[str, Any]]] = {}
+    for seq_idx, item in enumerate(pours or ()):
         extracted = _extract_verified_pour(item)
         if extracted is not None:
-            normalized.append(extracted)
-    normalized.sort(
-        key=lambda p: (
-            p["pour_date"],
-            _shift_sort_key(p["shift"]),
-            int(p["id"]) if p.get("id") is not None else 0,
-        )
-    )
-    return normalized
+            extracted["_seq_idx"] = seq_idx
+            by_date.setdefault(extracted["pour_date"], []).append(extracted)
+
+    ordered: List[Dict[str, Any]] = []
+    for pour_date in sorted(by_date.keys()):
+        day_pours = by_date[pour_date]
+        distinct_shifts = {p["shift"] for p in day_pours}
+        has_explicit_ts = any(p["_raw_ts"] for p in day_pours)
+        if len(day_pours) <= 2 and len(distinct_shifts) == len(day_pours) and not has_explicit_ts:
+            day_pours.sort(
+                key=lambda p: (
+                    _shift_sort_key(p["shift"]),
+                    int(p["id"]) if p.get("id") is not None else p["_seq_idx"],
+                    p["_seq_idx"],
+                )
+            )
+        else:
+            day_pours.sort(
+                key=lambda p: (
+                    p["_raw_ts"],
+                    int(p["id"]) if p.get("id") is not None else p["_seq_idx"],
+                    p["_seq_idx"],
+                )
+            )
+        for p in day_pours:
+            p.pop("_raw_ts", None)
+            p.pop("_seq_idx", None)
+            ordered.append(p)
+    return ordered
 
 
 def aggregate_daily_pours(pours: Sequence[Any]) -> List[Dict[str, Any]]:
@@ -453,13 +481,280 @@ def _summarize_incentive_window(window_pours: List[Dict[str, Any]]) -> Dict[str,
     }
 
 
+def _format_pct(val: Optional[float]) -> str:
+    if val is None:
+        return "0.0"
+    if round(val, 1) == round(val, 2):
+        return f"{val:.1f}"
+    return f"{val:.2f}"
+
+
+def _build_snf_health_checks() -> List[str]:
+    return [
+        "Subclinical mastitis & udder check: Perform a California Mastitis Test (CMT) on all 4 quarters and check for watery, clotted, or salty milk.",
+        "Deworming status: Verify internal parasite / liver fluke deworming was completed within the last 90 days.",
+        "Heat stress & water intake: Ensure cool, clean drinking water ad-libitum (70–90 L/day), shade, and shed ventilation to prevent feed-intake drops.",
+        "Veterinary consultation: Call Pashu Sanjeevini Helpline 1962 or your local vet promptly if SNF stays below 8.5% for 3+ continuous days or yield keeps falling.",
+    ]
+
+
+def _build_snf_nutrition_plan() -> List[Dict[str, str]]:
+    return [
+        {
+            "nutrient": "Energy (TDN)",
+            "supplements": "Crushed maize grain + balanced compound cattle feed (e.g., KMF Nandini Gold / Bypass feed)",
+            "dosage_hint": "1–1.5 kg crushed maize/day + 400 g compound feed per litre of milk",
+        },
+        {
+            "nutrient": "Protein (Bypass Protein & DCP)",
+            "supplements": "NDDB Samvriddhi SNF booster, bypass protein feed, cottonseed/groundnut oilcake + green leguminous fodder (Lucerne / Berseem)",
+            "dosage_hint": "250 g/day Samvriddhi or 0.5–1 kg oilcake",
+        },
+        {
+            "nutrient": "Minerals & Vitamins",
+            "supplements": "Area-Specific Mineral Mixture (ASMM, e.g., KMF Nandini Mineral Mixture / chelated Ca, P, Zn, Cu, Vit D3) + UMMB (Urea-Molasses-Mineral Block) lick",
+            "dosage_hint": "50 g/day mineral mix",
+        },
+        {
+            "nutrient": "Rumen Buffer & Probiotics",
+            "supplements": "Yeast culture / probiotics + Sodium Bicarbonate buffer (under vet advice)",
+            "dosage_hint": "10–20 g yeast + 50 g soda bicarb/day for rumen pH & SNF recovery",
+        },
+    ]
+
+
+def compute_snf_health_alert(
+    pours: Sequence[Any],
+    mtd_low_snf_count: Optional[int] = None,
+    last_30d_low_snf_count: Optional[int] = None,
+    mtd_total_count: Optional[int] = None,
+    last_30d_total_count: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Analyze verified pours chronologically (latest first) for continuous low-SNF days,
+    consecutive low-SNF pours, and milk yield drops (>= 10%), returning a structured
+    cattle health check + nutrient/supplement plan payload.
+    """
+    verified = normalize_and_sort_pours(pours)
+    if not verified:
+        return {
+            "active": False,
+            "severity": "none",
+            "consecutive_low_snf_days": 0,
+            "consecutive_low_snf_pours": 0,
+            "streak_avg_snf": None,
+            "yield_drop_detected": False,
+            "yield_drop_pct": 0.0,
+            "latest_yield_litres": None,
+            "baseline_yield_litres": None,
+            "headline": None,
+            "health_checks": [],
+            "nutrition_plan": [],
+        }
+
+    pours_latest_first = list(reversed(verified))
+
+    # a) consecutive_low_snf_days (from latest calendar day backward)
+    by_date: Dict[str, List[Dict[str, Any]]] = {}
+    for p in verified:
+        by_date.setdefault(p["pour_date"], []).append(p)
+
+    consecutive_low_snf_days = 0
+    prev_day_obj: Optional[date] = None
+    for day_str in sorted(by_date.keys(), reverse=True):
+        try:
+            curr_day_obj = date.fromisoformat(day_str)
+        except ValueError:
+            break
+        if prev_day_obj is not None and (prev_day_obj - curr_day_obj).days != 1:
+            break
+        day_pours = by_date[day_str]
+        total_litres = sum(p["litres"] for p in day_pours)
+        if total_litres > 0:
+            day_avg_snf = sum(p["litres"] * p["snf_pct"] for p in day_pours) / total_litres
+        else:
+            day_avg_snf = sum(p["snf_pct"] for p in day_pours) / len(day_pours)
+        day_latest_snf = day_pours[-1]["snf_pct"]
+        if day_avg_snf < MIN_INCENTIVE_SNF or day_latest_snf < MIN_INCENTIVE_SNF:
+            consecutive_low_snf_days += 1
+            prev_day_obj = curr_day_obj
+        else:
+            break
+
+    # b) consecutive_low_snf_pours + streak_avg_snf (from latest pour backward)
+    streak_rev: List[Dict[str, Any]] = []
+    for p in pours_latest_first:
+        if p["snf_pct"] < MIN_INCENTIVE_SNF:
+            streak_rev.append(p)
+        else:
+            break
+    consecutive_low_snf_pours = len(streak_rev)
+    streak_pours = list(reversed(streak_rev))
+    streak_avg_snf = (
+        round(sum(p["snf_pct"] for p in streak_pours) / len(streak_pours), 2)
+        if streak_pours
+        else None
+    )
+
+    # c) yield_drop_detected, yield_drop_pct, latest_yield_litres, baseline_yield_litres
+    latest_pour = verified[-1]
+    latest_yield_litres = round(float(latest_pour["litres"]), 2)
+    prior_before_streak = (
+        verified[: len(verified) - consecutive_low_snf_pours]
+        if consecutive_low_snf_pours > 0
+        else verified[:-1]
+    )
+
+    is_regular_two_shift = (
+        len(by_date) >= 2
+        and all(len(dp) <= 2 for dp in by_date.values())
+        and any(len({p["shift"] for p in dp}) >= 2 for dp in by_date.values())
+    )
+
+    if is_regular_two_shift:
+        latest_shift = latest_pour["shift"]
+        same_shift_prior = [p for p in prior_before_streak if p["shift"] == latest_shift]
+        normal_same_shift = [p for p in same_shift_prior if p["snf_pct"] >= MIN_INCENTIVE_SNF]
+        pool = normal_same_shift[-5:] if normal_same_shift else same_shift_prior[-5:]
+        if pool:
+            baseline_yield_litres = round(sum(p["litres"] for p in pool) / len(pool), 2)
+        else:
+            same_shift_streak = [p for p in streak_pours if p["shift"] == latest_shift]
+            if len(same_shift_streak) >= 2:
+                baseline_yield_litres = round(float(same_shift_streak[0]["litres"]), 2)
+            else:
+                same_shift_all = [p for p in verified if p["shift"] == latest_shift]
+                baseline_yield_litres = (
+                    round(float(same_shift_all[0]["litres"]), 2)
+                    if len(same_shift_all) >= 2
+                    else latest_yield_litres
+                )
+    else:
+        normal_prior = [p for p in prior_before_streak if p["snf_pct"] >= MIN_INCENTIVE_SNF]
+        pool = normal_prior[-5:] if normal_prior else prior_before_streak[-5:]
+        if pool:
+            baseline_yield_litres = round(sum(p["litres"] for p in pool) / len(pool), 2)
+        elif len(streak_pours) >= 2:
+            baseline_yield_litres = round(float(streak_pours[0]["litres"]), 2)
+        elif len(verified) >= 2:
+            baseline_yield_litres = round(float(verified[0]["litres"]), 2)
+        else:
+            baseline_yield_litres = latest_yield_litres
+
+    if baseline_yield_litres > 0 and latest_yield_litres < baseline_yield_litres:
+        yield_drop_pct = round(
+            ((baseline_yield_litres - latest_yield_litres) / baseline_yield_litres) * 100.0,
+            1,
+        )
+    else:
+        yield_drop_pct = 0.0
+    yield_drop_detected = yield_drop_pct >= YIELD_DROP_PCT_THRESHOLD
+
+    if mtd_total_count is not None or last_30d_total_count is not None:
+        has_window_pours = (mtd_total_count or 0) > 0 or (last_30d_total_count or 0) > 0
+        if has_window_pours:
+            low_snf_pours_count = max(mtd_low_snf_count or 0, last_30d_low_snf_count or 0)
+        else:
+            low_snf_pours_count = sum(1 for p in verified if p["snf_pct"] < MIN_INCENTIVE_SNF)
+    else:
+        low_snf_pours_count = sum(1 for p in verified if p["snf_pct"] < MIN_INCENTIVE_SNF)
+
+    active = bool(
+        consecutive_low_snf_days >= 2
+        or consecutive_low_snf_pours >= 3
+        or low_snf_pours_count > 0
+    )
+
+    if not active:
+        return {
+            "active": False,
+            "severity": "none",
+            "consecutive_low_snf_days": consecutive_low_snf_days,
+            "consecutive_low_snf_pours": consecutive_low_snf_pours,
+            "streak_avg_snf": streak_avg_snf,
+            "yield_drop_detected": yield_drop_detected,
+            "yield_drop_pct": yield_drop_pct,
+            "latest_yield_litres": latest_yield_litres,
+            "baseline_yield_litres": baseline_yield_litres,
+            "headline": f"All recent milk pours meet the {MIN_INCENTIVE_SNF:.1f}% SNF threshold for Ksheera Dhare incentive.",
+            "health_checks": [],
+            "nutrition_plan": [],
+        }
+
+    if consecutive_low_snf_days >= 3 or (consecutive_low_snf_pours >= 4 and yield_drop_detected):
+        severity = "critical"
+    elif consecutive_low_snf_days >= 2 or consecutive_low_snf_pours >= 3:
+        severity = "warning"
+    else:
+        severity = "info"
+
+    avg_str = _format_pct(streak_avg_snf)
+    if consecutive_low_snf_days >= 2 and yield_drop_detected:
+        headline = (
+            f"Alert: Your cow's milk SNF has been below {MIN_INCENTIVE_SNF:.1f}% for "
+            f"{consecutive_low_snf_days} continuous days (avg {avg_str}%) and milk yield dropped "
+            f"{yield_drop_pct:.1f}% ({baseline_yield_litres:.1f} L -> {latest_yield_litres:.1f} L) "
+            "— check cattle health and improve nutrition."
+        )
+    elif consecutive_low_snf_days >= 2:
+        headline = (
+            f"Alert: Your cow's milk SNF has been below {MIN_INCENTIVE_SNF:.1f}% for "
+            f"{consecutive_low_snf_days} continuous days (avg {avg_str}%) "
+            "— check cattle health and improve nutrition."
+        )
+    elif consecutive_low_snf_pours >= 2 and yield_drop_detected:
+        headline = (
+            f"Alert: Your cow's milk SNF has been below {MIN_INCENTIVE_SNF:.1f}% for "
+            f"{consecutive_low_snf_pours} consecutive pours (avg {avg_str}%) and milk yield dropped "
+            f"{yield_drop_pct:.1f}% ({baseline_yield_litres:.1f} L -> {latest_yield_litres:.1f} L)."
+        )
+    elif consecutive_low_snf_pours >= 2:
+        headline = (
+            f"Alert: Your cow's milk SNF has been below {MIN_INCENTIVE_SNF:.1f}% for "
+            f"{consecutive_low_snf_pours} consecutive pours (avg {avg_str}%) "
+            "— check cattle health and improve nutrition."
+        )
+    elif consecutive_low_snf_pours == 1 and yield_drop_detected:
+        headline = (
+            f"Notice: Latest milk pour SNF is below {MIN_INCENTIVE_SNF:.1f}% ({avg_str}%) "
+            f"and milk yield dropped {yield_drop_pct:.1f}% "
+            f"({baseline_yield_litres:.1f} L -> {latest_yield_litres:.1f} L) — check cattle health and nutrition."
+        )
+    elif consecutive_low_snf_pours == 1:
+        headline = (
+            f"Notice: Latest milk pour SNF is below {MIN_INCENTIVE_SNF:.1f}% ({avg_str}%) "
+            "— check cattle nutrition to protect Ksheera Dhare incentive."
+        )
+    else:
+        headline = (
+            f"Notice: {low_snf_pours_count} recent pour(s) fell below {MIN_INCENTIVE_SNF:.1f}% SNF "
+            "— maintain balanced nutrition and mineral mixture to sustain Ksheera Dhare eligibility."
+        )
+
+    return {
+        "active": True,
+        "severity": severity,
+        "consecutive_low_snf_days": consecutive_low_snf_days,
+        "consecutive_low_snf_pours": consecutive_low_snf_pours,
+        "streak_avg_snf": streak_avg_snf,
+        "yield_drop_detected": yield_drop_detected,
+        "yield_drop_pct": yield_drop_pct,
+        "latest_yield_litres": latest_yield_litres,
+        "baseline_yield_litres": baseline_yield_litres,
+        "headline": headline,
+        "health_checks": _build_snf_health_checks(),
+        "nutrition_plan": _build_snf_nutrition_plan(),
+    }
+
+
 def compute_incentive_summary(
     pours: Sequence[Any],
     reference_date: Optional[date] = None,
 ) -> Dict[str, Any]:
     """
     Compute Ksheera Dhare (₹5/L when SNF >= 8.5%) earned vs. missed incentives
-    for both current billing month (IST MTD) and last 30 days.
+    for both current billing month (IST MTD) and last 30 days, along with
+    continuous SNF & yield-drop health alert analytics.
     """
     ref_date = reference_date or _today_ist()
     month_prefix = ref_date.strftime("%Y-%m")
@@ -476,6 +771,14 @@ def compute_incentive_summary(
     last_30d_summary = _summarize_incentive_window(last_30d_pours)
     last_30d_summary["start_date"] = start_30d
     last_30d_summary["end_date"] = end_30d
+
+    snf_health_alert = compute_snf_health_alert(
+        verified,
+        mtd_low_snf_count=mtd_summary["low_snf_pour_count"],
+        last_30d_low_snf_count=last_30d_summary["low_snf_pour_count"],
+        mtd_total_count=len(mtd_pours),
+        last_30d_total_count=len(last_30d_pours),
+    )
 
     return {
         "threshold_snf_pct": MIN_INCENTIVE_SNF,
@@ -495,6 +798,7 @@ def compute_incentive_summary(
         if last_30d_summary["low_snf_pour_count"] > 0
         else mtd_summary["projected_monthly_missed_rs"],
         "low_snf_pour_ids": mtd_summary["low_snf_pour_ids"],
+        "snf_health_alert": snf_health_alert,
     }
 
 
@@ -502,8 +806,10 @@ def evaluate_member_dairy_analytics(
     pours: Sequence[Any],
     reference_date: Optional[date] = None,
 ) -> Dict[str, Any]:
-    """Compute both health_advisory and incentive_summary for a member's verified pours."""
+    """Compute health_advisory, incentive_summary, and snf_health_alert for a member's verified pours."""
+    incentive_summary = compute_incentive_summary(pours, reference_date=reference_date)
     return {
         "health_advisory": analyze_dairy_health(pours),
-        "incentive_summary": compute_incentive_summary(pours, reference_date=reference_date),
+        "incentive_summary": incentive_summary,
+        "snf_health_alert": incentive_summary["snf_health_alert"],
     }
