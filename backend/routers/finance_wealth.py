@@ -19,6 +19,11 @@ from sqlalchemy.orm import Session
 from database import get_db, utc_now
 import models
 from routers.auth import require_role
+from services.wealth_i18n import (
+    localize_allocate_response,
+    localize_invest_plan_response,
+    localize_pan_loans_response,
+)
 
 router = APIRouter(prefix="/wealth", tags=["finance-wealth"])
 
@@ -523,11 +528,13 @@ class AllocateRequest(BaseModel):
     harvest_reserve: float = Field(default=0.0, ge=0.0)
     other_reserve: float = Field(default=0.0, ge=0.0)
     life_commitments: Optional[List[str]] = None
+    language: Optional[str] = "en-IN"
 
 
 class PanLoansRequest(BaseModel):
     pan: str
     available_surplus: Optional[float] = Field(default=None, ge=0.0)
+    language: Optional[str] = "en-IN"
 
 
 class LoanCreateRequest(BaseModel):
@@ -549,6 +556,7 @@ class InvestPlanRequest(BaseModel):
     annual_surplus: Optional[float] = Field(default=None, ge=0.0)
     risk_profile: str = "moderate"
     commitments: List[str] = Field(default_factory=list)
+    language: Optional[str] = "en-IN"
 
 
 class CalculateReturnsRequest(BaseModel):
@@ -630,7 +638,7 @@ def allocate_surplus(
     # Always return matched ideas if affordable, otherwise show lowest-cost starter targets
     matched_business_ideas = affordable_ideas if affordable_ideas else stretch_ideas[:3]
 
-    return {
+    return localize_allocate_response({
         "profile_id": profile.id,
         "profit_source": "custom_input" if req.net_profit is not None else "live_finance_ledger",
         "net_profit": effective_net_profit,
@@ -649,7 +657,7 @@ def allocate_surplus(
         "stretch_business_ideas": stretch_ideas[:3] if affordable_ideas else stretch_ideas[3:6],
         "life_commitments": _parse_commitments(profile.life_commitments),
         "updated_at": profile.updated_at.isoformat() if profile.updated_at else None,
-    }
+    }, req.language or "en-IN")
 
 
 @router.post("/pan-loans")
@@ -708,7 +716,7 @@ def fetch_pan_loans(
 
     action_plan = _build_debt_avalanche_plan(active_loans, surplus_for_plan)
 
-    return {
+    return localize_pan_loans_response({
         "pan_masked": pan_masked,
         "seeded_demo_loans": seeded_now,
         "total_loans": len(loans),
@@ -718,7 +726,7 @@ def fetch_pan_loans(
         "upcoming_dues": upcoming_dues,
         "loans": [_serialize_loan(l) for l in loans],
         "action_plan": action_plan,
-    }
+    }, req.language or "en-IN")
 
 
 @router.post("/loans")
@@ -931,7 +939,7 @@ def generate_investment_plan(
                 "reason": f"Earmark a dedicated recurring transfer for '{comm}' so farm operating cashflow stays separated from personal milestone savings.",
             })
 
-    return {
+    return localize_invest_plan_response({
         "risk_profile": risk_key,
         "risk_label": risk_cfg["label"],
         "risk_summary": risk_cfg["summary"],
@@ -941,7 +949,7 @@ def generate_investment_plan(
         "annual_investment_budget": annual_budget,
         "allocations": allocations,
         "commitment_guidance": commitment_guidance,
-    }
+    }, req.language or "en-IN")
 
 
 @router.post("/calculate-returns")

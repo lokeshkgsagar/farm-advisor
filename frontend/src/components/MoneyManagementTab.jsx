@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import {
   PiggyBank, ShieldCheck, TrendingUp, CheckCircle2, AlertTriangle,
   Plus, Calculator, Landmark, Calendar, ArrowRight, Lock, Wallet,
@@ -29,7 +29,9 @@ const RISK_OPTIONS = [
 ]
 
 export default function MoneyManagementTab({ netFarmProfit, householdLivingExpenses = null }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
+  const shortLang = String(lang || 'en').split('-')[0].toLowerCase()
+  const prevLangRef = useRef(lang)
   const { showDemoControls } = useAuth()
 
   // ===========================================================================
@@ -81,6 +83,7 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
           next_cultivation_reserve: Number(reserves.next_cultivation_reserve) || 0,
           harvest_reserve: Number(reserves.harvest_reserve) || 0,
           other_reserve: Number(reserves.other_reserve) || 0,
+          language: lang,
         })
         .then((res) => {
           setAllocateResult(res.data)
@@ -89,7 +92,7 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
         .catch(() => setAllocateLoading(false))
     }, 250)
     return () => clearTimeout(timer)
-  }, [netProfitInput, reserves])
+  }, [netProfitInput, reserves, lang])
 
   const updateReserve = (field, rawVal) => {
     const num = Math.max(0, Number(rawVal) || 0)
@@ -138,6 +141,7 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
           surplusOverride != null
             ? surplusOverride
             : allocateResult?.investable_surplus,
+        language: lang,
       })
       .then((res) => {
         setPanData(res.data)
@@ -155,6 +159,14 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
       fetchPanLoans('ABCDE1234F')
     }
   }, [showDemoControls])
+
+  useEffect(() => {
+    if (prevLangRef.current === lang) return
+    prevLangRef.current = lang
+    if (panData && PAN_REGEX.test((panInput || '').trim().toUpperCase())) {
+      fetchPanLoans(panInput)
+    }
+  }, [lang])
 
   const handleCheckLoansSubmit = (e) => {
     e.preventDefault()
@@ -237,6 +249,7 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
           monthly_income: Number(monthlyIncome) || 0,
           risk_profile: riskProfile,
           commitments,
+          language: lang,
         })
         .then((res) => {
           setInvestPlan(res.data)
@@ -245,7 +258,7 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
         .catch(() => setInvestLoading(false))
     }, 200)
     return () => clearTimeout(timer)
-  }, [monthlyIncome, riskProfile, commitments])
+  }, [monthlyIncome, riskProfile, commitments, lang])
 
   // ===========================================================================
   // SECTION D: Future Returns Calculator
@@ -370,7 +383,9 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
             </div>
             {allocateResult?.surplus_tier && (
               <span className="text-[11px] text-emerald-100 font-medium mt-0.5">
-                {allocateResult.surplus_tier}
+                {shortLang !== 'en'
+                  ? allocateResult.localized_surplus_tier || allocateResult.surplus_tier
+                  : allocateResult.surplus_tier}
               </span>
             )}
             {allocateResult?.reserve_deficit > 0 && (
@@ -440,8 +455,8 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
-                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      {idea.category}
+                    <span className={`text-[10px] font-bold ${shortLang === 'en' ? 'uppercase ' : ''}px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200`}>
+                      {shortLang !== 'en' ? idea.localized_category || idea.category : idea.category}
                     </span>
                     <span
                       className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
@@ -457,10 +472,12 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
                   </div>
 
                   <h4 className="font-bold text-sm text-gray-900 leading-snug">
-                    {idea.name}
+                    {shortLang !== 'en' ? idea.localized_name || idea.name : idea.name}
                   </h4>
                   <p className="text-[11px] text-gray-600 leading-relaxed">
-                    {idea.description}
+                    {shortLang !== 'en'
+                      ? idea.localized_description || idea.description
+                      : idea.description}
                   </p>
                 </div>
 
@@ -487,15 +504,29 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
                         {t('wealth_payback')}
                       </span>
                       <span className="text-xs font-bold text-blue-700">
-                        {idea.payback_period}
+                        {shortLang !== 'en'
+                          ? idea.localized_payback_period || idea.payback_period
+                          : idea.payback_period}
                       </span>
                     </div>
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-gray-500">
                     <span>
-                      {t('wealth_risk_level')}: <strong className="text-gray-800">{idea.risk_level}</strong>
+                      {t('wealth_risk_level')}:{' '}
+                      <strong className="text-gray-800">
+                        {shortLang !== 'en'
+                          ? idea.localized_risk_level || idea.risk_level
+                          : idea.risk_level}
+                      </strong>
                     </span>
                   </div>
+                  {idea.subsidy_support && (
+                    <div className="text-[10px] text-emerald-700 font-medium leading-snug">
+                      {shortLang !== 'en'
+                        ? idea.localized_subsidy_support || idea.subsidy_support
+                        : idea.subsidy_support}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
@@ -548,7 +579,7 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
             <input
               type="text"
               maxLength={10}
-              placeholder={showDemoControls ? 'ABCDE1234F' : 'Enter 10-char PAN'}
+              placeholder={showDemoControls ? 'ABCDE1234F' : t('wealth_pan_placeholder', 'Enter 10-char PAN')}
               value={panInput}
               onChange={(e) => {
                 setPanError('')
@@ -617,9 +648,18 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Sparkles className="w-5 h-5 text-emerald-700 flex-shrink-0" />
-                    <h3 className="font-bold text-sm sm:text-base text-emerald-950">
-                      {t('wealth_smart_action_plan')}
-                    </h3>
+                    <div>
+                      <h3 className="font-bold text-sm sm:text-base text-emerald-950">
+                        {t('wealth_smart_action_plan')}
+                      </h3>
+                      {panData.action_plan.strategy && (
+                        <p className="text-[11px] font-semibold text-emerald-700">
+                          {shortLang !== 'en'
+                            ? panData.action_plan.localized_strategy || panData.action_plan.strategy
+                            : panData.action_plan.strategy}
+                        </p>
+                      )}
+                    </div>
                   </div>
                   {panData.action_plan.total_annual_interest_saved > 0 && (
                     <span className="self-start sm:self-center text-xs font-extrabold px-3 py-1 rounded-full bg-emerald-600 text-white">
@@ -630,7 +670,9 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
                 </div>
 
                 <p className="text-xs sm:text-sm font-semibold text-emerald-900 leading-relaxed">
-                  {panData.action_plan.summary_note}
+                  {shortLang !== 'en'
+                    ? panData.action_plan.localized_summary_note || panData.action_plan.summary_note
+                    : panData.action_plan.summary_note}
                 </p>
 
                 {panData.action_plan.payoff_steps?.length > 0 && (
@@ -643,7 +685,10 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
                         <div>
                           <div className="font-bold text-gray-900">{step.lender_name}</div>
                           <div className="text-[11px] text-gray-500">
-                            {step.interest_rate_annual}% · {step.action}
+                            {step.interest_rate_annual}% ·{' '}
+                            {shortLang !== 'en'
+                              ? step.localized_action || step.action
+                              : step.action}
                           </div>
                         </div>
                         <div className="text-right">
@@ -671,11 +716,19 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
                         key={idx}
                         className="bg-white border border-emerald-200 rounded-xl p-2.5 text-xs space-y-1"
                       >
-                        <div className="font-bold text-emerald-800">{alt.option}</div>
-                        <div className="text-[11px] font-semibold text-emerald-600">
-                          {alt.typical_range}
+                        <div className="font-bold text-emerald-800">
+                          {shortLang !== 'en' ? alt.localized_option || alt.option : alt.option}
                         </div>
-                        <p className="text-[11px] text-gray-600 leading-snug">{alt.best_for}</p>
+                        <div className="text-[11px] font-semibold text-emerald-600">
+                          {shortLang !== 'en'
+                            ? alt.localized_typical_range || alt.typical_range
+                            : alt.typical_range}
+                        </div>
+                        <p className="text-[11px] text-gray-600 leading-snug">
+                          {shortLang !== 'en'
+                            ? alt.localized_best_for || alt.best_for
+                            : alt.best_for}
+                        </p>
                       </div>
                     ))}
                   </div>
@@ -709,7 +762,7 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
                           ₹{Number(due.emi_amount).toLocaleString()}
                         </div>
                         <div className="text-[10px] text-gray-500">
-                          {due.interest_rate_annual}% p.a.
+                          {due.interest_rate_annual}% {t('wealth_per_annum_short', 'p.a.')}
                         </div>
                       </div>
                     </div>
@@ -774,7 +827,7 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
                             loan.interest_rate_annual >= 15 ? 'text-rose-600' : 'text-emerald-700'
                           }`}
                         >
-                          {loan.interest_rate_annual}% p.a.
+                          {loan.interest_rate_annual}% {t('wealth_per_annum_short', 'p.a.')}
                         </span>
                       </div>
                       <div>
@@ -911,8 +964,11 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
         ) : (
           investPlan && (
             <div className="space-y-4">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-gray-600">
-                {t('wealth_allocation_split')} · {investPlan.risk_label}
+              <h3 className={`text-xs font-bold ${shortLang === 'en' ? 'uppercase ' : ''}tracking-wider text-gray-600`}>
+                {t('wealth_allocation_split')} ·{' '}
+                {shortLang !== 'en'
+                  ? investPlan.localized_risk_label || investPlan.risk_label
+                  : investPlan.risk_label}
               </h3>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -923,9 +979,15 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <h4 className="font-bold text-sm text-gray-900">{alloc.category}</h4>
+                        <h4 className="font-bold text-sm text-gray-900">
+                          {shortLang !== 'en'
+                            ? alloc.localized_category || alloc.category
+                            : alloc.category}
+                        </h4>
                         <span className="text-[11px] font-semibold text-emerald-700">
-                          {alloc.expected_return_note}
+                          {shortLang !== 'en'
+                            ? alloc.localized_expected_return_note || alloc.expected_return_note
+                            : alloc.expected_return_note}
                         </span>
                       </div>
                       <span className="text-sm font-extrabold px-2.5 py-1 rounded-xl bg-emerald-600 text-white">
@@ -945,7 +1007,12 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
                     </div>
 
                     <ul className="space-y-1">
-                      {(alloc.instruments || []).map((inst, i) => (
+                      {(shortLang !== 'en' &&
+                      Array.isArray(alloc.localized_instruments) &&
+                      alloc.localized_instruments.length > 0
+                        ? alloc.localized_instruments
+                        : alloc.instruments || []
+                      ).map((inst, i) => (
                         <li
                           key={i}
                           className="flex items-start gap-1.5 text-[11px] text-gray-700"
@@ -957,7 +1024,9 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
                     </ul>
 
                     <p className="text-[11px] text-gray-600 leading-relaxed pt-1 border-t border-emerald-100">
-                      {alloc.rationale}
+                      {shortLang !== 'en'
+                        ? alloc.localized_rationale || alloc.rationale
+                        : alloc.rationale}
                     </p>
                   </div>
                 ))}
@@ -976,14 +1045,23 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
                         className="bg-gray-50 border border-gray-200 rounded-xl p-3.5 space-y-1.5"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-xs text-gray-900">{g.label}</span>
+                          <span className="font-bold text-xs text-gray-900">
+                            {shortLang !== 'en' ? g.localized_label || g.label : g.label}
+                          </span>
                           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                            {g.horizon}
+                            {shortLang !== 'en' ? g.localized_horizon || g.horizon : g.horizon}
                           </span>
                         </div>
-                        <p className="text-[11px] text-gray-600 leading-relaxed">{g.reason}</p>
+                        <p className="text-[11px] text-gray-600 leading-relaxed">
+                          {shortLang !== 'en' ? g.localized_reason || g.reason : g.reason}
+                        </p>
                         <div className="flex flex-wrap gap-1 pt-1">
-                          {(g.recommended_instruments || []).map((inst, j) => (
+                          {(shortLang !== 'en' &&
+                          Array.isArray(g.localized_recommended_instruments) &&
+                          g.localized_recommended_instruments.length > 0
+                            ? g.localized_recommended_instruments
+                            : g.recommended_instruments || []
+                          ).map((inst, j) => (
                             <span
                               key={j}
                               className="text-[10px] bg-white border border-gray-200 px-2 py-0.5 rounded-full font-semibold text-gray-700"
@@ -1227,7 +1305,7 @@ export default function MoneyManagementTab({ netFarmProfit, householdLivingExpen
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Local Cooperative / SBI Agri"
+                  placeholder={t('wealth_lender_placeholder', 'e.g. Local Cooperative / SBI Agri')}
                   value={newLoan.lender_name}
                   onChange={(e) => setNewLoan({ ...newLoan, lender_name: e.target.value })}
                   className="w-full p-2 bg-gray-50 border border-gray-300 rounded-xl"
