@@ -662,7 +662,10 @@ export const financeApi = {
         language: language || undefined,
       },
     }),
-  getAdvisory: () => api.get('/finance/advisory'),
+  getAdvisory: (language) =>
+    api.get('/finance/advisory', {
+      params: { language: language || undefined },
+    }),
   allocateWealth: (data) => api.post('/finance/wealth/allocate', data),
   checkPanLoans: (data) => api.post('/finance/wealth/pan-loans', data),
   addLoan: (data) => api.post('/finance/wealth/loans', data),

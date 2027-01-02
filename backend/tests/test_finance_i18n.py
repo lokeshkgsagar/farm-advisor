@@ -560,3 +560,125 @@ def test_profit_comparison_api_kn_hi_en(finance_i18n_env):
         assert bm["localized_risk_factor"] is None
         assert bm["localized_advantages"] is None
         assert bm["localized_match_level"] is None
+
+
+def test_credit_advisory_api_kn_hi_en(finance_i18n_env):
+    client, _ = finance_i18n_env
+    expected_ids = {"kcc", "insurance", "warehouse", "modernization", "allied", "solar"}
+
+    # Kannada GET
+    res_kn = client.get("/api/finance/advisory", params={"language": "kn"})
+    assert res_kn.status_code == 200
+    data_kn = res_kn.json()
+    assert data_kn["title"] == "Agricultural Credit, Schemes & Farm Financing Hub"
+    assert data_kn["title_kannada"]
+    assert data_kn["localized_title"] == data_kn["title_kannada"]
+    assert KN_RE.search(data_kn["localized_title"])
+
+    pillars_kn = data_kn["credit_pillars"]
+    assert {p["id"] for p in pillars_kn} == expected_ids
+    for p in pillars_kn:
+        assert p["title"]
+        assert p["badge"]
+        assert p["description"]
+        assert len(p["key_highlights"]) == 5
+        assert len(p["required_documents"]) >= 4
+        assert p["localized_title"] == p["title_kannada"]
+        assert KN_RE.search(p["localized_title"])
+        assert p["localized_short_title"] and KN_RE.search(p["localized_short_title"])
+        assert p["localized_badge"] and KN_RE.search(p["localized_badge"])
+        assert p["localized_description"] and KN_RE.search(p["localized_description"])
+        assert len(p["localized_key_highlights"]) == len(p["key_highlights"])
+        for h in p["localized_key_highlights"]:
+            assert KN_RE.search(h)
+        assert len(p["localized_required_documents"]) == len(p["required_documents"])
+        for d in p["localized_required_documents"]:
+            assert KN_RE.search(d)
+
+    # Hindi POST
+    res_hi = client.post("/api/finance/advisory", json={"language": "hi-IN"})
+    assert res_hi.status_code == 200
+    data_hi = res_hi.json()
+    assert data_hi["title"] == "Agricultural Credit, Schemes & Farm Financing Hub"
+    assert HI_RE.search(data_hi["localized_title"])
+    pillars_hi = data_hi["credit_pillars"]
+    assert {p["id"] for p in pillars_hi} == expected_ids
+    for p in pillars_hi:
+        assert HI_RE.search(p["localized_title"])
+        assert HI_RE.search(p["localized_short_title"])
+        assert HI_RE.search(p["localized_badge"])
+        assert HI_RE.search(p["localized_description"])
+        assert len(p["localized_key_highlights"]) == len(p["key_highlights"])
+        for h in p["localized_key_highlights"]:
+            assert HI_RE.search(h)
+        assert len(p["localized_required_documents"]) == len(p["required_documents"])
+        for d in p["localized_required_documents"]:
+            assert HI_RE.search(d)
+
+    # English GET
+    res_en = client.get("/api/finance/advisory", params={"language": "en"})
+    assert res_en.status_code == 200
+    data_en = res_en.json()
+    assert data_en["title"] == "Agricultural Credit, Schemes & Farm Financing Hub"
+    assert data_en["localized_title"] is None
+    for p in data_en["credit_pillars"]:
+        assert p["title"]
+        assert p["localized_title"] is None
+        assert p["localized_short_title"] is None
+        assert p["localized_badge"] is None
+        assert p["localized_description"] is None
+        assert p["localized_key_highlights"] is None
+        assert p["localized_required_documents"] is None
+
+
+def test_kcc_calculate_api_localization_kn_hi_en(finance_i18n_env):
+    client, farmer_headers = finance_i18n_env
+
+    # Test all 3 collateral tiers and tenant/owner pathways in kn & hi
+    scenarios = [
+        {"crop": "Paddy", "acres": 2.0, "ownership_type": "owner"},        # <= 2L
+        {"crop": "Areca", "acres": 2.2, "ownership_type": "tenant"},       # 2L..3L
+        {"crop": "Ginger", "acres": 4.0, "ownership_type": "owner"},       # > 3L
+    ]
+
+    for lang, regex in (("kn", KN_RE), ("hi", HI_RE)):
+        for sc in scenarios:
+            res = client.post(
+                "/api/finance/kcc/calculate",
+                json={**sc, "language": lang},
+                headers=farmer_headers,
+            )
+            assert res.status_code == 200
+            data = res.json()
+            assert data["crop"] == sc["crop"]
+            assert isinstance(data["sanctioned_limit"], int) and data["sanctioned_limit"] > 0
+            assert data["framework"] == "RBI KCC Directions, 2026 (effective Jan 1, 2027)"
+            assert data["documentation_pathway"]
+            assert data["collateral_note"]
+            assert data["subvention_note"]
+
+            assert data["localized_framework"] and regex.search(data["localized_framework"])
+            assert data["localized_documentation_pathway"] and regex.search(data["localized_documentation_pathway"])
+            assert data["localized_collateral_note"] and regex.search(data["localized_collateral_note"])
+            assert data["localized_subvention_note"] and regex.search(data["localized_subvention_note"])
+            assert len(data["localized_maintenance_and_tech_covers"]) == 5
+            for item in data["localized_maintenance_and_tech_covers"]:
+                assert regex.search(item)
+
+    # English leaves localized_* None while preserving canonical fields
+    res_en = client.post(
+        "/api/finance/kcc/calculate",
+        json={"crop": "Paddy", "acres": 2.0, "language": "en"},
+        headers=farmer_headers,
+    )
+    assert res_en.status_code == 200
+    data_en = res_en.json()
+    assert data_en["framework"] == "RBI KCC Directions, 2026 (effective Jan 1, 2027)"
+    assert data_en["documentation_pathway"]
+    assert data_en["collateral_note"]
+    assert data_en["subvention_note"]
+    assert data_en["localized_framework"] is None
+    assert data_en["localized_documentation_pathway"] is None
+    assert data_en["localized_collateral_note"] is None
+    assert data_en["localized_subvention_note"] is None
+    assert data_en["localized_maintenance_and_tech_covers"] is None

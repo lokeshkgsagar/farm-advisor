@@ -16,6 +16,8 @@ import models
 from routers.auth import _bearer_scheme, get_current_user, require_role
 from services import diversification_service, ledger_scanner_service
 from services.finance_i18n import (
+    localize_credit_advisory,
+    localize_kcc_result,
     localize_ledger_description,
     localize_profit_benchmark,
     localize_soil_map,
@@ -388,6 +390,7 @@ class ProfitComparisonRequest(BaseModel):
 class AdvisoryRequest(BaseModel):
     crop: Optional[str] = None
     location: Optional[str] = None
+    language: Optional[str] = "en-IN"
 
 
 @router.get("/profit-comparison")
@@ -571,6 +574,7 @@ class KccCalculationRequest(BaseModel):
     farmer_consent_insurance: bool = False
     ownership_type: Optional[str] = None
     phone_number: Optional[str] = None
+    language: Optional[str] = "en-IN"
 
 
 def _get_optional_current_user(
@@ -783,7 +787,7 @@ def calculate_kcc_limit(
     ins_consent = bool(req.farmer_consent_insurance or req.include_insurance_premium)
     ins_amount = req.insurance_premium if ins_consent else 0.0
 
-    return calculate_kcc_2027_eligibility(
+    result = calculate_kcc_2027_eligibility(
         crop=req.crop,
         acres=eff_acres,
         scale_of_finance_per_acre=scale,
@@ -793,11 +797,15 @@ def calculate_kcc_limit(
         ownership_type=eff_ownership,
         rtc_source=rtc_ctx["source"],
     )
+    return localize_kcc_result(result, req.language or "en-IN")
 
 
 @router.get("/advisory")
 @router.post("/advisory")
-def get_credit_advisory(req: Optional[AdvisoryRequest] = None):
+def get_credit_advisory(
+    req: Optional[AdvisoryRequest] = None,
+    language: str = Query("en-IN", description="Response language code"),
+):
     """
     Agricultural Financing & Credit Advisory Hub (supports GET & POST).
     Covers strictly the 6 required areas with highlights, document checklists, and calculator parameters:
@@ -808,7 +816,8 @@ def get_credit_advisory(req: Optional[AdvisoryRequest] = None):
     5) Value-Chain & Allied Sector Financing
     6) Solar Energy Financing (PM-KUSUM)
     """
-    return {
+    eff_lang = (req.language if req and req.language else language) or "en-IN"
+    payload = {
         "title": "Agricultural Credit, Schemes & Farm Financing Hub",
         "title_kannada": "ಕೃಷಿ ಸಾಲ, ವಿಮೆ ಮತ್ತು ಸರ್ಕಾರದ ಸಬ್ಸಿಡಿ ಮಾರ್ಗದರ್ಶಿ",
         "credit_pillars": [
@@ -989,6 +998,7 @@ def get_credit_advisory(req: Optional[AdvisoryRequest] = None):
             }
         ]
     }
+    return localize_credit_advisory(payload, eff_lang)
 
 
 from routers.finance_wealth import router as wealth_router
