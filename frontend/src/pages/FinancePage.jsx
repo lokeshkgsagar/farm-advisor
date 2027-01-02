@@ -50,24 +50,15 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
   const { location } = useLocationContext()
 
   const localizeCropOrArea = (name) => {
-    if (!name) return ''
-    if (name === 'General/Household') {
+    const trimmed = String(name || '').trim()
+    if (!trimmed) return ''
+    if (trimmed === 'General/Household') {
       return t('finance_cat_general_household', 'General / Household')
     }
-    if (name === 'Dairy') {
+    if (trimmed === 'Dairy') {
       return t('finance_cat_dairy', 'Dairy')
     }
-    if (name === 'Areca') {
-      return getCommodityName('Areca Nut')
-    }
-    if (name === 'Tur') {
-      const tur1 = getCommodityName('Tur (Arhar)')
-      if (tur1 !== 'Tur (Arhar)') return tur1
-      const tur2 = getCommodityName('Arhar (Tur/Red Gram)')
-      if (tur2 !== 'Arhar (Tur/Red Gram)') return tur2
-      return name
-    }
-    return getCommodityName(name)
+    return getCommodityName(trimmed)
   }
 
   const localizeLedgerCategory = (cat) => {

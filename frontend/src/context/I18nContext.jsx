@@ -5549,12 +5549,15 @@ export const COMMODITY_NAMES = {
     en: 'Apple',
   },
   'Tomato': {
-    kn: 'ಟೊಮ್ಯಾಟೋ',
+    kn: 'ಟೊಮ್ಯಾಟೊ',
     hi: 'टमाटर',
     te: 'టమోటా',
     ta: 'தக்காளி',
     mr: 'टोमॅटो',
     ml: 'തക്കാളി',
+    bn: 'টমেটো',
+    gu: 'ટામેટા',
+    pa: 'ਟਮਾਟਰ',
     en: 'Tomato',
   },
   'Onion': {
@@ -5564,6 +5567,9 @@ export const COMMODITY_NAMES = {
     ta: 'வெங்காயம்',
     mr: 'कांदा',
     ml: 'സവാള / ഉള്ളി',
+    bn: 'পেঁয়াজ',
+    gu: 'ડુંગળી',
+    pa: 'ਪਿਆਜ਼',
     en: 'Onion',
   },
   'Potato': {
@@ -5621,12 +5627,15 @@ export const COMMODITY_NAMES = {
     en: 'Cauliflower',
   },
   'Sugarcane': {
-    kn: 'ಕಬ್ಬು (FRP/SAP)',
-    hi: 'गन्ना (FRP/SAP)',
-    te: 'చెరకు (FRP/SAP)',
-    ta: 'கரும்பு (FRP/SAP)',
-    mr: 'ऊस (FRP/SAP)',
-    ml: 'കരിമ്പ് (FRP/SAP)',
+    kn: 'ಕಬ್ಬು',
+    hi: 'गन्ना',
+    te: 'చెరకు',
+    ta: 'கரும்பு',
+    mr: 'ऊस',
+    ml: 'കരിമ്പ്',
+    bn: 'আখ',
+    gu: 'શેરડી',
+    pa: 'ਗੰਨਾ',
     en: 'Sugarcane',
   },
   'Cotton (Kapas)': {
@@ -5681,6 +5690,9 @@ export const COMMODITY_NAMES = {
     ta: 'துவரை',
     mr: 'तूर',
     ml: 'തുവരപ്പരിപ്പ്',
+    bn: 'অড়হর',
+    gu: 'તુવેર',
+    pa: 'ਅਰਹਰ',
     en: 'Tur (Arhar)',
   },
   'Chana (Bengal Gram)': {
@@ -5699,6 +5711,9 @@ export const COMMODITY_NAMES = {
     ta: 'நிலக்கடலை',
     mr: 'भुईमूग',
     ml: 'നിലക്കടല',
+    bn: 'চিনাবাদাম',
+    gu: 'મગફળી',
+    pa: 'ਮੂੰਗਫਲੀ',
     en: 'Groundnut',
   },
   'Soybean': {
@@ -5735,6 +5750,9 @@ export const COMMODITY_NAMES = {
     ta: 'பாக்கு',
     mr: 'सुपारी',
     ml: 'അടയ്ക്ക',
+    bn: 'সুপারি',
+    gu: 'સોપારી',
+    pa: 'ਸੁਪਾਰੀ',
     en: 'Areca Nut',
   },
   'Areca Nut (Chali)': {
@@ -5744,6 +5762,9 @@ export const COMMODITY_NAMES = {
     ta: 'பாக்கு',
     mr: 'सुपारी',
     ml: 'അടയ്ക്ക',
+    bn: 'সুপারি',
+    gu: 'સોપારી',
+    pa: 'ਸੁਪਾਰੀ',
     en: 'Areca Nut',
   },
   'Paddy (Fine)': {
@@ -5791,6 +5812,140 @@ export const COMMODITY_NAMES = {
     ml: 'തേങ്ങ (കൊപ്ര)',
     en: 'Coconut (Copra)',
   },
+  'Paddy': {
+    kn: 'ಭತ್ತ',
+    hi: 'धान',
+    te: 'వరి',
+    ta: 'நெல்',
+    mr: 'भात',
+    ml: 'നെല്ല്',
+    bn: 'ধান',
+    gu: 'ડાંગર',
+    pa: 'ਝੋਨਾ',
+    en: 'Paddy',
+  },
+  'Ginger': {
+    kn: 'ಶುಂಠಿ',
+    hi: 'अदरक',
+    te: 'అల్లం',
+    ta: 'இஞ்சி',
+    mr: 'आले',
+    ml: 'ഇഞ്ചി',
+    bn: 'আদা',
+    gu: 'આદુ',
+    pa: 'ਅਦਰਕ',
+    en: 'Ginger',
+  },
+  'Areca': {
+    kn: 'ಅಡಿಕೆ',
+    hi: 'सुपारी',
+    te: 'పోకచెక్క',
+    ta: 'பாக்கு',
+    mr: 'सुपारी',
+    ml: 'അടയ്ക്ക',
+    bn: 'সুপারি',
+    gu: 'સોપારી',
+    pa: 'ਸੁਪਾਰੀ',
+    en: 'Areca',
+  },
+  'Arecanut': {
+    kn: 'ಅಡಿಕೆ',
+    hi: 'सुपारी',
+    te: 'పోకచెక్క',
+    ta: 'பாக்கு',
+    mr: 'सुपारी',
+    ml: 'അടയ്ക്ക',
+    bn: 'সুপারি',
+    gu: 'સોપારી',
+    pa: 'ਸੁਪਾਰੀ',
+    en: 'Arecanut',
+  },
+  'Tur': {
+    kn: 'ತೊಗರಿ',
+    hi: 'अरहर (तूर)',
+    te: 'కందులు',
+    ta: 'துவரை',
+    mr: 'तूर',
+    ml: 'തുവര',
+    bn: 'অড়হর',
+    gu: 'તુવેર',
+    pa: 'ਅਰਹਰ',
+    en: 'Tur',
+  },
+  'Banana': {
+    kn: 'ಬಾಳೆಹಣ್ಣು',
+    hi: 'केला',
+    te: 'అరటి',
+    ta: 'வாழைப்பழம்',
+    mr: 'केळी',
+    ml: 'വാഴപ്പഴം',
+    bn: 'কলা',
+    gu: 'કેળા',
+    pa: 'ਕੇਲਾ',
+    en: 'Banana',
+  },
+  'Mango': {
+    kn: 'ಮಾವು',
+    hi: 'आम',
+    te: 'మామిడి',
+    ta: 'மாம்பழம்',
+    mr: 'आंबा',
+    ml: 'മാമ്പഴം',
+    bn: 'আম',
+    gu: 'કેરી',
+    pa: 'ਅੰਬ',
+    en: 'Mango',
+  },
+  'Cotton': {
+    kn: 'ಹತ್ತಿ',
+    hi: 'कपास',
+    te: 'పత్తి',
+    ta: 'பருத்தி',
+    mr: 'कापूस',
+    ml: 'പരുത്തി',
+    bn: 'তুলা',
+    gu: 'કપાસ',
+    pa: 'ਕਪਾਹ',
+    en: 'Cotton',
+  },
+  'Corn': {
+    kn: 'ಮೆಕ್ಕೆಜೋಳ',
+    hi: 'मक्का',
+    te: 'మొక్కజొన్న',
+    ta: 'மக்காச்சோளம்',
+    mr: 'मका',
+    ml: 'ചോളം',
+    bn: 'ভুট্টা',
+    gu: 'મકાઈ',
+    pa: 'ਮੱਕੀ',
+    en: 'Corn',
+  },
+  'Maize': {
+    kn: 'ಮೆಕ್ಕೆಜೋಳ',
+    hi: 'मक्का',
+    te: 'మొక్కజొన్న',
+    ta: 'மக்காச்சோளம்',
+    mr: 'मका',
+    ml: 'ചോളം',
+    bn: 'ভুট্টা',
+    gu: 'મકાઈ',
+    pa: 'ਮੱਕੀ',
+    en: 'Maize',
+  },
+}
+
+const COMMODITY_NAME_BY_LOWER = Object.keys(COMMODITY_NAMES).reduce((acc, key) => {
+  acc[key.toLowerCase()] = COMMODITY_NAMES[key]
+  return acc
+}, {})
+
+function resolveCommodityName(name, lang) {
+  if (!name) return ''
+  const trimmed = String(name).trim()
+  if (!trimmed) return ''
+  const entry = COMMODITY_NAMES[trimmed] || COMMODITY_NAME_BY_LOWER[trimmed.toLowerCase()]
+  if (!entry) return trimmed
+  return entry[lang] || entry['en'] || trimmed
 }
 
 export const STATE_NAMES = {
@@ -5849,12 +6004,7 @@ export function I18nProvider({ children }) {
     return entry[lang] || entry['en'] || fallback || key
   }
 
-  const getCommodityName = (name) => {
-    if (!name) return ''
-    const entry = COMMODITY_NAMES[name]
-    if (!entry) return name
-    return entry[lang] || entry['en'] || name
-  }
+  const getCommodityName = (name) => resolveCommodityName(name, lang)
 
   const getStateName = (stateName) => {
     if (!stateName) return ''
@@ -5914,7 +6064,7 @@ export function useI18n() {
       lang: 'kn',
       setLang: () => {},
       t: (k, fb = '') => TRANSLATIONS[k]?.['kn'] || fb || k,
-      getCommodityName: (n) => COMMODITY_NAMES[n]?.['kn'] || n,
+      getCommodityName: (n) => resolveCommodityName(n, 'kn'),
       getStateName: (s) => STATE_NAMES[s]?.['kn'] || s,
       getMarketName: (n) => translateMarketName(n, 'kn'),
       getDistrictName: (n) => translateDistrictName(n, 'kn'),
