@@ -22,6 +22,14 @@ const DRAWER_I18N = {
     cowInsurance: 'Cow & Livestock Insurance',
     drought: 'Drought/Relief',
     closed: 'Closed',
+    statusOpenNow: 'Open Now',
+    statusClosingSoon: 'Closing Soon',
+    statusUpcoming: 'Upcoming',
+    statusClosed: 'Closed',
+    subsidySuffix: 'Subsidy',
+    renewalAlert: 'Renewal Alert',
+    acreShort: 'Ac',
+    guntaShort: 'Gn',
     sendTestReminder: 'Send Test Renewal SMS',
     sendingReminder: 'Sending Alert...',
     cowAlertBannerTitle: 'Active Cow Insurance Subsidy & 12-Digit Pashu Aadhaar Renewal Alerts',
@@ -100,6 +108,17 @@ const DRAWER_I18N = {
     insurance: 'फसल बीमा',
     cowInsurance: 'पशु एवं गोधन बीमा',
     drought: 'सूखा/राहत',
+    closed: 'बंद',
+    statusOpenNow: 'अभी खुला है',
+    statusClosingSoon: 'जल्द बंद होगा',
+    statusUpcoming: 'आगामी',
+    statusClosed: 'बंद',
+    subsidySuffix: 'सब्सिडी',
+    renewalAlert: 'नवीनीकरण अलर्ट',
+    acreShort: 'एकड़',
+    guntaShort: 'गुंठा',
+    sendTestReminder: 'टेस्ट नवीनीकरण SMS भेजें',
+    sendingReminder: 'अलर्ट भेजा जा रहा है...',
     loading: 'आधिकारिक सूचनाएं लोड हो रही हैं…',
     empty: 'इस श्रेणी के लिए कोई सक्रिय अलर्ट नहीं',
     benefit: 'अनुमानित लाभ',
@@ -127,7 +146,7 @@ const DRAWER_I18N = {
     fruitsBadge: 'प्राथमिकता • चरण 0',
     fruitsDesc: 'कर्नाटक DBT सब्सिडी के लिए आवश्यक। अपने नजदीकी रैत संपर्क केंद्र या CSC पर एक बार पंजीकरण कराएं।',
     fruitsDocsLabel: 'FRUITS FID के लिए आवश्यक दस्तावेज़:',
-    fruitsDocs: ['Aadhaar', 'Bhoomi RTC Survey/Hissa No.', 'NPCI-seeded Bank Passbook'],
+    fruitsDocs: ['आधार कार्ड', 'भूमि RTC सर्वे/हिस्सा नं.', 'NPCI-सीडेड बैंक पासबुक'],
     fruitsPortal: 'FRUITS पोर्टल खोलें',
     otherSchemesTitle: 'अन्य योजनाएं (आपकी प्रोफ़ाइल से बाहर)',
     whyIneligible: 'पात्र नहीं',
@@ -174,6 +193,17 @@ const DRAWER_I18N = {
     insurance: 'ಬೆಳೆ ವಿಮೆ',
     cowInsurance: 'ಹಸು ಮತ್ತು ಜಾನುವಾರು ವಿಮೆ',
     drought: 'ಬರ/ಪರಿಹಾರ',
+    closed: 'ಮುಕ್ತಾಯಗೊಂಡಿದೆ',
+    statusOpenNow: 'ಈಗ ತೆರೆದಿದೆ',
+    statusClosingSoon: 'ಶೀಘ್ರ ಮುಕ್ತಾಯ',
+    statusUpcoming: 'ಮುಂಬರುವ',
+    statusClosed: 'ಮುಕ್ತಾಯಗೊಂಡಿದೆ',
+    subsidySuffix: 'ಸಬ್ಸಿಡಿ',
+    renewalAlert: 'ನವೀಕರಣ ಎಚ್ಚರಿಕೆ',
+    acreShort: 'ಎಕರೆ',
+    guntaShort: 'ಗುಂಟೆ',
+    sendTestReminder: 'ಪರೀಕ್ಷಾ ನವೀಕರಣ SMS ಕಳುಹಿಸಿ',
+    sendingReminder: 'ಎಚ್ಚರಿಕೆ ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ...',
     loading: 'ಅಧಿಕೃತ ಅಧಿಸೂಚನೆಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗುತ್ತಿದೆ…',
     empty: 'ಈ ವರ್ಗಕ್ಕೆ ಯಾವುದೇ ಸಕ್ರಿಯ ಅಧಿಸೂಚನೆಗಳಿಲ್ಲ',
     benefit: 'ಅಂದಾಜು ಪ್ರಯೋಜನ',
@@ -201,7 +231,7 @@ const DRAWER_I18N = {
     fruitsBadge: 'ಆದ್ಯತೆ • ಹಂತ 0',
     fruitsDesc: 'ಕರ್ನಾಟಕದ ಪರಿಹಾರ, ರೈತ ಸಿರಿ ಮತ್ತು PMKSY ಸಬ್ಸಿಡಿ ನೇರ ಜಮೆಗೆ (DBT) ಕಡ್ಡಾಯ. ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ ಅಥವಾ CSC ಯಲ್ಲಿ ನೋಂದಾಯಿಸಿ.',
     fruitsDocsLabel: 'FRUITS FID ಗಾಗಿ ಬೇಕಾದ ದಾಖಲೆಗಳು:',
-    fruitsDocs: ['Aadhaar', 'Bhoomi RTC Survey/Hissa No.', 'NPCI-seeded Bank Passbook'],
+    fruitsDocs: ['ಆಧಾರ್ ಕಾರ್ಡ್', 'ಭೂಮಿ RTC ಸರ್ವೆ/ಹಿಸ್ಸಾ ಸಂಖ್ಯೆ', 'NPCI ಜೋಡಿತ ಬ್ಯಾಂಕ್ ಪಾಸ್‌ಬುಕ್'],
     fruitsPortal: 'FRUITS ಪೋರ್ಟಲ್ ತೆರೆಯಿರಿ',
     otherSchemesTitle: 'ಇತರೆ ಯೋಜನೆಗಳು (ನಿಮ್ಮ ಪ್ರೊಫೈಲ್‌ಗೆ ಹೊಂದಿಕೆಯಾಗದವು)',
     whyIneligible: 'ಅರ್ಹತೆ ಇಲ್ಲ',
@@ -248,6 +278,17 @@ const DRAWER_I18N = {
     insurance: 'పంట బీమా',
     cowInsurance: 'ఆవులు & పశువుల బీమా',
     drought: 'కరువు/సహాయం',
+    closed: 'మూసివేయబడింది',
+    statusOpenNow: 'ఇప్పుడు తెరిచి ఉంది',
+    statusClosingSoon: 'త్వరలో ముగుస్తుంది',
+    statusUpcoming: 'రాబోయేవి',
+    statusClosed: 'మూసివేయబడింది',
+    subsidySuffix: 'సబ్సిడీ',
+    renewalAlert: 'పునరుద్ధరణ అలర్ట్',
+    acreShort: 'ఎకరాలు',
+    guntaShort: 'గుంటలు',
+    sendTestReminder: 'పరీక్ష పునరుద్ధరణ SMS పంపండి',
+    sendingReminder: 'అలర్ట్ పంపబడుతోంది...',
     loading: 'అధికారిక ప్రకటనలు లోడ్ అవుతున్నాయి…',
     empty: 'ఈ విభాగంలో చురుకైన హెచ్చరికలు లేవు',
     benefit: 'అంచనా ప్రయోజనం',
@@ -272,10 +313,10 @@ const DRAWER_I18N = {
     setupProfile: 'సెట్ చేయండి',
     profileUnset: 'భూమి ప్రొఫైల్ సెట్ కాలేదు',
     fruitsTitle: 'Step 0: Generate Your FRUITS Farmer ID (FID)',
-    fruitsBadge: 'PRIORITY • STEP 0',
-    fruitsDesc: 'Required for DBT subsidies. Register once at your nearest Raitha Samparka Kendra or CSC.',
-    fruitsDocsLabel: 'Required documents:',
-    fruitsDocs: ['Aadhaar', 'Bhoomi RTC Survey/Hissa No.', 'NPCI-seeded Bank Passbook'],
+    fruitsBadge: 'ప్రాధాన్యత • దశ 0',
+    fruitsDesc: 'DBT సబ్సిడీలకు తప్పనిసరి. మీ సమీప రైతు సంపర్క కేంద్రం లేదా CSC లో ఒకసారి నమోదు చేసుకోండి.',
+    fruitsDocsLabel: 'FRUITS FID కోసం అవసరమైన పత్రాలు:',
+    fruitsDocs: ['ఆధార్ కార్డ్', 'భూమి RTC సర్వే/హిస్సా నంబర్', 'NPCI అనుసంధాన బ్యాంక్ పాస్‌బుక్'],
     fruitsPortal: 'Open FRUITS Portal',
     otherSchemesTitle: 'Other Schemes (Outside Your Profile)',
     whyIneligible: 'Not matched',
@@ -322,6 +363,17 @@ const DRAWER_I18N = {
     insurance: 'பயிர் காப்பீடு',
     cowInsurance: 'பசு & கால்நடை காப்பீடு',
     drought: 'வறட்சி/நிவாரணம்',
+    closed: 'மூடப்பட்டது',
+    statusOpenNow: 'தற்போது திறந்துள்ளது',
+    statusClosingSoon: 'விரைவில் மூடப்படும்',
+    statusUpcoming: 'வரவிருக்கும்',
+    statusClosed: 'மூடப்பட்டது',
+    subsidySuffix: 'மானியம்',
+    renewalAlert: 'புதுப்பிப்பு எச்சரிக்கை',
+    acreShort: 'ஏக்கர்',
+    guntaShort: 'குண்டா',
+    sendTestReminder: 'சோதனை புதுப்பிப்பு SMS அனுப்பவும்',
+    sendingReminder: 'எச்சரிக்கை அனுப்பப்படுகிறது...',
     loading: 'அதிகாரப்பூர்வ அறிவிப்புகள் ஏற்றப்படுகின்றன…',
     empty: 'இந்தப் பிரிவில் செயலில் உள்ள அறிவிப்புகள் இல்லை',
     benefit: 'மதிப்பிடப்பட்ட பயன்',
@@ -346,10 +398,10 @@ const DRAWER_I18N = {
     setupProfile: 'அமை',
     profileUnset: 'நில விவரம் அமைக்கப்படவில்லை',
     fruitsTitle: 'Step 0: Generate Your FRUITS Farmer ID (FID)',
-    fruitsBadge: 'PRIORITY • STEP 0',
-    fruitsDesc: 'Required for DBT subsidies. Register once at your nearest Raitha Samparka Kendra or CSC.',
-    fruitsDocsLabel: 'Required documents:',
-    fruitsDocs: ['Aadhaar', 'Bhoomi RTC Survey/Hissa No.', 'NPCI-seeded Bank Passbook'],
+    fruitsBadge: 'முன்னுரிமை • படி 0',
+    fruitsDesc: 'DBT மானியங்களுக்கு அவசியம். உங்கள் அருகிலுள்ள வேளாண்மை மையம் அல்லது CSC இல் ஒருமுறை பதிவு செய்யுங்கள்.',
+    fruitsDocsLabel: 'FRUITS FID-க்கு தேவையான ஆவணங்கள்:',
+    fruitsDocs: ['ஆதார் அட்டை', 'பூமி RTC சர்வே/ஹிஸ்ஸா எண்', 'NPCI இணைக்கப்பட்ட வங்கி பாஸ்புக்'],
     fruitsPortal: 'Open FRUITS Portal',
     otherSchemesTitle: 'Other Schemes (Outside Your Profile)',
     whyIneligible: 'Not matched',
@@ -396,6 +448,17 @@ const DRAWER_I18N = {
     insurance: 'पीक विमा',
     cowInsurance: 'गाय व पशुधन विमा',
     drought: 'दुष्काळ/मदत',
+    closed: 'बंद',
+    statusOpenNow: 'सध्या खुले',
+    statusClosingSoon: 'लवकरच बंद होईल',
+    statusUpcoming: 'येणारे',
+    statusClosed: 'बंद',
+    subsidySuffix: 'अनुदान',
+    renewalAlert: 'नूतनीकरण सूचना',
+    acreShort: 'एकर',
+    guntaShort: 'गुंठे',
+    sendTestReminder: 'चाचणी नूतनीकरण SMS पाठवा',
+    sendingReminder: 'सूचना पाठवत आहे...',
     loading: 'अधिकृत सूचना लोड होत आहेत…',
     empty: 'या श्रेणीसाठी कोणतीही सक्रिय सूचना नाही',
     benefit: 'अंदाजे लाभ',
@@ -420,10 +483,10 @@ const DRAWER_I18N = {
     setupProfile: 'सेट करा',
     profileUnset: 'जमीन प्रोफाइल सेट नाही',
     fruitsTitle: 'Step 0: Generate Your FRUITS Farmer ID (FID)',
-    fruitsBadge: 'PRIORITY • STEP 0',
-    fruitsDesc: 'Required for DBT subsidies. Register once at your nearest Raitha Samparka Kendra or CSC.',
-    fruitsDocsLabel: 'Required documents:',
-    fruitsDocs: ['Aadhaar', 'Bhoomi RTC Survey/Hissa No.', 'NPCI-seeded Bank Passbook'],
+    fruitsBadge: 'प्राधान्य • टप्पा 0',
+    fruitsDesc: 'DBT अनुदानासाठी आवश्यक. तुमच्या जवळच्या कृषी सेवा केंद्रात किंवा CSC मध्ये एकदा नोंदणी करा.',
+    fruitsDocsLabel: 'FRUITS FID साठी आवश्यक कागदपत्रे:',
+    fruitsDocs: ['आधार कार्ड', 'भूमी RTC सर्व्हे/हिस्सा क्र.', 'NPCI जोडलेले बँक पासबुक'],
     fruitsPortal: 'Open FRUITS Portal',
     otherSchemesTitle: 'Other Schemes (Outside Your Profile)',
     whyIneligible: 'Not matched',
@@ -461,18 +524,18 @@ const DRAWER_I18N = {
   },
 }
 
-function formatLandDisplay(profile) {
-  if (!profile) return '0 Ac'
+function formatLandDisplay(profile, acreLabel = 'Ac', guntaLabel = 'Gn') {
+  if (!profile) return `0 ${acreLabel}`
   if (profile.total_acres != null && Number.isFinite(Number(profile.total_acres))) {
     const total = Number(profile.total_acres)
-    if (total <= 0) return '0 Ac'
-    return `${Number.isInteger(total) ? total : Number(total.toFixed(2))} Ac`
+    if (total <= 0) return `0 ${acreLabel}`
+    return `${Number.isInteger(total) ? total : Number(total.toFixed(2))} ${acreLabel}`
   }
   const acres = Number(profile.land_acres || 0)
   const guntas = Number(profile.land_guntas || 0)
-  if (acres <= 0 && guntas <= 0) return '0 Ac'
-  if (guntas > 0) return `${acres} Ac ${guntas} Gn`
-  return `${acres} Ac`
+  if (acres <= 0 && guntas <= 0) return `0 ${acreLabel}`
+  if (guntas > 0) return `${acres} ${acreLabel} ${guntas} ${guntaLabel}`
+  return `${acres} ${acreLabel}`
 }
 
 export default function NotificationDrawer({
@@ -486,7 +549,7 @@ export default function NotificationDrawer({
   onEditProfile,
 }) {
   const { location } = useLocation()
-  const { lang, language } = useI18n()
+  const { lang, language, getStateName } = useI18n()
   const { user, showDemoControls } = useAuth()
   const effectiveFarmerId = farmerId || user?.linked_entity_id || (user?.id != null ? String(user.id) : '') || ''
 
@@ -589,7 +652,7 @@ export default function NotificationDrawer({
       })
 
     return () => controller.abort()
-  }, [isOpen, activeCategory, state, activeLang, effectiveFarmerId, profileVersion])
+  }, [isOpen, activeCategory, state, activeLang, lang, langParam, effectiveFarmerId, profileVersion])
 
   const effectiveProfile = farmerProfile?.exists ? farmerProfile : (loadedProfile || farmerProfile)
 
@@ -833,8 +896,17 @@ export default function NotificationDrawer({
     labels.categoryLabels?.[categoryLookup] ||
     labels.categoryLabels?.[categoryCode] ||
     categoryCode
-  const landText = formatLandDisplay(effectiveProfile)
+  const landText = formatLandDisplay(effectiveProfile, labels.acreShort || 'Ac', labels.guntaShort || 'Gn')
   const hasFruits = Boolean(effectiveProfile?.has_fruits_id || effectiveProfile?.fruits_fid)
+
+  const getCategoryLabel = (cat) => {
+    if (cat === 'training' || cat === 'fellowships') return labels.fellowships
+    if (cat === 'subsidies') return labels.subsidies
+    if (cat === 'insurance') return labels.insurance
+    if (cat === 'cow_insurance') return labels.cowInsurance
+    if (cat === 'relief' || cat === 'drought') return labels.drought
+    return cat
+  }
 
   const renderSchemeCard = (item, isIneligibleCard = false) => {
     const isExpanded = expandedId === item.id
@@ -844,7 +916,17 @@ export default function NotificationDrawer({
     const completedDocs = item.ready_count ?? docs.filter(d => checkedList.includes(d)).length
     const totalDocs = item.total_count ?? docs.length
     const docPct = totalDocs > 0 ? Math.round((completedDocs / totalDocs) * 100) : 0
-    const localizedTitle = shortLang === 'kn' ? (item.title_kannada || item.localized_title) : item.localized_title
+    const displayTitle = shortLang !== 'en'
+      ? (item.localized_title || (shortLang === 'kn' ? item.title_kannada : null) || item.title)
+      : item.title
+    const statusLabel =
+      item.is_expired || item.status_badge === 'Closed'
+        ? labels.statusClosed
+        : item.status_badge === 'Closing Soon'
+        ? labels.statusClosingSoon
+        : item.status_badge === 'Upcoming'
+        ? labels.statusUpcoming
+        : labels.statusOpenNow
 
     return (
       <div
@@ -864,7 +946,7 @@ export default function NotificationDrawer({
         {/* Top tags row */}
         <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border uppercase ${
+            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${shortLang === 'en' ? 'uppercase' : ''} ${
               item.category === 'drought' || item.category === 'relief'
                 ? 'bg-rose-100 text-rose-800 border-rose-200'
                 : item.category === 'subsidies'
@@ -875,12 +957,12 @@ export default function NotificationDrawer({
                 ? 'bg-blue-100 text-blue-800 border-blue-200'
                 : 'bg-purple-100 text-purple-800 border-purple-200'
             }`}>
-              {item.category === 'cow_insurance' ? 'Cow & Livestock Insurance' : item.category}
+              {getCategoryLabel(item.category)}
             </span>
 
             {item.category === 'cow_insurance' && item.subsidy_percentage && (
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
-                {item.subsidy_percentage} Subsidy
+                {item.subsidy_percentage} {labels.subsidySuffix}
               </span>
             )}
 
@@ -907,7 +989,7 @@ export default function NotificationDrawer({
                   ? 'bg-indigo-100 text-indigo-800 border-indigo-200'
                   : 'bg-emerald-100 text-emerald-800 border-emerald-200'
               }`}>
-                {item.is_expired ? 'Closed' : item.status_badge}
+                {statusLabel}
               </span>
             )}
 
@@ -921,7 +1003,7 @@ export default function NotificationDrawer({
               }`} />
               <span>
                 {item.is_expired || item.status_badge === 'Closed'
-                  ? (labels.closed || 'Closed')
+                  ? (labels.statusClosed || labels.closed || 'Closed')
                   : item.status_badge === 'Upcoming' && item.days_to_start > 0
                   ? `${labels.opensIn} ${item.days_to_start} ${labels.days}`
                   : `${item.days_left} ${labels.daysLeft}`}
@@ -932,25 +1014,26 @@ export default function NotificationDrawer({
 
         {/* Title */}
         <h3 className="font-bold text-gray-900 text-sm leading-snug">
-          {item.title}
+          {displayTitle}
         </h3>
-        {localizedTitle && localizedTitle !== item.title && (
-          <p className="text-xs font-semibold text-emerald-900 mt-0.5">
-            {localizedTitle}
-          </p>
-        )}
 
         {/* Ineligibility reason callout */}
         {isIneligibleCard && item.ineligibility_reason && (
           <div className="mt-2 p-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 font-medium flex items-start gap-1.5">
             <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
-            <span>{item.ineligibility_reason}</span>
+            <span>
+              {shortLang !== 'en'
+                ? (item.localized_ineligibility_reason || item.ineligibility_reason)
+                : item.ineligibility_reason}
+            </span>
           </div>
         )}
 
         {/* Description */}
         <p className="text-xs text-gray-600 mt-2 line-clamp-2 leading-relaxed">
-          {item.description || item.summary}
+          {shortLang !== 'en'
+            ? (item.localized_summary || (shortLang === 'kn' ? item.summary_kannada : null) || item.description || item.summary)
+            : (item.description || item.summary)}
         </p>
 
         {/* Benefit & Dates */}
@@ -959,7 +1042,9 @@ export default function NotificationDrawer({
             <div>
               <span className="text-[10px] font-bold text-gray-400 uppercase block">{labels.benefit}</span>
               <p className="font-bold text-emerald-700">
-                {item.estimated_benefit_text || item.benefit_amount || item.benefit}
+                {shortLang !== 'en'
+                  ? (item.localized_benefit_text || item.estimated_benefit_text || item.benefit_amount || item.benefit)
+                  : (item.estimated_benefit_text || item.benefit_amount || item.benefit)}
               </p>
             </div>
           </div>
@@ -999,7 +1084,7 @@ export default function NotificationDrawer({
         {item.category === 'cow_insurance' && (
           <div className="mt-2.5 flex items-center justify-between gap-2 pt-2 border-t border-amber-100">
             <span className="text-[11px] font-semibold text-amber-900">
-              Renewal Alert · {item.application_end_date || item.deadline}
+              {labels.renewalAlert} · {item.application_end_date || item.deadline}
             </span>
             {showDemoControls && (
               <button
@@ -1045,7 +1130,7 @@ export default function NotificationDrawer({
                           <Circle className="w-4 h-4 text-gray-300 flex-shrink-0" />
                         )}
                         <span className={`font-semibold ${isChecked ? 'line-through text-emerald-900' : 'text-gray-800'}`}>
-                          {docName}
+                          {shortLang !== 'en' ? (item.required_documents_localized?.[docName] || docName) : docName}
                         </span>
                       </div>
                       <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-sm ${
@@ -1062,7 +1147,7 @@ export default function NotificationDrawer({
             {/* Official Authority & External Action Link */}
             <div className="flex items-center justify-between text-xs pt-1">
               <div className="text-gray-500 text-[11px] truncate max-w-[190px]">
-                {item.authority}
+                {shortLang !== 'en' ? (item.localized_authority || item.authority) : item.authority}
               </div>
               {(item.apply_url || item.portal_url) && (
                 <a
@@ -1541,7 +1626,7 @@ export default function NotificationDrawer({
 
         {/* Footer */}
         <div className="p-3 bg-gray-50 border-t border-gray-200 flex items-center justify-between text-xs text-gray-500">
-          <span>{state} {labels.footerSuffix}</span>
+          <span>{getStateName(state)} {labels.footerSuffix}</span>
           <button
             onClick={onClose}
             className="px-4 py-1.5 bg-gray-800 text-white rounded-xl text-xs font-semibold hover:bg-gray-700"

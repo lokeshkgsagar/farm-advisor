@@ -749,6 +749,7 @@ def get_eligible_schemes(
         phone_number=eff_phone,
         state=state,
         category=category,
+        language=language,
     )
     result["language"] = language
     return result

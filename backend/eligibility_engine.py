@@ -348,6 +348,7 @@ def evaluate_scheme_eligibility(
         "title": scheme.title,
         "title_kannada": scheme.title_kannada,
         "summary": scheme.summary,
+        "summary_kannada": getattr(scheme, "summary_kannada", None),
         "description": scheme.summary,
         "benefit": scheme.benefit_amount,
         "benefit_amount": scheme.benefit_amount,

@@ -22,6 +22,7 @@ from eligibility_engine import (
     derive_landholding_farmer_category,
     evaluate_scheme_eligibility,
 )
+from services.schemes_i18n import localize_scheme_item
 
 
 def _compute_total_acres(rec: models.UserLocation) -> float:
@@ -264,6 +265,7 @@ def get_farmer_eligible_schemes(
     state: Optional[str] = None,
     category: str = "all",
     today: Optional[date] = None,
+    language: str = "en",
 ) -> Dict[str, Any]:
     """Evaluate all schemes in SQLite against the farmer's profile & checklists."""
     effective_farmer_id = (user_id or phone_number or "default_farmer").strip()
@@ -377,14 +379,13 @@ def get_farmer_eligible_schemes(
     evaluated: List[Dict[str, Any]] = []
     for scheme in schemes:
         saved_checked = checklist_map.get(scheme.id, [])
-        evaluated.append(
-            evaluate_scheme_eligibility(
-                scheme=scheme,
-                farmer_profile=farmer_profile,
-                checked_documents=saved_checked,
-                today=today,
-            )
+        item = evaluate_scheme_eligibility(
+            scheme=scheme,
+            farmer_profile=farmer_profile,
+            checked_documents=saved_checked,
+            today=today,
         )
+        evaluated.append(localize_scheme_item(item, language=language))
 
     evaluated.sort(key=lambda s: (not s["is_eligible"], s["days_to_start"], s["days_left"]))
     eligible_list = [s for s in evaluated if s["is_eligible"]]
