@@ -53,7 +53,7 @@ export default function MandiDetailView({
   onBack,
   onSelectVariety,
 }) {
-  const { t } = useI18n()
+  const { t, getMarketName, getDistrictName, getVarietyName, getStateName } = useI18n()
   const [data, setData] = useState(initialData)
   const [loading, setLoading] = useState(!initialData)
   const [error, setError] = useState(null)
@@ -118,7 +118,7 @@ export default function MandiDetailView({
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <Building2 className="w-5 h-5 text-emerald-700 shrink-0" />
-              <h2 className="text-lg sm:text-xl font-bold text-gray-900">{data?.market_name || marketName}</h2>
+              <h2 className="text-lg sm:text-xl font-bold text-gray-900">{getMarketName(data?.market_name || marketName)}</h2>
               <span className="text-[11px] font-semibold bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full">
                 {cleanCrop}
               </span>
@@ -127,7 +127,7 @@ export default function MandiDetailView({
               {displayDistrict && (
                 <span className="inline-flex items-center gap-1">
                   <MapPin className="w-3.5 h-3.5 text-gray-400" />
-                  {displayDistrict}, {data?.state || stateName}
+                  {getDistrictName(displayDistrict)}, {getStateName(data?.state || stateName)}
                 </span>
               )}
               {latestDate && (
@@ -161,7 +161,7 @@ export default function MandiDetailView({
               {t(
                 'markets_mandi_varieties_subtitle',
                 'Showing only varieties with recorded prices at {mandi}. Click any variety to view 1-Year / 6-Year trends, forecast & daily history.'
-              ).replace('{mandi}', data?.market_name || marketName)}
+              ).replace('{mandi}', getMarketName(data?.market_name || marketName))}
             </p>
           </div>
         </div>
@@ -235,7 +235,7 @@ export default function MandiDetailView({
                   >
                     <td className="py-3 px-3 font-semibold text-gray-900">
                       <div className="flex items-center gap-2">
-                        <span>{v.variety}</span>
+                        <span>{getVarietyName(v.variety)}</span>
                         <span className="text-[10px] font-medium text-gray-400">
                           ({v.observations_count}d)
                         </span>

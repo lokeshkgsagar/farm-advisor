@@ -91,7 +91,7 @@ export default function VarietyDetailView({
   unitLabel = 'quintal',
   onBack,
 }) {
-  const { t } = useI18n()
+  const { t, getMarketName, getDistrictName, getVarietyName, getStateName } = useI18n()
   const [trendRange, setTrendRange] = useState('1y') // Strictly '1y' or '6y'
   const [historyDays, setHistoryDays] = useState(30) // 15 or 30
   const [data, setData] = useState(null)
@@ -148,6 +148,10 @@ export default function VarietyDetailView({
   const displayMarket = data?.market_name || marketName
   const displayDistrict = data?.district || mandi?.district || ''
   const displayVariety = data?.variety || variety
+  const localizedMarket = getMarketName(displayMarket)
+  const localizedDistrict = getDistrictName(displayDistrict)
+  const localizedVariety = getVarietyName(displayVariety)
+  const localizedState = getStateName(data?.state || stateName)
   const resolvedCropLabel = cleanCropDisplayName(displayCommodityName || data?.display_name || data?.commodity || cleanCrop)
 
   return (
@@ -164,7 +168,7 @@ export default function VarietyDetailView({
           <span>
             {autoSkipped
               ? t('markets_back_to_all_mandis', '← Back to All Mandis').replace(/^←\s*/, '')
-              : t('markets_back_to_mandi', 'Back to {mandi}').replace('{mandi}', displayMarket)}
+              : t('markets_back_to_mandi', 'Back to {mandi}').replace('{mandi}', localizedMarket)}
           </span>
         </button>
 
@@ -172,17 +176,17 @@ export default function VarietyDetailView({
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg sm:text-xl font-bold text-gray-900">
-                {resolvedCropLabel} · {displayVariety} — {displayMarket}
+                {resolvedCropLabel} · {localizedVariety} — {localizedMarket}
               </h2>
               <span className="text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full">
-                {displayVariety}
+                {localizedVariety}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500">
               {displayDistrict && (
                 <span className="inline-flex items-center gap-1">
                   <MapPin className="w-3.5 h-3.5 text-gray-400" />
-                  {displayDistrict}, {data?.state || stateName}
+                  {localizedDistrict}, {localizedState}
                 </span>
               )}
               {latestRates?.arrival_date && (
@@ -273,7 +277,7 @@ export default function VarietyDetailView({
                   </span>
                 </h3>
                 <p className="text-xs text-gray-500">
-                  {resolvedCropLabel} ({displayVariety}) @ {displayMarket} (₹/{unitLabel}) ·{' '}
+                  {resolvedCropLabel} ({localizedVariety}) @ {localizedMarket} (₹/{unitLabel}) ·{' '}
                   {trendRange === '1y'
                     ? t('markets_one_year_trend_subtitle', 'Past 12 months sanitized Agmarknet rates')
                     : t('markets_six_year_trend_subtitle_relative', 'Multi-year monthly averages (relative median outlier guard active)')}
@@ -409,9 +413,9 @@ export default function VarietyDetailView({
                       'markets_forecast_building_notice_crop',
                       'Seasonal insights and sell-vs-hold guidance below are derived from {mandi} historical records and seasonal profile for {commodity} ({variety}).'
                     )
-                      .replace('{mandi}', displayMarket)
+                      .replace('{mandi}', localizedMarket)
                       .replace('{commodity}', resolvedCropLabel)
-                      .replace('{variety}', displayVariety)}
+                      .replace('{variety}', localizedVariety)}
                   </p>
                 </div>
               </div>
@@ -427,7 +431,7 @@ export default function VarietyDetailView({
                   <span>{t('markets_past_15_30d_history_title', 'Past 15 and 30 Days Price History')}</span>
                 </h3>
                 <p className="text-xs text-gray-500">
-                  {resolvedCropLabel} ({displayVariety}) @ {displayMarket} (₹/{unitLabel})
+                  {resolvedCropLabel} ({localizedVariety}) @ {localizedMarket} (₹/{unitLabel})
                 </p>
               </div>
 

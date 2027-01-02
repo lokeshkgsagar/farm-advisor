@@ -1,5 +1,10 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
 import { MARKET_TRANSLATIONS } from './marketTranslations'
+import {
+  translateMarketName,
+  translateDistrictName,
+  translateVarietyName,
+} from './marketEntityTranslations'
 
 export const LANGUAGES = [
   { code: 'kn', name: 'ಕನ್ನಡ',   label: 'Kannada',   flag: '🇮🇳' },
@@ -5854,6 +5859,10 @@ export function I18nProvider({ children }) {
     return entry[lang] || entry['en'] || stateName
   }
 
+  const getMarketName = (name) => translateMarketName(name, lang)
+  const getDistrictName = (name) => translateDistrictName(name, lang)
+  const getVarietyName = (name) => translateVarietyName(name, lang)
+
   const getMonthLabel = (monthStr) => {
     if (!monthStr) return ''
     const key = String(monthStr).trim().slice(0, 3).toLowerCase()
@@ -5879,6 +5888,9 @@ export function I18nProvider({ children }) {
         t,
         getCommodityName,
         getStateName,
+        getMarketName,
+        getDistrictName,
+        getVarietyName,
         getMonthLabel,
         getUnitLabel,
         languages: LANGUAGES,
@@ -5900,6 +5912,9 @@ export function useI18n() {
       t: (k, fb = '') => TRANSLATIONS[k]?.['kn'] || fb || k,
       getCommodityName: (n) => COMMODITY_NAMES[n]?.['kn'] || n,
       getStateName: (s) => STATE_NAMES[s]?.['kn'] || s,
+      getMarketName: (n) => translateMarketName(n, 'kn'),
+      getDistrictName: (n) => translateDistrictName(n, 'kn'),
+      getVarietyName: (n) => translateVarietyName(n, 'kn'),
       getMonthLabel: (m) => MONTH_NAMES[String(m || '').slice(0, 3).toLowerCase()]?.['kn'] || m,
       getUnitLabel: (u) => u || 'quintal',
       languages: LANGUAGES,

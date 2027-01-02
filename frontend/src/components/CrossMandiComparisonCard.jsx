@@ -34,7 +34,7 @@ export default function CrossMandiComparisonCard({
   trackingNotice = null,
   onSelectMandi = null,
 }) {
-  const { t } = useI18n()
+  const { t, getMarketName, getDistrictName, getVarietyName, getStateName } = useI18n()
   const [selectedMandi, setSelectedMandi] = useState(null)
   const [mandiDays, setMandiDays] = useState(30)
   const [mandiHistory, setMandiHistory] = useState(null)
@@ -166,7 +166,7 @@ export default function CrossMandiComparisonCard({
           {trackingNotice ||
             t('markets_no_mandi_records', 'No live APMC rates recorded yet for this crop in {state}.').replace(
               '{state}',
-              stateName
+              getStateName(stateName)
             )}
         </div>
       ) : (
@@ -211,7 +211,7 @@ export default function CrossMandiComparisonCard({
                       <td className="py-3 px-3">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <LineChartIcon className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                          <span>{m.market_name}</span>
+                          <span>{getMarketName(m.market_name)}</span>
                           {m.is_highest && (
                             <span className="bg-emerald-600 text-white text-[10px] px-1.5 py-0.5 rounded font-bold">
                               {t('markets_top_rate', 'TOP RATE')}
@@ -219,7 +219,7 @@ export default function CrossMandiComparisonCard({
                           )}
                           {m.variety && (
                             <span className="bg-amber-100 text-amber-800 text-[10px] px-1.5 py-0.5 rounded font-semibold">
-                              {m.variety}
+                              {getVarietyName(m.variety)}
                             </span>
                           )}
                           {m.is_variety_fallback && selectedVariety && (
@@ -236,7 +236,7 @@ export default function CrossMandiComparisonCard({
                           )}
                         </div>
                       </td>
-                      <td className="py-3 px-3 text-gray-500 text-xs">{m.district}</td>
+                      <td className="py-3 px-3 text-gray-500 text-xs">{getDistrictName(m.district)}</td>
                       <td className="py-3 px-3 text-right text-gray-600">
                         {m.min_price != null ? `${CURRENCY}${Number(m.min_price).toLocaleString('en-IN')}` : '—'}
                       </td>
@@ -279,16 +279,16 @@ export default function CrossMandiComparisonCard({
                 <div className="space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <h4 className="font-bold text-gray-900 text-sm sm:text-base">
-                      {selectedMandi.market_name}
+                      {getMarketName(selectedMandi.market_name)}
                     </h4>
                     {selectedMandi.district && (
-                      <span className="text-xs text-gray-500">({selectedMandi.district})</span>
+                      <span className="text-xs text-gray-500">({getDistrictName(selectedMandi.district)})</span>
                     )}
                     {(selectedVariety || selectedMandi.variety) && (
                       <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
                         {mandiHistory?.variety_fallback_used
-                          ? `${t('markets_overall_crop_badge', 'Overall')} (${selectedVariety} N/A)`
-                          : selectedVariety || selectedMandi.variety}
+                          ? `${t('markets_overall_crop_badge', 'Overall')} (${getVarietyName(selectedVariety)} N/A)`
+                          : getVarietyName(selectedVariety || selectedMandi.variety)}
                       </span>
                     )}
                   </div>
@@ -394,7 +394,7 @@ export default function CrossMandiComparisonCard({
                             labelFormatter={(_, payload) => {
                               const row = payload?.[0]?.payload
                               if (!row) return ''
-                              return `${row.display_date || row.arrival_date}${row.variety ? ` · ${row.variety}` : ''}`
+                              return `${row.display_date || row.arrival_date}${row.variety ? ` · ${getVarietyName(row.variety)}` : ''}`
                             }}
                             contentStyle={{ borderRadius: '0.75rem', borderColor: '#cbd5e1', fontSize: '12px' }}
                           />
@@ -444,7 +444,7 @@ export default function CrossMandiComparisonCard({
                         {drillTableRows.map((pt) => (
                           <tr key={pt.arrival_date} className="hover:bg-gray-50">
                             <td className="py-1.5 px-3 font-medium text-gray-700">{pt.display_date || pt.arrival_date}</td>
-                            <td className="py-1.5 px-3 text-gray-500">{pt.variety || '—'}</td>
+                            <td className="py-1.5 px-3 text-gray-500">{pt.variety ? getVarietyName(pt.variety) : '—'}</td>
                             <td className="py-1.5 px-3 text-right text-gray-600">
                               {CURRENCY}
                               {pt.min_price_inr.toLocaleString('en-IN')}
@@ -473,7 +473,7 @@ export default function CrossMandiComparisonCard({
                 'markets_cross_mandi_tip',
                 '💡 Farmers in neighboring taluks can divert produce to {mandi} for up to {margin} per {unit} above the state average.'
               )
-                .replace('{mandi}', bestMandi)
+                .replace('{mandi}', getMarketName(bestMandi))
                 .replace('{margin}', `${CURRENCY}${Math.max(0, Math.round(highestModalPrice - currentPrice))}`)
                 .replace('{unit}', unitLabel)}
             </p>

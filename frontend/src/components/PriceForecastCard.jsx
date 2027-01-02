@@ -48,7 +48,7 @@ export default function PriceForecastCard({
   nearestMandiComparison = null,
   lang: langProp = null,
 }) {
-  const { t, getMonthLabel, lang: ctxLang } = useI18n()
+  const { t, getMonthLabel, getMarketName, getDistrictName, getVarietyName, lang: ctxLang } = useI18n()
   const activeLang = langProp || ctxLang || 'en'
   const isKannada = activeLang === 'kn'
 
@@ -417,7 +417,7 @@ export default function PriceForecastCard({
                         : 'Nearest Mandi Comparison (Same Variety):'}
                     </strong>
                     <span className="font-semibold text-gray-800 break-words">
-                      {nearestComparison.neighbor_market}
+                      {getMarketName(nearestComparison.neighbor_market)}
                       {hasDist
                         ? isKannada
                           ? ` (~${Math.round(Number(nearestComparison.distance_km))} ಕಿ.ಮೀ.)`
@@ -426,7 +426,7 @@ export default function PriceForecastCard({
                     </span>
                     {nearestComparison.variety && (
                       <span className="text-[11px] font-medium text-gray-600 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded-full">
-                        {nearestComparison.variety}
+                        {getVarietyName(nearestComparison.variety)}
                       </span>
                     )}
                   </div>

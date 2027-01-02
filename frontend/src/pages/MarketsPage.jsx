@@ -22,7 +22,7 @@ const CATEGORY_FILTERS = [
 ]
 
 export default function MarketsPage({ defaultCommodity = 'Areca Nut', selectionNonce = 0, viewAllNonce = 0 }) {
-  const { lang, t, getCommodityName, getStateName, getUnitLabel } = useI18n()
+  const { lang, t, getCommodityName, getStateName, getMarketName, getDistrictName, getVarietyName, getUnitLabel } = useI18n()
   const { location } = useLocationContext()
   const [commodities, setCommodities] = useState([])
   const [selectedCommodity, setSelectedCommodity] = useState(defaultCommodity)
@@ -367,7 +367,7 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut', selectionN
           <div className="w-8 h-8 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
           <p className="text-sm">
             {t('markets_loading_mandi_varieties', 'Loading varieties for {mandi}…')
-              .replace('{mandi}', selectedMandi?.market_name || '')}
+              .replace('{mandi}', getMarketName(selectedMandi?.market_name || ''))}
           </p>
         </div>
       ) : selectedMandi && selectedMandiVariety ? (
@@ -470,7 +470,7 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut', selectionN
                 {t('markets_top_regional_mandi', 'Top Regional Mandi')}
               </span>
               <p className="text-base font-bold text-blue-950 mt-1 truncate">
-                {analytics.best_mandi || t('markets_awaiting_sync', 'Awaiting Sync')}
+                {analytics.best_mandi ? getMarketName(analytics.best_mandi) : t('markets_awaiting_sync', 'Awaiting Sync')}
               </p>
               <p className="text-xs font-bold text-blue-700 mt-1">
                 {analytics.highest_modal_price != null
