@@ -57,7 +57,7 @@ const CATTLE_BREED_OPTIONS = [
 const CATTLE_ANIMAL_TYPES = ['Cow', 'Buffalo', 'Heifer', 'Calf']
 
 export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCertificateVerifier }) {
-  const { t, lang } = useI18n()
+  const { t, lang, getStateName, getDistrictName } = useI18n()
   const { location } = useLocationContext()
   const { user } = useAuth()
   const isAdmin = user?.role === 'admin'
@@ -369,7 +369,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
   const fetchDoctors = () => {
     setDoctorsLoading(true)
     const dt = doctorTypeFilter === 'All' ? null : doctorTypeFilter
-    dairyApi.getDoctors(dt, doctorSearch.trim() || null)
+    dairyApi.getDoctors(dt, doctorSearch.trim() || null, lang)
       .then(res => {
         setDoctors(res.data || [])
         setDoctorsLoading(false)
@@ -381,7 +381,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
     if (activeSubTab === 'disease' && healthView === 'doctors') {
       fetchDoctors()
     }
-  }, [activeSubTab, healthView, doctorTypeFilter, doctorSearch])
+  }, [activeSubTab, healthView, doctorTypeFilter, doctorSearch, lang])
 
   // Load Cattle Market listings
   const fetchCattle = () => {
@@ -395,6 +395,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
       min_price: cattleMinPrice,
       max_price: cattleMaxPrice,
       sort_by: cattleSortBy,
+      language: lang,
     })
       .then(res => {
         setCattleListings(res.data || [])
@@ -407,7 +408,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
     if (activeSubTab === 'cattle') {
       fetchCattle()
     }
-  }, [activeSubTab, activeState, activeDistrict, activeLocationName, showAllIndiaCattle, cattleBreedFilter, cattleMinPrice, cattleMaxPrice, cattleSortBy])
+  }, [activeSubTab, activeState, activeDistrict, activeLocationName, showAllIndiaCattle, cattleBreedFilter, cattleMinPrice, cattleMaxPrice, cattleSortBy, lang])
 
   const handleCreateDoctor = (e) => {
     e.preventDefault()
@@ -518,7 +519,9 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
               {advisory?.subtitle || `${lang === 'kn' ? 'ಹೈನುಗಾರಿಕೆ ಮಾಹಿತಿ ಕೇಂದ್ರ · ' : ''}Milk Rates, Breed Matching, Nutrition, Sire Selection & Vet Advisor`}
             </p>
             <p className="text-[11px] font-medium text-amber-700 mt-0.5">
-              {`Showing Dairy Advisory for ${activeLocationName},${activeState}`}
+              {t('dairy_showing_advisory_for', 'Showing Dairy Advisory for {location}, {state}')
+                .replace('{location}', getDistrictName(activeLocationName))
+                .replace('{state}', getStateName(activeState))}
             </p>
           </div>
         </div>
@@ -529,20 +532,20 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs shrink-0 self-start sm:self-center cursor-pointer"
         >
           <ShieldCheck className="w-4 h-4" />
-          <span>Verify Yield Certificate</span>
+          <span>{t('dairy_verify_yield_cert', 'Verify Yield Certificate')}</span>
         </button>
       </div>
 
       {/* SUB-TABS NAVIGATION */}
       <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar border-b border-gray-200">
         {[
-          { id: 'passbook', label: 'Passbook & SMS', labelKn: 'ಹಾಲು ಪಾಸ್‌ಬುಕ್', icon: Layers },
-          { id: 'rates', label: 'Milk Rate Board', labelKn: 'ಹಾಲು ದರ ಪಟ್ಟಿ', icon: Droplet },
-          { id: 'disease', label: 'Livestock Health', labelKn: 'ಆರೋಗ್ಯ & ಪ್ರಥಮ ಚಿಕಿತ್ಸೆ', icon: HeartPulse },
-          { id: 'cattle', label: t('cattle_market', 'Cattle Market'), labelKn: t('cattle_market_sub', 'ಜಾನುವಾರು ಮಾರುಕಟ್ಟೆ'), icon: ShoppingBag },
-          { id: 'breeds', label: 'Climate Breeds', labelKn: 'ತಳಿ ಆಯ್ಕೆ', icon: Sparkles },
-          { id: 'feed', label: 'Feed & Nutrition', labelKn: 'ಮೇವು ಮತ್ತು ಪೋಷಣೆ', icon: Layers },
-          { id: 'sire', label: 'Sire Semen Guide', labelKn: 'ವೀರ್ಯ ತಳಿ ಮಾರ್ಗದರ್ಶಿ', icon: GitMerge },
+          { id: 'passbook', label: t('dairy_tab_passbook', 'Passbook & SMS'), icon: Layers },
+          { id: 'rates', label: t('dairy_tab_rates', 'Milk Rate Board'), icon: Droplet },
+          { id: 'disease', label: t('dairy_tab_health', 'Livestock Health'), icon: HeartPulse },
+          { id: 'cattle', label: t('dairy_tab_cattle', 'Cattle Market'), icon: ShoppingBag },
+          { id: 'breeds', label: t('dairy_tab_breeds', 'Climate Breeds'), icon: Sparkles },
+          { id: 'feed', label: t('dairy_tab_feed', 'Feed & Nutrition'), icon: Layers },
+          { id: 'sire', label: t('dairy_tab_sire', 'Sire Semen Guide'), icon: GitMerge },
         ].map((tab) => {
           const Icon = tab.icon
           const isActive = activeSubTab === tab.id
@@ -559,9 +562,6 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
               <Icon className={`w-4 h-4 ${isActive ? 'text-amber-600' : 'text-gray-400'}`} />
               <div className="text-left">
                 <div>{tab.label}</div>
-                {lang === 'kn' && tab.labelKn && (
-                  <div className="text-[10px] font-normal text-gray-400">{tab.labelKn}</div>
-                )}
               </div>
             </button>
           )
@@ -765,13 +765,18 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
               </div>
               <h2 className="text-base sm:text-lg font-bold mt-1">
                 {activeState === 'Karnataka'
-                  ? 'KMF Nandini Standard Payout: ₹42/L Base + ₹5/L State Incentive = ₹47.00/L'
-                  : `${activeState} Regional Procurement Benchmark (${rates[0]?.dairy_name || 'State Cooperative'})`}
+                  ? t('dairy_standard_payout_banner', '{dairy} Standard Payout: ₹{base}/L Base + ₹{incentive}/L State Incentive = ₹{total}/L')
+                      .replace('{dairy}', 'KMF Nandini')
+                      .replace('{base}', '42')
+                      .replace('{incentive}', '5')
+                      .replace('{total}', '47.00')
+                  : `${getStateName(activeState)} Regional Procurement Benchmark (${rates[0]?.dairy_name || 'State Cooperative'})`}
               </h2>
               <p className="text-xs text-amber-100 mt-0.5">
                 {activeState === 'Karnataka'
-                  ? 'Eligible registered dairy farmers receive ₹5.00/L direct benefit transfer directly to their bank accounts.'
-                  : `LiveFat/SNF procurement comparison for ${activeLocationName}, ${activeState}.`}
+                  ? t('dairy_standard_payout_sub', 'Eligible registered dairy farmers receive ₹{incentive}/L direct benefit transfer directly to their bank accounts.')
+                      .replace('{incentive}', '5.00')
+                  : `LiveFat/SNF procurement comparison for ${getDistrictName(activeLocationName)}, ${getStateName(activeState)}.`}
               </p>
             </div>
           </div>
@@ -782,24 +787,30 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
               <div>
                 <h3 className="font-bold text-gray-800 text-sm sm:text-base flex items-center gap-2">
                   <Droplet className="w-4 h-4 text-blue-500" />
-                  Major Dairies Procurement Rate Board ({activeState})
+                  {t('dairy_rates_board_title', 'Major Dairies Procurement Rate Board ({state})')
+                    .replace('{state}', getStateName(activeState))}
                 </h3>
                 <p className="text-xs text-gray-500">
-                  Current procurement prices across major cooperatives and private dairies in {activeState}
+                  {t('dairy_rates_board_subtitle', 'Current procurement prices across major cooperatives and private dairies in {state}')
+                    .replace('{state}', getStateName(activeState))}
                 </p>
               </div>
               <div className="flex gap-1.5 bg-gray-100 p-1 rounded-xl">
-                {['All', 'Cow', 'Buffalo'].map(type => (
+                {[
+                  { value: 'All', label: t('dairy_filter_all_milk', 'All Milk') },
+                  { value: 'Cow', label: t('dairy_filter_cow_milk', 'Cow Milk') },
+                  { value: 'Buffalo', label: t('dairy_filter_buffalo_milk', 'Buffalo Milk') },
+                ].map(({ value, label }) => (
                   <button
-                    key={type}
-                    onClick={() => setMilkFilter(type)}
+                    key={value}
+                    onClick={() => setMilkFilter(value)}
                     className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
-                      milkFilter === type
+                      milkFilter === value
                         ? 'bg-white text-gray-800 shadow-sm'
                         : 'text-gray-500 hover:text-gray-800'
                     }`}
                   >
-                    {type} Milk
+                    {label}
                   </button>
                 ))}
               </div>
@@ -813,12 +824,12 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                 <table className="w-full text-left text-xs sm:text-sm">
                   <thead>
                     <tr className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-200">
-                      <th className="py-2.5 px-3">Dairy & Brand</th>
-                      <th className="py-2.5 px-3">Type & Quality Slab</th>
-                      <th className="py-2.5 px-3 text-right">Base Fat / SNF</th>
-                      <th className="py-2.5 px-3 text-right">Dairy Base</th>
-                      <th className="py-2.5 px-3 text-right text-emerald-600">Govt Incentive</th>
-                      <th className="py-2.5 px-3 text-right font-bold text-gray-900">Total Payout</th>
+                      <th className="py-2.5 px-3">{t('dairy_col_dairy_brand', 'Dairy & Brand')}</th>
+                      <th className="py-2.5 px-3">{t('dairy_col_type_slab', 'Type & Quality Slab')}</th>
+                      <th className="py-2.5 px-3 text-right">{t('dairy_col_base_fat_snf', 'Base Fat / SNF')}</th>
+                      <th className="py-2.5 px-3 text-right">{t('dairy_col_dairy_base', 'Dairy Base')}</th>
+                      <th className="py-2.5 px-3 text-right text-emerald-600">{t('dairy_col_govt_incentive', 'Govt Incentive')}</th>
+                      <th className="py-2.5 px-3 text-right font-bold text-gray-900">{t('dairy_col_total_payout', 'Total Payout')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
@@ -982,17 +993,17 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
             <div>
               <h3 className="font-bold text-gray-800 text-sm sm:text-base flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-amber-500" />
-                Weather-Matched High-Yield Cow & Buffalo Breeds
+                {t('dairy_breeds_title', 'Weather-Matched High-Yield Cow & Buffalo Breeds')}
               </h3>
               <p className="text-xs text-gray-500">
-                Climate-tailored breed profiles including HF Cross, Jersey Cross, Gir, Hallikar, Malnad Gidda, Murrah & Jaffarabadi
+                {t('dairy_breeds_sub', 'Climate-tailored breed profiles including HF Cross, Jersey Cross, Gir, Hallikar, Malnad Gidda, Murrah & Jaffarabadi')}
               </p>
             </div>
             
             {/* Ambient temperature simulation slider */}
             <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 px-3 py-1.5 rounded-xl">
               <Thermometer className="w-4 h-4 text-red-500" />
-              <span className="text-xs font-medium text-gray-600">Simulate Temp:</span>
+              <span className="text-xs font-medium text-gray-600">{t('dairy_simulate_temp', 'Simulate Temp')}:</span>
               <input
                 type="range"
                 min="18"
@@ -1007,17 +1018,21 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
 
           {/* Filter Pills */}
           <div className="flex gap-2">
-            {['All', 'Cow', 'Buffalo'].map(type => (
+            {[
+              { value: 'All', label: t('dairy_breeds_all', 'All Breeds') },
+              { value: 'Cow', label: t('dairy_breeds_cow', 'Cow Breeds') },
+              { value: 'Buffalo', label: t('dairy_breeds_buffalo', 'Buffalo Breeds') },
+            ].map(({ value, label }) => (
               <button
-                key={type}
-                onClick={() => setBreedAnimalFilter(type)}
+                key={value}
+                onClick={() => setBreedAnimalFilter(value)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all border ${
-                  breedAnimalFilter === type
+                  breedAnimalFilter === value
                     ? 'bg-amber-700 text-white border-amber-800'
                     : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
                 }`}
               >
-                {type} Breeds
+                {label}
               </button>
             ))}
           </div>
@@ -1030,6 +1045,10 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
               {breeds.map(b => {
                 const isOptimal = b.weather_match.suitability_score === 'high'
                 const isLow = b.weather_match.suitability_score === 'low'
+                const localizedBreedName =
+                  lang !== 'en' && (b.breed_localized || b.breed_kannada)
+                    ? (b.breed_localized || b.breed_kannada)
+                    : b.breed_name
                 return (
                   <div
                     key={b.id}
@@ -1051,24 +1070,26 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                       </div>
 
                       <h4 className="font-bold text-gray-900 text-base">
-                        {b.breed_name}
+                        {localizedBreedName}
                       </h4>
-                      <p className="text-xs font-medium text-amber-900 mb-2">
-                        {b.breed_kannada}
-                      </p>
+                      {lang !== 'en' && localizedBreedName !== b.breed_name && (
+                        <p className="text-xs font-medium text-amber-900 mb-2">
+                          {b.breed_name}
+                        </p>
+                      )}
 
                       {/* Yield & Fat Metrics */}
                       <div className="grid grid-cols-3 gap-2 bg-gray-50 p-2.5 rounded-xl text-center mb-3">
                         <div>
-                          <div className="text-[10px] text-gray-500 uppercase font-semibold">Avg Yield</div>
-                          <div className="text-xs font-bold text-gray-800">{b.avg_yield_litres} L/day</div>
+                          <div className="text-[10px] text-gray-500 uppercase font-semibold">{t('dairy_avg_yield', 'Avg Yield')}</div>
+                          <div className="text-xs font-bold text-gray-800">{b.avg_yield_litres} {t('dairy_litres_per_day', 'L/day')}</div>
                         </div>
                         <div>
-                          <div className="text-[10px] text-gray-500 uppercase font-semibold">Peak Yield</div>
-                          <div className="text-xs font-bold text-emerald-700">{b.peak_yield_litres} L/day</div>
+                          <div className="text-[10px] text-gray-500 uppercase font-semibold">{t('dairy_peak_yield', 'Peak Yield')}</div>
+                          <div className="text-xs font-bold text-emerald-700">{b.peak_yield_litres} {t('dairy_litres_per_day', 'L/day')}</div>
                         </div>
                         <div>
-                          <div className="text-[10px] text-gray-500 uppercase font-semibold">Fat %</div>
+                          <div className="text-[10px] text-gray-500 uppercase font-semibold">{t('dairy_fat_pct', 'Fat %')}</div>
                           <div className="text-xs font-bold text-amber-800">{b.fat_pct}%</div>
                         </div>
                       </div>
@@ -1081,19 +1102,19 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                       <div className="p-2.5 bg-amber-50/60 rounded-xl border border-amber-100 text-xs text-amber-950 space-y-1">
                         <div className="font-semibold flex items-center gap-1.5">
                           <Wind className="w-3.5 h-3.5 text-amber-700" />
-                          Climate Care at {b.weather_match.current_temp}°C:
+                          {t('dairy_climate_care_at', 'Climate Care at {temp}°C').replace('{temp}', String(b.weather_match.current_temp))}:
                         </div>
                         <p className="text-[11px] text-amber-900">{b.weather_match.cooling_advice}</p>
                       </div>
                     </div>
 
                     <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
-                      <span className="text-gray-500">Resistance: <strong className="text-gray-700">{b.disease_resistance}</strong></span>
+                      <span className="text-gray-500">{t('dairy_resistance', 'Resistance')}: <strong className="text-gray-700">{b.disease_resistance}</strong></span>
                       <button
                         onClick={() => triggerVoiceWithPrompt(buildLocalizedVoicePrompt('breed', { breedName: b.breed_name }, lang))}
                         className="text-amber-700 font-semibold hover:underline flex items-center gap-1"
                       >
-                        {t('ask_voice_advisor', 'Ask Voice Advisor')} <Volume2 className="w-3.5 h-3.5" />
+                        {t('dairy_ask_voice_advisor', 'Ask Voice Advisor')} <Volume2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
@@ -1111,10 +1132,10 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
             <div>
               <h3 className="font-bold text-gray-800 text-sm sm:text-base flex items-center gap-2">
                 <Layers className="w-4 h-4 text-emerald-600" />
-                Targeted Feed & Nutrition Planner (ಮೇವು ಮತ್ತು ಪೋಷಣೆ ಯೋಜನೆ)
+                {t('dairy_feed_title', 'Targeted Feed & Nutrition Planner')}
               </h3>
               <p className="text-xs text-gray-500">
-                Dedicated daily rations for (a) Unfertilized / Dry Cows & Buffaloes and (b) High-Yield Lactating Cattle
+                {t('dairy_feed_sub', 'Dedicated daily rations for (a) Unfertilized / Dry Cows & Buffaloes and (b) High-Yield Lactating Cattle')}
               </p>
             </div>
 
@@ -1124,9 +1145,9 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                 onChange={(e) => setFeedAnimalFilter(e.target.value)}
                 className="text-xs font-semibold bg-gray-50 border border-gray-200 rounded-xl px-2.5 py-1.5"
               >
-                <option value="All">All Cattle</option>
-                <option value="Cow">Cows (ಹಸುಗಳು)</option>
-                <option value="Buffalo">Buffaloes (ಎಮ್ಮೆಗಳು)</option>
+                <option value="All">{t('dairy_feed_all_cattle', 'All Cattle')}</option>
+                <option value="Cow">{t('dairy_cattle_breed_cow', 'Cow')}</option>
+                <option value="Buffalo">{t('dairy_cattle_breed_buffalo', 'Buffalo')}</option>
               </select>
 
               <select
@@ -1134,9 +1155,9 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                 onChange={(e) => setFeedStageFilter(e.target.value)}
                 className="text-xs font-semibold bg-gray-50 border border-gray-200 rounded-xl px-2.5 py-1.5"
               >
-                <option value="All">All Stages</option>
-                <option value="Dry">Dry / Unfertilized</option>
-                <option value="Lactating">High-Yield Lactating</option>
+                <option value="All">{t('dairy_feed_all_stages', 'All Stages')}</option>
+                <option value="Dry">{t('dairy_feed_dry_stage', 'Dry / Unfertilized Preparation')}</option>
+                <option value="Lactating">{t('dairy_feed_lactating_stage', 'High-Yield Lactating')}</option>
               </select>
             </div>
           </div>
@@ -1145,7 +1166,12 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
             <div className="p-12 text-center text-gray-400">Loading daily feed rations…</div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {feedPlans.map(plan => (
+              {feedPlans.map(plan => {
+                const displayPlanTitle =
+                  lang !== 'en'
+                    ? (plan.plan_title_localized || plan.plan_title_kannada || plan.plan_title)
+                    : (plan.plan_title || `${plan.animal_type} Daily Nutrition Ration`)
+                return (
                 <div
                   key={plan.id}
                   className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm hover:border-emerald-300 transition-colors flex flex-col justify-between"
@@ -1157,55 +1183,52 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                           ? 'bg-blue-100 text-blue-800 border-blue-200'
                           : 'bg-amber-100 text-amber-800 border-amber-200'
                       }`}>
-                        {plan.stage === 'Lactating' ? '🍼 High-Yield Lactating' : '🌾 Dry / Unfertilized Preparation'}
+                        {plan.stage === 'Lactating'
+                          ? `🍼 ${t('dairy_feed_lactating_stage', 'High-Yield Lactating')}`
+                          : `🌾 ${t('dairy_feed_dry_stage', 'Dry / Unfertilized Preparation')}`}
                       </span>
                       <span className="text-xs font-bold text-gray-700">
-                        Body Wt: ~{plan.body_weight_kg} kg
+                        {t('dairy_body_wt', 'Body Wt: ~{weight} kg').replace('{weight}', String(plan.body_weight_kg))}
                       </span>
                     </div>
 
-                    <h4 className="font-bold text-gray-900 text-base">
-                      {plan.plan_title || `${plan.animal_type} Daily Nutrition Ration`}
+                    <h4 className="font-bold text-gray-900 text-base mb-3">
+                      {displayPlanTitle}
                     </h4>
-                    {plan.plan_title_kannada && (
-                      <p className="text-xs font-semibold text-emerald-900 mb-3">
-                        {plan.plan_title_kannada}
-                      </p>
-                    )}
 
                     {/* Breakdown table */}
                     <div className="bg-gray-50 rounded-xl p-3 space-y-2 border border-gray-100 text-xs">
                       <div className="flex justify-between items-center py-1 border-b border-gray-200/60">
-                        <span className="text-gray-600">🌿 Green Fodder (ಹಸಿರು ಮೇವು):</span>
-                        <strong className="text-gray-900">{plan.green_fodder_kg} kg / day</strong>
+                        <span className="text-gray-600">🌿 {t('dairy_green_fodder', 'Green Fodder')}:</span>
+                        <strong className="text-gray-900">{plan.green_fodder_kg} {t('dairy_kg_per_day', 'kg / day')}</strong>
                       </div>
                       <div className="flex justify-between items-center py-1 border-b border-gray-200/60">
-                        <span className="text-gray-600">🌾 Dry Fodder / Straw (ಒಣ ಮೇವು):</span>
-                        <strong className="text-gray-900">{plan.dry_fodder_kg} kg / day</strong>
+                        <span className="text-gray-600">🌾 {t('dairy_dry_fodder', 'Dry Fodder / Straw')}:</span>
+                        <strong className="text-gray-900">{plan.dry_fodder_kg} {t('dairy_kg_per_day', 'kg / day')}</strong>
                       </div>
                       <div className="flex justify-between items-center py-1 border-b border-gray-200/60">
-                        <span className="text-gray-600">🥣 Cattle Feed Concentrate (ಹಿಂಡಿ/ಬೂಸ):</span>
-                        <strong className="text-emerald-700 font-bold">{plan.concentrate_kg} kg / day</strong>
+                        <span className="text-gray-600">🥣 {t('dairy_concentrate', 'Cattle Feed Concentrate')}:</span>
+                        <strong className="text-emerald-700 font-bold">{plan.concentrate_kg} {t('dairy_kg_per_day', 'kg / day')}</strong>
                       </div>
                       <div className="flex justify-between items-center py-1 border-b border-gray-200/60">
-                        <span className="text-gray-600">🧪 Mineral Mixture (ಖನಿಜ ಮಿಶ್ರಣ):</span>
-                        <strong className="text-gray-900">{plan.mineral_mixture_g} grams / day</strong>
+                        <span className="text-gray-600">🧪 {t('dairy_mineral_mixture', 'Mineral Mixture')}:</span>
+                        <strong className="text-gray-900">{plan.mineral_mixture_g} {t('dairy_grams_per_day', 'grams / day')}</strong>
                       </div>
                       {plan.bypass_fat_g > 0 && (
                         <div className="flex justify-between items-center py-1 border-b border-gray-200/60">
-                          <span className="text-gray-600">🧈 Bypass Fat (ಬೈಪಾಸ್ ಕೊಬ್ಬು):</span>
-                          <strong className="text-amber-800 font-bold">{plan.bypass_fat_g} g / day</strong>
+                          <span className="text-gray-600">🧈 Bypass Fat:</span>
+                          <strong className="text-amber-800 font-bold">{plan.bypass_fat_g} {t('dairy_grams_per_day', 'grams / day')}</strong>
                         </div>
                       )}
                       <div className="flex justify-between items-center py-1">
-                        <span className="text-gray-600">💧 Clean Drinking Water:</span>
-                        <strong className="text-blue-700">{plan.water_litres} Litres / day</strong>
+                        <span className="text-gray-600">💧 {t('dairy_drinking_water', 'Clean Drinking Water')}:</span>
+                        <strong className="text-blue-700">{plan.water_litres} {t('dairy_litres_per_day_full', 'Litres / day')}</strong>
                       </div>
                     </div>
 
                     {/* Practical tip */}
                     <div className="mt-3 p-3 bg-emerald-50 rounded-xl border border-emerald-100 text-xs text-emerald-950">
-                      <p className="font-semibold text-emerald-900 mb-1">Feeding Routine & Schedule:</p>
+                      <p className="font-semibold text-emerald-900 mb-1">{t('dairy_feeding_routine', 'Feeding Routine & Schedule')}:</p>
                       <p className="text-[11px] leading-relaxed">{plan.schedule_tips}</p>
                     </div>
                   </div>
@@ -1216,11 +1239,12 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                       onClick={() => triggerVoiceWithPrompt(buildLocalizedVoicePrompt('feed', { animalType: plan.animal_type, stage: plan.stage }, lang))}
                       className="text-emerald-700 font-semibold hover:underline flex items-center gap-1"
                     >
-                      {t('ask_voice_advisor', 'Ask Voice Advisor')} <Volume2 className="w-3.5 h-3.5" />
+                      {t('dairy_ask_voice_advisor', 'Ask Voice Advisor')} <Volume2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>
@@ -1233,24 +1257,24 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
             <div>
               <h3 className="font-bold text-gray-800 text-sm sm:text-base flex items-center gap-2">
                 <GitMerge className="w-4 h-4 text-purple-600" />
-                Sire / Bull Semen Matching Guide (ಕೃತಕ ಗರ್ಭಧಾರಣೆ & ಹೋರಿ ತಳಿ ಆಯ್ಕೆ)
+                {t('dairy_sire_title', 'Sire / Bull Semen Matching Guide')}
               </h3>
               <p className="text-xs text-gray-500">
-                Select your mother cow or buffalo breed to discover the optimal bull semen match for high milk yields and disease resistance.
+                {t('dairy_sire_sub', 'Select your mother cow or buffalo breed to discover the optimal bull semen match for high milk yields and disease resistance.')}
               </p>
             </div>
 
             {/* Dam Breed Dropdown Selector */}
             <div className="max-w-md">
               <label className="text-xs font-bold text-gray-700 block mb-1.5">
-                Select Dam (Mother) Breed / ತಾಯಿ ಹಸು/ಎಮ್ಮೆ ತಳಿ:
+                {t('dairy_sire_select_dam', 'Select Dam (Mother) Breed')}:
               </label>
               <select
                 value={selectedDamBreed}
                 onChange={(e) => setSelectedDamBreed(e.target.value)}
                 className="w-full text-xs sm:text-sm font-semibold bg-gray-50 border border-gray-300 rounded-xl p-2.5 focus:ring-2 focus:ring-purple-500"
               >
-                <option value="">All Breeds (ಎಲ್ಲಾ ತಳಿಗಳು)</option>
+                <option value="">{t('dairy_sire_all_breeds', 'All Breeds')}</option>
                 <option value="Holstein Friesian Cross">Holstein Friesian Cross (HF ಕ್ರಾಸ್ ಹಸು)</option>
                 <option value="Jersey Cross">Jersey Cross (ಜರ್ಸಿ ಕ್ರಾಸ್ ಹಸು)</option>
                 <option value="Gir Cow">Gir Cow (ಗಿರ್ ಹಸು)</option>
@@ -1266,57 +1290,71 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
             <div className="p-12 text-center text-gray-400">Loading sire matching records…</div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {sireGuides.map(guide => (
-                <div
-                  key={guide.id}
-                  className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm hover:border-purple-300 transition-colors space-y-3"
-                >
-                  <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-                    <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Dam Breed</span>
-                      <h4 className="font-bold text-gray-800 text-sm">{guide.dam_breed}</h4>
-                      {guide.dam_breed_kannada && (
-                        <p className="text-[11px] text-purple-900 font-medium">{guide.dam_breed_kannada}</p>
-                      )}
+              {sireGuides.map(guide => {
+                const damLabel =
+                  lang !== 'en' && (guide.dam_breed_localized || guide.dam_breed_kannada)
+                    ? (guide.dam_breed_localized || guide.dam_breed_kannada)
+                    : guide.dam_breed
+                const sireLabel =
+                  lang !== 'en' && (guide.recommended_sire_localized || guide.recommended_sire_kannada)
+                    ? (guide.recommended_sire_localized || guide.recommended_sire_kannada)
+                    : guide.recommended_sire
+                return (
+                  <div
+                    key={guide.id}
+                    className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm hover:border-purple-300 transition-colors space-y-3"
+                  >
+                    <div className="flex items-center justify-between border-b border-gray-100 pb-2">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                          {t('dairy_sire_dam_breed', 'Dam Breed')}
+                        </span>
+                        <h4 className="font-bold text-gray-800 text-sm">{damLabel}</h4>
+                        {lang !== 'en' && damLabel !== guide.dam_breed && (
+                          <p className="text-[11px] text-purple-900 font-medium">{guide.dam_breed}</p>
+                        )}
+                      </div>
+                      <GitMerge className="w-5 h-5 text-purple-500" />
+                      <div className="text-right">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600">
+                          {t('dairy_sire_recommended', 'Recommended Sire')}
+                        </span>
+                        <h4 className="font-bold text-purple-900 text-sm">{sireLabel}</h4>
+                        {lang !== 'en' && sireLabel !== guide.recommended_sire && (
+                          <p className="text-[11px] text-purple-700 font-medium">{guide.recommended_sire}</p>
+                        )}
+                      </div>
                     </div>
-                    <GitMerge className="w-5 h-5 text-purple-500" />
-                    <div className="text-right">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600">Recommended Sire</span>
-                      <h4 className="font-bold text-purple-900 text-sm">{guide.recommended_sire}</h4>
-                      {guide.recommended_sire_kannada && (
-                        <p className="text-[11px] text-purple-700 font-medium">{guide.recommended_sire_kannada}</p>
-                      )}
+
+                    <div className="space-y-2 text-xs">
+                      <div className="bg-purple-50 p-2.5 rounded-xl border border-purple-100">
+                        <strong className="text-purple-900 block mb-0.5">{t('dairy_sire_goal', 'Breeding Goal / Purpose')}:</strong>
+                        <span className="text-purple-950">{guide.purpose}</span>
+                      </div>
+
+                      <div className="bg-emerald-50 p-2.5 rounded-xl border border-emerald-100">
+                        <strong className="text-emerald-900 block mb-0.5">{t('dairy_sire_expected_gain', 'Expected Daughter Gain')}:</strong>
+                        <span className="text-emerald-950 font-medium">{guide.expected_gain}</span>
+                      </div>
+
+                      <div className="bg-amber-50 p-2.5 rounded-xl border border-amber-100 text-amber-950">
+                        <strong className="text-amber-900 block mb-0.5">{t('dairy_sire_caution', 'Inbreeding & Safety Caution')}:</strong>
+                        <span>{guide.inbreeding_caution}</span>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-gray-100 flex items-center justify-between text-xs">
+                      <span className="text-gray-400 text-[11px]">{t('dairy_sire_straws_note', 'KAHBI / BAIF semen straws recommended')}</span>
+                      <button
+                        onClick={() => triggerVoiceWithPrompt(buildLocalizedVoicePrompt('sire', { damBreed: guide.dam_breed, recommendedSire: guide.recommended_sire }, lang))}
+                        className="text-purple-700 font-semibold hover:underline flex items-center gap-1"
+                      >
+                        {t('dairy_ask_voice_advisor', 'Ask Voice Advisor')} <Volume2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
-
-                  <div className="space-y-2 text-xs">
-                    <div className="bg-purple-50 p-2.5 rounded-xl border border-purple-100">
-                      <strong className="text-purple-900 block mb-0.5">Breeding Goal / Purpose:</strong>
-                      <span className="text-purple-950">{guide.purpose}</span>
-                    </div>
-
-                    <div className="bg-emerald-50 p-2.5 rounded-xl border border-emerald-100">
-                      <strong className="text-emerald-900 block mb-0.5">Expected Daughter Gain:</strong>
-                      <span className="text-emerald-950 font-medium">{guide.expected_gain}</span>
-                    </div>
-
-                    <div className="bg-amber-50 p-2.5 rounded-xl border border-amber-100 text-amber-950">
-                      <strong className="text-amber-900 block mb-0.5">Inbreeding & Safety Caution:</strong>
-                      <span>{guide.inbreeding_caution}</span>
-                    </div>
-                  </div>
-
-                  <div className="pt-2 border-t border-gray-100 flex items-center justify-between text-xs">
-                    <span className="text-gray-400 text-[11px]">KAHBI / BAIF semen straws recommended</span>
-                    <button
-                      onClick={() => triggerVoiceWithPrompt(buildLocalizedVoicePrompt('sire', { damBreed: guide.dam_breed, recommendedSire: guide.recommended_sire }, lang))}
-                      className="text-purple-700 font-semibold hover:underline flex items-center gap-1"
-                    >
-                      {t('ask_voice_advisor', 'Ask Voice Advisor')} <Volume2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>
@@ -1358,7 +1396,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
               }`}
             >
               <HeartPulse className="w-3.5 h-3.5 text-rose-500" />
-              <span>{t('symptom_checker')}</span>
+              <span>{t('dairy_health_symptoms_tab', 'Symptom Checker')}</span>
             </button>
             <button
               onClick={() => setHealthView('doctors')}
@@ -1369,7 +1407,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
               }`}
             >
               <Stethoscope className="w-3.5 h-3.5 text-emerald-600" />
-              <span>{t('cow_vet_doctors')}</span>
+              <span>{t('dairy_health_vets_tab', 'Cow & Vet Doctors')}</span>
             </button>
           </div>
 
@@ -1380,17 +1418,17 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                   <div>
                     <h3 className="font-bold text-gray-800 text-sm sm:text-base flex items-center gap-2">
                       <HeartPulse className="w-4 h-4 text-rose-500" />
-                      Livestock Health & Behavior Variation Checker
+                      {t('dairy_symptom_checker_title', 'Livestock Health & Behavior Variation Checker')}
                     </h3>
                     <p className="text-xs text-gray-500">
-                      Instant first-aid protocols for sudden milk drops, bloat, fever, mastitis, and appetite loss
+                      {t('dairy_symptom_checker_sub', 'Instant first-aid protocols for sudden milk drops, bloat, fever, mastitis, and appetite loss')}
                     </p>
                   </div>
 
                   <VoiceSearchInput
                     value={symptomSearch}
                     onChange={setSymptomSearch}
-                    placeholder="Search symptom (e.g. fever, mastitis)…"
+                    placeholder={t('dairy_symptom_search_placeholder', 'Search symptom (e.g. fever, bloat, mastitis)...')}
                     className="w-full sm:w-64"
                     inputClassName="text-xs focus:ring-rose-500"
                   />
@@ -1399,12 +1437,12 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                 {/* Quick Symptom Chips */}
                 <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
                   {[
-                    { label: 'All Symptoms', key: '' },
-                    { label: 'Sudden Milk Drop', key: 'sudden_milk_drop' },
-                    { label: 'High Fever', key: 'high_fever' },
-                    { label: 'Bloating (ಹೊಟ್ಟೆ ಉಬ್ಬರ)', key: 'severe_bloat' },
-                    { label: 'Mastitis / ಕೆಚ್ಚಲು ಬಾವು', key: 'mastitis_signs' },
-                    { label: 'Lameness (ಕುಂಟುವುದು)', key: 'lameness_foot_lesions' },
+                    { label: t('dairy_symptom_all', 'All Symptoms'), key: '' },
+                    { label: t('dairy_symptom_milk_drop', 'Sudden Milk Drop'), key: 'sudden_milk_drop' },
+                    { label: t('dairy_symptom_high_fever', 'High Fever'), key: 'high_fever' },
+                    { label: t('dairy_symptom_bloat', 'Bloating'), key: 'severe_bloat' },
+                    { label: t('dairy_symptom_mastitis', 'Mastitis'), key: 'mastitis_signs' },
+                    { label: t('dairy_symptom_lameness', 'Lameness'), key: 'lameness_foot_lesions' },
                     { label: 'Restlessness', key: 'restlessness_bellowing' },
                   ].map(s => (
                     <button
@@ -1427,7 +1465,26 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
               ) : (
                 <div className="space-y-4">
                   {diseases.map(d => {
-                    const isEmergency = d.urgency_level.includes('Emergency') || d.urgency_level.includes('Urgent')
+                    const rawUrgency = String(d.urgency_level || '')
+                    const urgencyLow = rawUrgency.toLowerCase()
+                    const isEmergency = urgencyLow.includes('emergency') || urgencyLow.includes('urgent')
+                    const urgencyLabel = urgencyLow.includes('emergency')
+                      ? t('dairy_urgency_emergency', 'Emergency')
+                      : urgencyLow.includes('high') || urgencyLow.includes('urgent')
+                      ? t('dairy_urgency_high', 'High')
+                      : urgencyLow.includes('medium') || urgencyLow.includes('moderate')
+                      ? t('dairy_urgency_medium', 'Medium')
+                      : urgencyLow.includes('low')
+                      ? t('dairy_urgency_low', 'Low')
+                      : rawUrgency
+                    const symptomText =
+                      lang !== 'en'
+                        ? (d.symptom_localized || d.symptom_kannada || d.symptom_display)
+                        : d.symptom_display
+                    const suspectedText =
+                      lang !== 'en'
+                        ? (d.suspected_localized || d.suspected_kannada || d.suspected_condition)
+                        : d.suspected_condition
                     return (
                       <div
                         key={d.id}
@@ -1441,18 +1498,15 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                                   ? 'bg-rose-100 text-rose-800 border-rose-200 animate-pulse'
                                   : 'bg-amber-100 text-amber-800 border-amber-200'
                               }`}>
-                                ⚠️ {d.urgency_level}
+                                ⚠️ {urgencyLabel}
                               </span>
-                              <span className="text-xs font-bold text-gray-500">Symptom: {d.symptom_display}</span>
+                              <span className="text-xs font-bold text-gray-500">
+                                {t('dairy_symptom_label', 'Symptom')}: {symptomText}
+                              </span>
                             </div>
                             <h4 className="font-bold text-gray-900 text-base mt-1">
-                              Suspected: {d.suspected_condition}
+                              {t('dairy_suspected_label', 'Suspected')}: {suspectedText}
                             </h4>
-                            {d.suspected_kannada && (
-                              <p className="text-xs font-semibold text-rose-900">
-                                {d.suspected_kannada}
-                              </p>
-                            )}
                           </div>
 
                           <button
@@ -1460,7 +1514,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                             className="self-start sm:self-center px-3.5 py-2 bg-gradient-to-r from-rose-600 to-red-600 text-white rounded-xl text-xs font-bold shadow-sm hover:from-rose-700 hover:to-red-700 flex items-center gap-2 transition-all"
                           >
                             <Volume2 className="w-4 h-4" />
-                            Ask Voice Advisor in My Language
+                            {t('dairy_ask_voice_in_lang', 'Ask Voice Advisor in My Language')}
                           </button>
                         </div>
 
@@ -1469,7 +1523,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                           <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 space-y-1.5">
                             <div className="flex items-center gap-1.5 font-bold text-emerald-900 uppercase tracking-wide text-[10px]">
                               <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                              Immediate First Aid Protocol (ತಕ್ಷಣದ ಕ್ರಮ):
+                              {t('dairy_first_aid_protocol', 'Immediate First Aid Protocol')}:
                             </div>
                             <p className="text-emerald-950 font-medium leading-relaxed">
                               {d.immediate_first_aid}
@@ -1480,7 +1534,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                           <div className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 space-y-1.5">
                             <div className="flex items-center gap-1.5 font-bold text-rose-900 uppercase tracking-wide text-[10px]">
                               <AlertTriangle className="w-4 h-4 text-rose-600" />
-                              Avoid Doing (ಮಾಡಬಾರದ ತಪ್ಪುಗಳು):
+                              {t('dairy_avoid_doing', 'Avoid Doing')}:
                             </div>
                             <p className="text-rose-950 font-medium leading-relaxed">
                               {d.avoid_doing}
@@ -1491,13 +1545,13 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                         {/* Voice prompt preview pill */}
                         <div className="bg-gray-50 rounded-xl p-2.5 text-xs text-gray-600 flex items-center justify-between gap-3">
                           <span className="truncate">
-                            <strong>Suggested Query:</strong> "{buildLocalizedVoicePrompt('disease', { recommendedQuery: d.recommended_query, condition: d.suspected_condition }, lang)}"
+                            <strong>{t('dairy_suggested_query', 'Suggested Query')}:</strong> "{buildLocalizedVoicePrompt('disease', { recommendedQuery: d.recommended_query, condition: d.suspected_condition }, lang)}"
                           </span>
                           <button
                             onClick={() => triggerVoiceWithPrompt(buildLocalizedVoicePrompt('disease', { recommendedQuery: d.recommended_query, condition: d.suspected_condition }, lang))}
                             className="text-rose-600 font-bold hover:underline whitespace-nowrap"
                           >
-                            Ask Now →
+                            {t('dairy_ask_now', 'Ask Now →')}
                           </button>
                         </div>
                       </div>
@@ -1515,9 +1569,9 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex flex-wrap gap-2">
                     {[
-                      { value: 'All', label: t('all') },
-                      { value: 'Local Cow Doctor', label: t('doctor_type_local') },
-                      { value: 'Veterinary Doctor', label: t('doctor_type_vet') },
+                      { value: 'All', label: t('dairy_vet_filter_all', 'All') },
+                      { value: 'Local Cow Doctor', label: t('dairy_vet_filter_local', 'Local Cow Doctor') },
+                      { value: 'Veterinary Doctor', label: t('dairy_vet_filter_vet', 'Vet Doctor') },
                     ].map(opt => (
                       <button
                         key={opt.value}
@@ -1574,11 +1628,13 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                                 ? 'bg-blue-50 text-blue-800 border-blue-200'
                                 : 'bg-amber-50 text-amber-800 border-amber-200'
                             }`}>
-                              {doc.doctor_type === 'Veterinary Doctor' ? t('doctor_type_vet') : t('doctor_type_local')}
+                              {doc.doctor_type === 'Veterinary Doctor'
+                                ? t('dairy_vet_filter_vet', 'Vet Doctor')
+                                : t('dairy_vet_filter_local', 'Local Cow Doctor')}
                             </span>
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                               <ShieldCheck className="w-3 h-3" />
-                              <span>Verified</span>
+                              <span>{t('dairy_vet_verified', 'Verified')}</span>
                             </span>
                           </div>
                           {doc.emergency_available && (
@@ -1661,11 +1717,11 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                     : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
                 }`}
               >
-                <span>{showAllIndiaCattle ? 'Showing All India' : `Show All India`}</span>
+                <span>{t('dairy_cattle_show_all_india', 'Show All India')}</span>
                 <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${
                   showAllIndiaCattle ? 'bg-amber-800/60 text-amber-100' : 'bg-white text-amber-700 border border-amber-200'
                 }`}>
-                  {showAllIndiaCattle ? 'Pan-India' : activeState}
+                  {showAllIndiaCattle ? 'Pan-India' : getStateName(activeState)}
                 </span>
               </button>
               <button
@@ -1755,7 +1811,13 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                           {item.breed}
                         </span>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-700 border border-gray-200">
-                          {item.animal_type}
+                          {item.animal_type === 'Cow'
+                            ? t('dairy_cattle_breed_cow', 'Cow')
+                            : item.animal_type === 'Buffalo'
+                            ? t('dairy_cattle_breed_buffalo', 'Buffalo')
+                            : item.animal_type === 'Calf'
+                            ? t('dairy_cattle_breed_calf', 'Calf')
+                            : item.animal_type}
                         </span>
                       </div>
                       <span className="text-base sm:text-lg font-extrabold text-emerald-700 shrink-0">

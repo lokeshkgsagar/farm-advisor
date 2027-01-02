@@ -34,6 +34,16 @@ from services.dairy_health_advisory import (
     compute_pour_incentive_status,
     evaluate_member_dairy_analytics,
 )
+from services.dairy_i18n import (
+    localize_breed,
+    localize_cattle_listing,
+    localize_disease,
+    localize_feed_plan,
+    localize_location_label,
+    localize_procurement_rate,
+    localize_sire_guide,
+    localize_vet_doctor,
+)
 from routers.auth import (
     _bearer_scheme,
     get_current_user,
@@ -862,16 +872,17 @@ def get_dairy_advisory(
     lang_key = _norm_lang(lang_code)
 
     # Cache lookup by (state, language)
-    cached = _cache_get("advisory", norm_st, lang_code)
+    cached = _cache_get("advisory_v2", norm_st, lang_code)
     if cached:
         return cached
 
     profile = STATE_DAIRY_PROFILES.get(norm_st, DEFAULT_STATE_PROFILE)
     loc_display = location_name or district or norm_st
+    loc_display_localized = localize_location_label(loc_display, lang_key)
     loc_state = STATE_NAMES_LOCALIZED.get(norm_st, {}).get(lang_key, norm_st)
 
     title = ADVISORY_TITLES.get(lang_key, ADVISORY_TITLES["en"]).format(state=loc_state)
-    subtitle = ADVISORY_SUBTITLES.get(lang_key, ADVISORY_SUBTITLES["en"]).format(location=loc_display)
+    subtitle = ADVISORY_SUBTITLES.get(lang_key, ADVISORY_SUBTITLES["en"]).format(location=loc_display_localized)
     milk_rates_data = _extract_milk_rates(profile)
 
     result = {
@@ -896,7 +907,7 @@ def get_dairy_advisory(
         "seasonal_alerts": profile.get("seasonal_alerts", []),
     }
 
-    _cache_set("advisory", norm_st, lang_code, result)
+    _cache_set("advisory_v2", norm_st, lang_code, result)
     return result
 
 
@@ -929,7 +940,7 @@ def get_procurement_rates(
     """
     norm_st = _resolve_state(state, district, location_name, lat, lon)
     norm_lg = _norm_lang(language)
-    cached = _cache_get(f"rates:{milk_type or 'all'}", norm_st, norm_lg)
+    cached = _cache_get(f"rates_v2:{milk_type or 'all'}", norm_st, norm_lg)
     if cached:
         return [_sanitize_procurement_rate_row(dict(item)) for item in cached]
 
@@ -942,7 +953,7 @@ def get_procurement_rates(
             if milk_type and milk_type.lower() not in r["milk_type"].lower():
                 continue
             total_rate = round(r["rate_per_litre"] + r["govt_incentive"], 2)
-            res.append(_sanitize_procurement_rate_row({
+            row = _sanitize_procurement_rate_row({
                 "id": 1000 + idx,
                 "dairy_name": r["dairy_name"],
                 "brand_logo": None,
@@ -956,7 +967,8 @@ def get_procurement_rates(
                 "govt_incentive": r["govt_incentive"],
                 "total_effective_rate": total_rate,
                 "notes": r["notes"],
-            }))
+            })
+            res.append(localize_procurement_rate(row, norm_lg))
     else:
         # Fallback to database rates
         q = db.query(models.DairyProcurementRate)
@@ -965,7 +977,7 @@ def get_procurement_rates(
         rates = q.all()
         for r in rates:
             total_rate = round(r.rate_per_litre + r.govt_incentive, 2)
-            res.append(_sanitize_procurement_rate_row({
+            row = _sanitize_procurement_rate_row({
                 "id": r.id,
                 "dairy_name": r.dairy_name,
                 "brand_logo": r.brand_logo,
@@ -979,9 +991,10 @@ def get_procurement_rates(
                 "govt_incentive": r.govt_incentive,
                 "total_effective_rate": total_rate,
                 "notes": r.notes,
-            }))
+            })
+            res.append(localize_procurement_rate(row, norm_lg))
 
-    _cache_set(f"rates:{milk_type or 'all'}", norm_st, norm_lg, res)
+    _cache_set(f"rates_v2:{milk_type or 'all'}", norm_st, norm_lg, res)
     return res
 
 
@@ -1107,9 +1120,8 @@ def get_breeds(
         )
 
         is_regional = any(rb in b.breed_name.lower() for rb in regional_breed_names)
-        voice_query_text = _t("voice_prompt_template", norm_lg, breed=b.breed_name)
 
-        res.append({
+        item = localize_breed({
             "id": b.id,
             "breed_name": b.breed_name,
             "breed_localized": b.breed_kannada if norm_lg == "kn" else None,
@@ -1126,14 +1138,16 @@ def get_breeds(
             "description": b.description,
             "is_regional_recommended": is_regional,
             "recommended_state": norm_st if is_regional else None,
-            "voice_query_text": voice_query_text,
             "weather_match": {
                 "current_temp": current_temp,
                 "suitability": suitability_en if norm_lg == "en" else suitability_localized,
                 "suitability_score": suitability_score,
                 "cooling_advice": cooling_advice,
             },
-        })
+        }, norm_lg)
+        voice_breed = (item.get("breed_localized") or b.breed_name) if norm_lg != "en" else b.breed_name
+        item["voice_query_text"] = _t("voice_prompt_template", norm_lg, breed=voice_breed)
+        res.append(item)
 
     # Sort regional recommended breeds first, then by avg yield descending
     res.sort(key=lambda item: (not item["is_regional_recommended"], -item["avg_yield_litres"]))
@@ -1172,7 +1186,7 @@ def get_feed_plans(
     for p in plans:
         total_roughage = p.green_fodder_kg + p.dry_fodder_kg
         tips = f"{p.schedule_tips} | {fodder_tip}" if fodder_tip else p.schedule_tips
-        res.append({
+        res.append(localize_feed_plan({
             "id": p.id,
             "plan_title": p.plan_title,
             "plan_title_localized": p.plan_title_kannada if norm_lg == "kn" else None,
@@ -1191,7 +1205,7 @@ def get_feed_plans(
             "total_roughage_kg": total_roughage,
             "schedule_tips": tips,
             "regional_fodder_tip": fodder_tip,
-        })
+        }, norm_lg))
     return res
 
 
@@ -1220,7 +1234,7 @@ def get_breeding_guide(
     res = []
     for g in guides:
         is_regional = any(rs.lower() in g.recommended_sire.lower() for rs in regional_sires)
-        res.append({
+        res.append(localize_sire_guide({
             "id": g.id,
             "dam_breed": g.dam_breed,
             "dam_breed_localized": g.dam_breed_kannada if norm_lg == "kn" else None,
@@ -1232,7 +1246,7 @@ def get_breeding_guide(
             "veterinary_tip": g.veterinary_tip,
             "is_regional_match": is_regional,
             "target_state": norm_st,
-        })
+        }, norm_lg))
 
     # Sort regional matches first
     res.sort(key=lambda item: (not item["is_regional_match"], item["id"]))
@@ -1267,7 +1281,7 @@ def get_disease_advisor(
 
     res = []
     for d in diseases:
-        res.append({
+        res.append(localize_disease({
             "id": d.id,
             "symptom_key": d.symptom_key,
             "symptom_display": d.symptom_display,
@@ -1279,7 +1293,7 @@ def get_disease_advisor(
             "avoid_doing": d.avoid_doing,
             "recommended_query": d.recommended_query,
             "state_seasonal_alerts": seasonal_alerts,
-        })
+        }, norm_lg))
     return res
 
 
@@ -1360,6 +1374,7 @@ def get_cattle_market_info(
 def get_vet_doctors(
     doctor_type: Optional[str] = Query(None, description="Local Cow Doctor or Veterinary Doctor"),
     search: Optional[str] = Query(None, description="Search by name, specialization, location, or phone"),
+    language: str = Query("en-IN", description="Language code"),
     db: Session = Depends(get_db),
 ):
     """Return approved local cow doctors and veterinary doctors, with optional filtering."""
@@ -1379,7 +1394,12 @@ def get_vet_doctors(
             )
         )
 
-    return q.order_by(models.VetDoctor.emergency_available.desc(), models.VetDoctor.id.desc()).all()
+    docs = q.order_by(models.VetDoctor.emergency_available.desc(), models.VetDoctor.id.desc()).all()
+    norm_lg = _norm_lang(language)
+    items = [VetDoctorOut.model_validate(d).model_dump() for d in docs]
+    if norm_lg != "en":
+        items = [localize_vet_doctor(item, norm_lg) for item in items]
+    return items
 
 
 @router.post("/doctors", response_model=VetDoctorOut, status_code=201)
@@ -1498,6 +1518,7 @@ def get_cattle_listings(
     min_price: Optional[float] = Query(None, ge=0),
     max_price: Optional[float] = Query(None, ge=0),
     sort_by: Optional[str] = Query(None, description="price_asc, price_desc, milk_desc, or newest"),
+    language: str = Query("en-IN", description="Language code"),
     db: Session = Depends(get_db),
 ):
     """Return state-aware cattle marketplace listings (defaults to user's selected state unless include_all_india=True)."""
@@ -1528,15 +1549,21 @@ def get_cattle_listings(
     listings = q.all()
 
     if include_all_india:
-        return listings
+        filtered = listings
+    else:
+        norm_st = _resolve_state(state, district or "", location_name or "")
+        filtered = _filter_cattle_listings_by_state(
+            listings,
+            norm_st=norm_st,
+            district=district or "",
+            location_name=location_name or "",
+        )
 
-    norm_st = _resolve_state(state, district or "", location_name or "")
-    return _filter_cattle_listings_by_state(
-        listings,
-        norm_st=norm_st,
-        district=district or "",
-        location_name=location_name or "",
-    )
+    norm_lg = _norm_lang(language)
+    items = [CattleListingOut.model_validate(c).model_dump() for c in filtered]
+    if norm_lg != "en":
+        items = [localize_cattle_listing(item, norm_lg) for item in items]
+    return items
 
 
 @router.post("/cattle", response_model=CattleListingOut, status_code=201)

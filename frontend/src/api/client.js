@@ -351,16 +351,21 @@ export const dairyApi = {
       },
       signal,
     }),
-  getDoctors: (doctorType, search, signal) =>
-    api.get('/dairy/doctors', {
+  getDoctors: (doctorType, search, language, signal) => {
+    const isSignal = language && typeof language === 'object' && 'aborted' in language
+    const resolvedLang = isSignal ? undefined : language
+    const resolvedSignal = isSignal ? language : signal
+    return api.get('/dairy/doctors', {
       params: {
         doctor_type: doctorType || undefined,
         search: search || undefined,
+        language: resolvedLang || undefined,
       },
-      signal,
-    }),
+      signal: resolvedSignal,
+    })
+  },
   createDoctor: (data) => api.post('/dairy/doctors', data),
-  getCattle: ({ state, district, location_name, include_all_india = false, breed, animal_type, min_price, max_price, sort_by } = {}, signal) =>
+  getCattle: ({ state, district, location_name, include_all_india = false, breed, animal_type, min_price, max_price, sort_by, language } = {}, signal) =>
     api.get('/dairy/cattle', {
       params: {
         state: state || undefined,
@@ -372,6 +377,7 @@ export const dairyApi = {
         min_price: min_price !== '' && min_price != null ? min_price : undefined,
         max_price: max_price !== '' && max_price != null ? max_price : undefined,
         sort_by: sort_by || undefined,
+        language: language || undefined,
       },
       signal,
     }),
