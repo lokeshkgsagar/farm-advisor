@@ -1593,3 +1593,317 @@ def test_enrich_unenriched_articles_in_db_chunked_mapping_and_cli_enrich_only(tm
         db.close()
         engine.dispose()
 
+
+def test_non_english_translation_failure_does_not_poison_memory_or_news_cache(tmp_path, monkeypatch):
+    import config
+    from routers import news as news_router
+
+    assert news_router.CACHE_STATE_PREFIX == "v4:"
+
+    engine, TestingSession = _make_isolated_session(tmp_path)
+    db = TestingSession()
+    try:
+        now = utc_now()
+        for idx in range(4):
+            db.add(
+                models.AgriNewsArticle(
+                    url_hash=svc.compute_url_hash(f"https://example.com/ka-fail-{idx}"),
+                    source_url=f"https://example.com/ka-fail-{idx}",
+                    title=f"Karnataka paddy MSP update {idx}",
+                    summary=f"APMC procurement centres open for farmers in Mysuru district {idx}.",
+                    key_takeaways_json=json.dumps([
+                        "MSP procurement begins across Mysuru mandis this week.",
+                        "Register Aadhaar and land records before bringing grain.",
+                    ]),
+                    topic=1,
+                    state="Karnataka",
+                    source="The Hindu",
+                    image_url="/news-thumbs/topic-1.jpg",
+                    published_at=now - timedelta(hours=idx + 1),
+                    fetched_at=now,
+                )
+            )
+        db.commit()
+
+        monkeypatch.setattr(config, "GEMINI_API_KEY", "test_kn_fail_key")
+        db_rows = svc.load_agri_news_from_db(db, state="Karnataka", lang="kn", scope="all")
+        assert len(db_rows) == 4
+
+        # 1) Gemini raises 503 UNAVAILABLE (retried once, then falls back to English)
+        call_counts = {"503": 0}
+
+        class UnavailableModels:
+            def generate_content(self, **kwargs):
+                call_counts["503"] += 1
+                raise RuntimeError("503 UNAVAILABLE: model overloaded")
+
+        class UnavailableClient:
+            def __init__(self, **kwargs):
+                self.models = UnavailableModels()
+
+        with (
+            patch("services.agri_news_service.genai.Client", UnavailableClient),
+            patch("services.agri_news_service.asyncio.sleep", new=AsyncMock()),
+        ):
+            loc_res = asyncio.run(
+                svc.localize_db_articles(db_rows, state="Karnataka", lang="kn", scope="all")
+            )
+            assert len(loc_res) == 4
+            assert loc_res[0]["title"] == db_rows[0]["title"]
+            assert call_counts["503"] == 2  # 1 chunk retried once
+            assert svc._MEMORY_CACHE.get(("karnataka", "all", "kn")) is None
+
+            curated = asyncio.run(
+                news_router._get_or_curate_articles(
+                    db=db,
+                    state="Karnataka",
+                    location="Karnataka",
+                    lang="kn",
+                    scope="all",
+                )
+            )
+            assert curated["cached"] is False
+            assert len(curated["articles"]) >= 4
+            assert svc._MEMORY_CACHE.get(("karnataka", "all", "kn")) is None
+            assert (
+                db.query(models.NewsCache)
+                .filter(models.NewsCache.lang == "kn")
+                .count()
+                == 0
+            )
+
+        # 2) Gemini returns untranslated English JSON (no Indic script change)
+        class EchoEnglishModels:
+            def generate_content(self, **kwargs):
+                prompt_text = kwargs["contents"][0]
+                raw_json = prompt_text.split("INPUT JSON:\n", 1)[1]
+                items = json.loads(raw_json)
+                resp_items = [
+                    {
+                        "id": it["id"],
+                        "title": it["title"],
+                        "summary": it["summary"],
+                        "content": "",
+                        "key_takeaways": it.get("key_takeaways") or ["English bullet"],
+                        "voice_query_prompt": it.get("voice_query_prompt") or "",
+                    }
+                    for it in items
+                ]
+
+                class Resp:
+                    text = json.dumps({"items": resp_items})
+
+                return Resp()
+
+        class EchoEnglishClient:
+            def __init__(self, **kwargs):
+                self.models = EchoEnglishModels()
+
+        with patch("services.agri_news_service.genai.Client", EchoEnglishClient):
+            curated_echo = asyncio.run(
+                news_router._get_or_curate_articles(
+                    db=db,
+                    state="Karnataka",
+                    location="Karnataka",
+                    lang="kn",
+                    scope="all",
+                )
+            )
+            assert curated_echo["cached"] is False
+            assert svc._MEMORY_CACHE.get(("karnataka", "all", "kn")) is None
+            assert (
+                db.query(models.NewsCache)
+                .filter(models.NewsCache.lang == "kn")
+                .count()
+                == 0
+            )
+
+        # 3) Stale English-only v4: row in news_cache self-heals as cache miss for Indic langs
+        news_router._write_news_cache(
+            db,
+            "Karnataka:all",
+            "kn",
+            [{"id": 1, "title": "English title only", "summary": "English summary only", "is_live": True}],
+            source="neon_db",
+        )
+        assert news_router._read_news_cache(db, "Karnataka:all", "kn") is None
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_localize_articles_via_gemini_chunks_merges_and_caches_cleanly(tmp_path, monkeypatch):
+    import config
+    from routers import news as news_router
+
+    engine, TestingSession = _make_isolated_session(tmp_path)
+    db = TestingSession()
+    try:
+        monkeypatch.setattr(config, "GEMINI_API_KEY", "test_kn_ok_key")
+
+        # 1) Direct chunking & merge test with 26 articles (first 24 in 4 chunks of 6; last 2 untouched)
+        articles = []
+        for idx in range(26):
+            articles.append({
+                "id": 9000 + idx,
+                "topic": (idx % 9) + 1,
+                "category_id": (idx % 9) + 1,
+                "title": f"Karnataka drip irrigation update {idx}",
+                "title_kannada": None,
+                "summary": f"Farmers receive subsidy for solar pumps and drip kits {idx}.",
+                "summary_kannada": None,
+                "content": "" if idx % 2 == 0 else ("A" * 500),
+                "key_takeaways": [f"Takeaway A {idx}", f"Takeaway B {idx}"],
+                "voice_query_prompt": f"Tell me about update {idx}",
+                "is_live": True,
+                "state": "Karnataka",
+                "scope": "state",
+            })
+
+        observed_chunks = []
+        first_chunk_transient_failed = {"done": False}
+
+        class ChunkedKannadaModels:
+            def generate_content(self, **kwargs):
+                assert kwargs["model"] == "gemini-3.5-flash-lite"
+                assert kwargs["config"].max_output_tokens == 4096
+                prompt_text = kwargs["contents"][0]
+                chunk_items = json.loads(prompt_text.split("INPUT JSON:\n", 1)[1])
+                observed_chunks.append(chunk_items)
+
+                # Verify compact payload rules: <=6 items, empty content omitted, non-empty capped at 300
+                assert 1 <= len(chunk_items) <= 6
+                for ci in chunk_items:
+                    if "content" in ci:
+                        assert 0 < len(ci["content"]) <= 300
+
+                # Simulate transient 503 once on the very first call to verify 1.5s retry succeeds
+                if not first_chunk_transient_failed["done"]:
+                    first_chunk_transient_failed["done"] = True
+                    raise RuntimeError("503 UNAVAILABLE temporary spike")
+
+                translated_items = [
+                    {
+                        "id": ci["id"],
+                        "title": f"ಕರ್ನಾಟಕ ಹನಿ ನೀರಾವರಿ ಸುದ್ದಿ {ci['id']}",
+                        "summary": f"ರೈತರಿಗೆ ಸೋಲಾರ್ ಪಂಪ್ ಸಹಾಯಧನ {ci['id']}.",
+                        "content": "",
+                        "key_takeaways": [f"ಪ್ರಮುಖ ಅಂಶ {ci['id']}"],
+                        "voice_query_prompt": f"ಹೆಚ್ಚಿನ ಮಾಹಿತಿ {ci['id']}",
+                    }
+                    for ci in chunk_items
+                ]
+
+                class Resp:
+                    text = json.dumps({"items": translated_items}, ensure_ascii=False)
+
+                return Resp()
+
+        class ChunkedKannadaClient:
+            def __init__(self, **kwargs):
+                self.models = ChunkedKannadaModels()
+
+        with (
+            patch("services.agri_news_service.genai.Client", ChunkedKannadaClient),
+            patch("services.agri_news_service.asyncio.sleep", new=AsyncMock()),
+        ):
+            localized_26 = asyncio.run(svc._localize_articles_via_gemini(articles, "kn"))
+
+        assert len(localized_26) == 26
+        # 4 chunks of 6 + 1 retry = 5 calls
+        assert len(observed_chunks) == 5
+        assert svc.is_translation_effective(articles, localized_26, "kn") is True
+
+        for idx in range(24):
+            art = localized_26[idx]
+            assert art["title"].startswith("ಕರ್ನಾಟಕ ಹನಿ ನೀರಾವರಿ ಸುದ್ದಿ")
+            assert art["summary"].startswith("ರೈತರಿಗೆ ಸೋಲಾರ್ ಪಂಪ್ ಸಹಾಯಧನ")
+            assert art["title_kannada"] == art["title"]
+            assert art["summary_kannada"] == art["summary"]
+        for idx in range(24, 26):
+            assert localized_26[idx]["title"] == articles[idx]["title"]
+            assert localized_26[idx]["title_kannada"] is None
+
+        # 2) End-to-end DB + _get_or_curate_articles caches cleanly in _MEMORY_CACHE and v4: news_cache
+        now = utc_now()
+        for idx in range(4):
+            db.add(
+                models.AgriNewsArticle(
+                    url_hash=svc.compute_url_hash(f"https://example.com/ka-ok-{idx}"),
+                    source_url=f"https://example.com/ka-ok-{idx}",
+                    title=f"Karnataka solar pump subsidy {idx}",
+                    summary=f"KREDL expands PM-KUSUM support in Karnataka {idx}.",
+                    key_takeaways_json=json.dumps(["80% subsidy", "Apply online"]),
+                    topic=9,
+                    state="Karnataka",
+                    source="Deccan Herald",
+                    image_url="/news-thumbs/topic-9.jpg",
+                    published_at=now - timedelta(hours=idx + 1),
+                    fetched_at=now,
+                )
+            )
+            db.add(
+                models.AgriNewsArticle(
+                    url_hash=svc.compute_url_hash(f"https://example.com/in-ok-{idx}"),
+                    source_url=f"https://example.com/in-ok-{idx}",
+                    title=f"PM-KISAN central installment {idx}",
+                    summary=f"Union Cabinet approves nationwide disbursement {idx}.",
+                    key_takeaways_json=json.dumps(["DBT transfer", "Nationwide"]),
+                    topic=5,
+                    state="All India",
+                    source="PIB India",
+                    image_url="/news-thumbs/topic-5.jpg",
+                    published_at=now - timedelta(hours=idx + 1),
+                    fetched_at=now,
+                )
+            )
+        db.commit()
+
+        with patch("services.agri_news_service.genai.Client", ChunkedKannadaClient):
+            res1 = asyncio.run(
+                news_router._get_or_curate_articles(
+                    db=db,
+                    state="Karnataka",
+                    location="Karnataka",
+                    lang="kn",
+                    scope="all",
+                )
+            )
+        assert res1["cached"] is False
+        live_1 = [a for a in res1["articles"] if a["is_live"]]
+        assert len(live_1) == 8
+        assert all(a["title"].startswith("ಕರ್ನಾಟಕ ಹನಿ ನೀರಾವರಿ ಸುದ್ದಿ") for a in live_1)
+        assert all(a["title_kannada"] == a["title"] for a in live_1)
+        assert svc._MEMORY_CACHE.get(("karnataka", "all", "kn")) is not None
+
+        cache_row = (
+            db.query(models.NewsCache)
+            .filter(
+                models.NewsCache.state == "v4:Karnataka:all",
+                models.NewsCache.lang == "kn",
+            )
+            .first()
+        )
+        assert cache_row is not None
+        assert news_router._read_news_cache(db, "Karnataka:all", "kn") is not None
+
+        # Clear memory cache and verify v4: news_cache serves cleanly without calling Gemini
+        svc.clear_memory_cache()
+        with patch("services.agri_news_service.genai.Client", side_effect=AssertionError("Should hit v4 news_cache")):
+            res2 = asyncio.run(
+                news_router._get_or_curate_articles(
+                    db=db,
+                    state="Karnataka",
+                    location="Karnataka",
+                    lang="kn",
+                    scope="all",
+                )
+            )
+        assert res2["cached"] is True
+        live_2 = [a for a in res2["articles"] if a["is_live"]]
+        assert len(live_2) == 8
+        assert all(a["title"].startswith("ಕರ್ನಾಟಕ ಹನಿ ನೀರಾವರಿ ಸುದ್ದಿ") for a in live_2)
+    finally:
+        db.close()
+        engine.dispose()
+

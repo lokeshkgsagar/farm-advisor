@@ -26,12 +26,15 @@ from news_templates import (
 )
 from services.agri_news_service import (
     CENTRAL_STATE_LABEL,
+    INDIC_LANGS,
     _MEMORY_CACHE,
     apply_fallback_images_to_articles,
     count_fresh_state_articles,
     fetch_live_agri_news,
     get_or_generate_article_brief,
     get_topic_fallback_image,
+    has_indic_script,
+    is_translation_effective,
     load_agri_news_from_db,
     localize_db_articles,
     normalize_scope,
@@ -43,7 +46,7 @@ logger = logging.getLogger("news")
 router = APIRouter(prefix="/api/news", tags=["news"])
 
 NEWS_CACHE_TTL_MINUTES = 45
-CACHE_STATE_PREFIX = "v3:"
+CACHE_STATE_PREFIX = "v4:"
 ON_DEMAND_SYNC_TIMEOUT_SECONDS = 12.0
 MIN_FRESH_STATE_ROWS = 4
 
@@ -75,6 +78,20 @@ def _read_news_cache(db: Session, state: str, lang: str) -> Optional[Dict[str, A
         if isinstance(parsed, list) and len(parsed) > 0:
             if row.source == "template_fallback":
                 return None
+            norm_lang = normalize_news_lang(lang)
+            if norm_lang != "en" and norm_lang in INDIC_LANGS:
+                live_articles = [a for a in parsed if isinstance(a, dict) and bool(a.get("is_live", True))]
+                if live_articles and not any(
+                    has_indic_script(str(a.get("title") or ""))
+                    or has_indic_script(str(a.get("summary") or ""))
+                    for a in live_articles
+                ):
+                    logger.info(
+                        "[NewsCache] Cache miss for (%s, %s): stale English live articles in cache",
+                        state,
+                        lang,
+                    )
+                    return None
             return {
                 "articles": parsed,
                 "source": row.source or "live_rss",
@@ -377,7 +394,12 @@ async def _get_or_curate_articles(
                         "generation_source": db_cached["source"],
                         "scope_counts": db_counts or _compute_scope_counts_from_articles(normalized),
                     }
-                localized_rows = await localize_db_articles(db_rows, state=state, lang=lang, scope=norm_scope)
+                pre_localized_rows = _rank_and_interleave_articles(
+                    db_rows, state, district=effective_district, scope=norm_scope
+                )
+                localized_rows = await localize_db_articles(
+                    pre_localized_rows, state=state, lang=lang, scope=norm_scope
+                )
                 merged, gen_src = _merge_with_topic_fallback(
                     localized_rows, state, location, lang, source_label="neon_db", scope=norm_scope
                 )
@@ -385,7 +407,14 @@ async def _get_or_curate_articles(
                     merged, state, district=effective_district, scope=norm_scope
                 )
                 normalized = _normalize_article_list_for_lang(ranked, lang, default_state=default_fb_state)
-                _write_news_cache(db, cache_key_state, lang, normalized, source=gen_src)
+                if is_translation_effective(pre_localized_rows, localized_rows, lang):
+                    _write_news_cache(db, cache_key_state, lang, normalized, source=gen_src)
+                else:
+                    logger.warning(
+                        "[NewsCache] Skipping news_cache write for (%s, %s): translation ineffective",
+                        cache_key_state,
+                        lang,
+                    )
                 return {
                     "articles": normalized,
                     "cached": False,
@@ -458,7 +487,16 @@ async def _get_or_curate_articles(
     )
     normalized = _normalize_article_list_for_lang(ranked, lang, default_state=default_fb_state)
 
-    if scoped_live:
+    should_write_cache = bool(scoped_live) and (
+        lang == "en"
+        or lang not in INDIC_LANGS
+        or any(
+            has_indic_script(str(a.get("title") or ""))
+            or has_indic_script(str(a.get("summary") or ""))
+            for a in scoped_live
+        )
+    )
+    if should_write_cache:
         _write_news_cache(db, f"{state}:{norm_scope}", lang, normalized, source=gen_src)
 
     return {

@@ -1723,13 +1723,84 @@ class _TranslatedItem(BaseModel):
     id: int
     title: str
     summary: str
-    content: str
-    key_takeaways: List[str] = Field(..., min_length=1, max_length=4)
-    voice_query_prompt: str
+    content: str = ""
+    key_takeaways: List[str] = Field(default_factory=list, max_length=4)
+    voice_query_prompt: str = ""
 
 
 class _TranslationBatch(BaseModel):
     items: List[_TranslatedItem]
+
+
+INDIC_LANGS = frozenset({"kn", "hi", "te", "ta", "mr", "ml", "bn", "gu", "pa"})
+TRANSLATION_CHUNK_SIZE = 6
+TRANSLATION_MAX_ARTICLES = 24
+TRANSLATION_MAX_CONCURRENCY = 3
+TRANSLATION_RETRY_DELAY_SECONDS = 1.5
+_RETRYABLE_TRANSLATION_TOKENS = ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "TIMEOUT")
+
+
+def has_indic_script(text: Optional[str]) -> bool:
+    """Return True if `text` contains at least one Indic Unicode block character."""
+    if not text:
+        return False
+    return any(0x0900 <= ord(ch) <= 0x0D7F for ch in text)
+
+
+def _is_translation_effective(
+    original: List[Dict[str, Any]],
+    translated: List[Dict[str, Any]],
+    norm_lang: str,
+) -> bool:
+    """
+    Return True only when `norm_lang == "en"` or at least one item's `title` or
+    `summary` genuinely changed from the original English text (and contains
+    Indic script characters for Indic languages).
+    """
+    norm = normalize_news_lang(norm_lang)
+    if norm == "en":
+        return True
+    if not translated:
+        return False
+
+    orig_by_id: Dict[Any, Dict[str, Any]] = {}
+    for idx, item in enumerate(original or []):
+        orig_by_id[item.get("id", idx)] = item
+
+    is_indic = norm in INDIC_LANGS
+    for idx, tr_item in enumerate(translated):
+        key = tr_item.get("id", idx)
+        orig_item = orig_by_id.get(key)
+        if orig_item is None and idx < len(original or []):
+            orig_item = original[idx]
+        orig_title = str(orig_item.get("title") or "").strip() if orig_item else ""
+        orig_summary = str(orig_item.get("summary") or "").strip() if orig_item else ""
+        tr_title = str(tr_item.get("title") or "").strip()
+        tr_summary = str(tr_item.get("summary") or "").strip()
+
+        title_changed = bool(tr_title and tr_title != orig_title)
+        summary_changed = bool(tr_summary and tr_summary != orig_summary)
+        if not (title_changed or summary_changed):
+            continue
+        if is_indic:
+            if (title_changed and has_indic_script(tr_title)) or (
+                summary_changed and has_indic_script(tr_summary)
+            ):
+                return True
+        else:
+            return True
+
+    return False
+
+
+is_translation_effective = _is_translation_effective
+
+
+def _is_retryable_translation_error(exc: Exception) -> bool:
+    if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
+        return True
+    err_upper = str(exc).upper()
+    return any(tok in err_upper for tok in _RETRYABLE_TRANSLATION_TOKENS)
 
 
 async def _localize_articles_via_gemini(
@@ -1737,9 +1808,9 @@ async def _localize_articles_via_gemini(
     lang: str,
 ) -> List[Dict[str, Any]]:
     """
-    Translate live English headlines/summaries/takeaways into the requested Indic language
-    via a single bounded Gemini call. Never hangs or drops articles: on error/timeout,
-    keeps original live article text with localized category names & metadata.
+    Translate up to the first 24 live English headlines/summaries/takeaways into the
+    requested Indic language in bounded chunks of 6 with concurrency limit 3.
+    Retries transient errors once after 1.5s per chunk; on failure keeps original text.
     """
     norm_lang = normalize_news_lang(lang)
     if norm_lang == "en" or not articles or not HAS_GENAI_SDK or not config.has_gemini():
@@ -1747,26 +1818,6 @@ async def _localize_articles_via_gemini(
 
     target_lang_name = LANG_DISPLAY_NAMES.get(norm_lang, norm_lang)
     pure_script_rule = language_config.build_pure_script_prompt_rule(norm_lang)
-
-    payload = [
-        {
-            "id": a["id"],
-            "title": a["title"],
-            "summary": a["summary"],
-            "content": a["content"][:500],
-            "key_takeaways": a["key_takeaways"][:4],
-            "voice_query_prompt": a["voice_query_prompt"],
-        }
-        for a in articles[:24]
-    ]
-
-    prompt = (
-        f"Translate and localize these real Indian agricultural news items into **{target_lang_name}** (`{norm_lang}`).\n"
-        f"Preserve all numbers, crop names, scheme names, prices, and factual meaning accurately.\n"
-        f"Do NOT invent facts. Keep `id` exact for every item.\n"
-        f"{pure_script_rule}\n\n"
-        f"INPUT JSON:\n{json.dumps(payload, ensure_ascii=False)}"
-    )
 
     try:
         client = genai.Client(
@@ -1780,52 +1831,146 @@ async def _localize_articles_via_gemini(
         logger.warning("[AgriNews i18n] Failed to init Gemini client: %s", exc)
         return articles
 
-    for model_name in TRANSLATION_CANDIDATE_MODELS:
-        try:
-            resp = await asyncio.wait_for(
-                asyncio.to_thread(
-                    client.models.generate_content,
-                    model=model_name,
-                    contents=[prompt],
-                    config=gtypes.GenerateContentConfig(
-                        system_instruction=(
-                            f"You accurately translate Indian agricultural news strictly into {target_lang_name}. "
-                            f"Output valid JSON matching the schema with identical item IDs."
-                        ),
-                        response_mime_type="application/json",
-                        response_schema=_TranslationBatch,
-                        max_output_tokens=6000,
-                    ),
-                ),
-                timeout=TRANSLATION_TIMEOUT_SECONDS,
-            )
-            raw_text = (resp.text or "").strip()
-            if not raw_text:
-                continue
-            parsed = json.loads(raw_text)
-            translated_items = parsed.get("items") if isinstance(parsed, dict) else None
-            if not isinstance(translated_items, list) or not translated_items:
-                continue
-            by_id = {int(it["id"]): it for it in translated_items if isinstance(it, dict) and "id" in it}
-            localized_out: List[Dict[str, Any]] = []
-            for a in articles:
-                item = dict(a)
-                tr = by_id.get(int(a["id"]))
-                if tr:
-                    item["title"] = str(tr.get("title") or a["title"]).strip()
-                    item["summary"] = str(tr.get("summary") or a["summary"]).strip()
-                    item["content"] = str(tr.get("content") or a["content"]).strip()
-                    tks = [str(t).strip() for t in (tr.get("key_takeaways") or []) if str(t).strip()]
-                    if tks:
-                        item["key_takeaways"] = tks[:4]
-                    item["voice_query_prompt"] = str(tr.get("voice_query_prompt") or a["voice_query_prompt"]).strip()
-                localized_out.append(item)
-            return localized_out
-        except Exception as exc:
-            logger.warning("[AgriNews i18n] Model %s failed for lang=%s: %s", model_name, norm_lang, exc)
-            continue
+    target_articles = articles[:TRANSLATION_MAX_ARTICLES]
+    chunks = [
+        target_articles[i : i + TRANSLATION_CHUNK_SIZE]
+        for i in range(0, len(target_articles), TRANSLATION_CHUNK_SIZE)
+    ]
+    sem = asyncio.Semaphore(TRANSLATION_MAX_CONCURRENCY)
 
-    return articles
+    async def _translate_chunk(chunk: List[Dict[str, Any]]) -> Dict[int, Dict[str, Any]]:
+        payload: List[Dict[str, Any]] = []
+        for a in chunk:
+            entry: Dict[str, Any] = {
+                "id": a["id"],
+                "title": a.get("title") or "",
+                "summary": a.get("summary") or "",
+                "key_takeaways": list(a.get("key_takeaways") or [])[:4],
+                "voice_query_prompt": a.get("voice_query_prompt") or "",
+            }
+            raw_content = str(a.get("content") or "").strip()
+            if raw_content:
+                entry["content"] = raw_content[:300]
+            payload.append(entry)
+
+        prompt = (
+            f"Translate and localize these real Indian agricultural news items into **{target_lang_name}** (`{norm_lang}`).\n"
+            f"Preserve all numbers, crop names, scheme names, prices, and factual meaning accurately.\n"
+            f"Do NOT invent facts. Keep `id` exact for every item.\n"
+            f"{pure_script_rule}\n\n"
+            f"INPUT JSON:\n{json.dumps(payload, ensure_ascii=False)}"
+        )
+
+        async with sem:
+            for model_name in TRANSLATION_CANDIDATE_MODELS:
+                for attempt in range(2):
+                    try:
+                        resp = await asyncio.wait_for(
+                            asyncio.to_thread(
+                                client.models.generate_content,
+                                model=model_name,
+                                contents=[prompt],
+                                config=gtypes.GenerateContentConfig(
+                                    system_instruction=(
+                                        f"You accurately translate Indian agricultural news strictly into {target_lang_name}. "
+                                        f"Output valid JSON matching the schema with identical item IDs."
+                                    ),
+                                    response_mime_type="application/json",
+                                    response_schema=_TranslationBatch,
+                                    max_output_tokens=4096,
+                                ),
+                            ),
+                            timeout=TRANSLATION_TIMEOUT_SECONDS,
+                        )
+                        raw_text = (resp.text or "").strip()
+                        if raw_text.startswith("```"):
+                            raw_text = re.sub(r"^```(?:json)?\s*", "", raw_text)
+                            raw_text = re.sub(r"\s*```$", "", raw_text).strip()
+                        if not raw_text:
+                            break
+                        parsed = json.loads(raw_text)
+                        translated_items = parsed.get("items") if isinstance(parsed, dict) else None
+                        if not isinstance(translated_items, list) or not translated_items:
+                            break
+                        by_id: Dict[int, Dict[str, Any]] = {}
+                        for it in translated_items:
+                            if isinstance(it, dict) and "id" in it:
+                                try:
+                                    by_id[int(it["id"])] = it
+                                except (TypeError, ValueError):
+                                    continue
+                        if by_id:
+                            return by_id
+                        break
+                    except Exception as exc:
+                        if attempt == 0 and _is_retryable_translation_error(exc):
+                            logger.info(
+                                "[AgriNews i18n] Transient error on model %s for lang=%s; retrying chunk after %.1fs: %s",
+                                model_name,
+                                norm_lang,
+                                TRANSLATION_RETRY_DELAY_SECONDS,
+                                exc,
+                            )
+                            await asyncio.sleep(TRANSLATION_RETRY_DELAY_SECONDS)
+                            continue
+                        logger.warning(
+                            "[AgriNews i18n] Chunk failed on model %s for lang=%s: %s",
+                            model_name,
+                            norm_lang,
+                            exc,
+                        )
+                        break
+        return {}
+
+    chunk_results = await asyncio.gather(
+        *[_translate_chunk(chunk) for chunk in chunks],
+        return_exceptions=True,
+    )
+    translated_by_id: Dict[int, Dict[str, Any]] = {}
+    for res in chunk_results:
+        if isinstance(res, dict):
+            translated_by_id.update(res)
+
+    if not translated_by_id:
+        return articles
+
+    localized_out: List[Dict[str, Any]] = []
+    for a in articles:
+        item = dict(a)
+        try:
+            art_id = int(a["id"])
+        except (KeyError, TypeError, ValueError):
+            art_id = None
+        tr = translated_by_id.get(art_id) if art_id is not None else None
+        if tr:
+            orig_title = str(a.get("title") or "").strip()
+            orig_summary = str(a.get("summary") or "").strip()
+            new_title = str(tr.get("title") or orig_title).strip()
+            new_summary = str(tr.get("summary") or orig_summary).strip()
+            item["title"] = new_title
+            item["summary"] = new_summary
+            if tr.get("content") or a.get("content"):
+                item["content"] = str(tr.get("content") or a.get("content") or "").strip()
+            tks = [str(t).strip() for t in (tr.get("key_takeaways") or []) if str(t).strip()]
+            if tks:
+                item["key_takeaways"] = tks[:4]
+            if tr.get("voice_query_prompt") or a.get("voice_query_prompt"):
+                item["voice_query_prompt"] = str(
+                    tr.get("voice_query_prompt") or a.get("voice_query_prompt") or ""
+                ).strip()
+            was_translated = (
+                (new_title != orig_title or new_summary != orig_summary)
+                and (
+                    norm_lang not in INDIC_LANGS
+                    or has_indic_script(new_title)
+                    or has_indic_script(new_summary)
+                )
+            )
+            if norm_lang == "kn" and was_translated:
+                item["title_kannada"] = item["title"]
+                item["summary_kannada"] = item["summary"]
+        localized_out.append(item)
+    return localized_out
 
 
 # ---------------------------------------------------------------------------
@@ -2142,11 +2287,11 @@ def _clear_db_news_cache_for_state(db: Session, state: str) -> None:
     try:
         if not state or state == CENTRAL_STATE_LABEL:
             db.query(models.NewsCache).filter(
-                models.NewsCache.state.like("v3:%")
+                models.NewsCache.state.like("v4:%")
             ).delete(synchronize_session=False)
         else:
             db.query(models.NewsCache).filter(
-                models.NewsCache.state.like(f"v3:{state}%")
+                models.NewsCache.state.like(f"v4:{state}%")
             ).delete(synchronize_session=False)
         db.commit()
     except Exception:
@@ -2786,8 +2931,11 @@ async def fetch_live_agri_news(
 
     # Localize category names & read_time and translate content if requested
     localized_articles = apply_fallback_images_to_articles(base_articles, lang=norm_lang, default_state=norm_state)
+    translation_ok = True
     if norm_lang != "en" and translate_non_english and localized_articles:
+        pre_loc = [dict(a) for a in localized_articles]
         localized_articles = await _localize_articles_via_gemini(localized_articles, norm_lang)
+        translation_ok = _is_translation_effective(pre_loc, localized_articles, norm_lang)
 
     bundle = {
         "articles": localized_articles,
@@ -2796,7 +2944,7 @@ async def fetch_live_agri_news(
         "topics_covered": sorted({a["category_id"] for a in localized_articles}),
         "stats": en_stats,
     }
-    if localized_articles:
+    if localized_articles and translation_ok:
         _MEMORY_CACHE.set(cache_key, bundle)
     return bundle
 
@@ -2961,7 +3109,7 @@ async def localize_db_articles(
     lang: str,
     scope: str = "all",
 ) -> List[Dict[str, Any]]:
-    """Localize DB-loaded English articles for non-English `lang`, caching result in `_MEMORY_CACHE`."""
+    """Localize DB-loaded English articles for non-English `lang`, caching result in `_MEMORY_CACHE` only if effective."""
     norm_lang = normalize_news_lang(lang)
     if norm_lang == "en" or not articles:
         return articles
@@ -2973,16 +3121,24 @@ async def localize_db_articles(
         return cached["articles"]
 
     localized = await _localize_articles_via_gemini(articles, norm_lang)
-    _MEMORY_CACHE.set(
-        cache_key,
-        {
-            "articles": localized,
-            "cached": False,
-            "generation_source": "db_localized",
-            "topics_covered": sorted({int(a.get("topic") or a.get("category_id") or 1) for a in localized}),
-            "stats": {},
-        },
-    )
+    if _is_translation_effective(articles, localized, norm_lang):
+        _MEMORY_CACHE.set(
+            cache_key,
+            {
+                "articles": localized,
+                "cached": False,
+                "generation_source": "db_localized",
+                "topics_covered": sorted({int(a.get("topic") or a.get("category_id") or 1) for a in localized}),
+                "stats": {},
+            },
+        )
+    else:
+        logger.warning(
+            "[AgriNews i18n] Skipping _MEMORY_CACHE write for (%s, %s, %s): translation ineffective",
+            state,
+            norm_scope,
+            norm_lang,
+        )
     return localized
 
 
