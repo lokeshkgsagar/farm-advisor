@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
 import { MARKET_TRANSLATIONS } from './marketTranslations'
 import { DAIRY_TRANSLATIONS } from './dairyTranslations'
+import { FINANCE_TRANSLATIONS } from './financeTranslations'
 import {
   translateMarketName,
   translateDistrictName,
@@ -5480,6 +5481,7 @@ export const TRANSLATIONS = {
   },
   ...MARKET_TRANSLATIONS,
   ...DAIRY_TRANSLATIONS,
+  ...FINANCE_TRANSLATIONS,
 }
 
 export const COMMODITY_NAMES = {

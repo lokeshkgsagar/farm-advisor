@@ -46,8 +46,54 @@ const LANG_BCP47 = {
 }
 
 export default function FinancePage({ onAskVoice, farmerProfile = null }) {
-  const { t, lang } = useI18n()
+  const { t, lang, getCommodityName, getMonthLabel } = useI18n()
   const { location } = useLocationContext()
+
+  const localizeCropOrArea = (name) => {
+    if (!name) return ''
+    if (name === 'General/Household') {
+      return t('finance_cat_general_household', 'General / Household')
+    }
+    if (name === 'Dairy') {
+      return t('finance_cat_dairy', 'Dairy')
+    }
+    if (name === 'Areca') {
+      return getCommodityName('Areca Nut')
+    }
+    if (name === 'Tur') {
+      const tur1 = getCommodityName('Tur (Arhar)')
+      if (tur1 !== 'Tur (Arhar)') return tur1
+      const tur2 = getCommodityName('Arhar (Tur/Red Gram)')
+      if (tur2 !== 'Arhar (Tur/Red Gram)') return tur2
+      return name
+    }
+    return getCommodityName(name)
+  }
+
+  const localizeLedgerCategory = (cat) => {
+    const key = String(cat || '').trim().toLowerCase()
+    const map = {
+      dairy: ['finance_cat_dairy', 'Dairy'],
+      crop_sales: ['finance_cat_crop_sales', 'Crop Sales'],
+      cultivation: ['finance_cat_cultivation', 'Cultivation'],
+      irrigation: ['finance_cat_irrigation', 'Irrigation'],
+      harvest: ['finance_cat_harvest', 'Harvest'],
+      household: ['finance_cat_household', 'Household'],
+    }
+    if (map[key]) {
+      return t(map[key][0], map[key][1])
+    }
+    return String(cat || '').replace('_', ' ')
+  }
+
+  const localizeChartMonth = (label) => {
+    if (!label) return ''
+    const parts = String(label).trim().split(/\s+/)
+    if (parts.length > 1) {
+      return `${getMonthLabel(parts[0])} ${parts.slice(1).join(' ')}`
+    }
+    return getMonthLabel(label)
+  }
   const [activeSubTab, setActiveSubTab] = useState('balancesheet') // 'balancesheet', 'comparator', 'advisory', 'wealth'
   
   // Ledger / Balance Sheet State
@@ -154,7 +200,7 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
   // Fetch ledger data
   useEffect(() => {
     fetchLedger()
-  }, [filterCrop, filterType])
+  }, [filterCrop, filterType, lang])
 
   useEffect(() => {
     successRatesApi.getSuccessRates({ limit: 100 })
@@ -164,7 +210,7 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
 
   const fetchLedger = () => {
     setLoadingLedger(true)
-    financeApi.getLedger(filterCrop, filterType)
+    financeApi.getLedger(filterCrop, filterType, lang)
       .then(res => {
         setBalanceSheetData(res.data.balance_sheet)
         setLedgerEntries(res.data.entries || [])
@@ -690,7 +736,7 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
   }
 
   const handleDeleteEntry = (id) => {
-    if (!window.confirm('Are you sure you want to delete this ledger entry?')) return
+    if (!window.confirm(t('finance_confirm_delete', 'Are you sure you want to delete this ledger entry?'))) return
     financeApi.deleteLedgerEntry(id)
       .then(() => fetchLedger())
       .catch(() => {})
@@ -729,10 +775,10 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
           </div>
           <div>
             <h1 className="text-base sm:text-lg font-bold text-gray-800">
-              Farm & Household Finances
+              {t('finance_page_title', 'Farm & Household Finances')}
             </h1>
             <p className="text-xs text-gray-500">
-              ಕೃಷಿ ಆರ್ಥಿಕತೆ · Whole-Year Balance Sheet, Crop Profit Ratio & Credit Advisory Hub
+              {t('finance_page_subtitle', 'Whole-Year Balance Sheet, Crop Profit Ratio & Credit Advisory Hub')}
             </p>
           </div>
         </div>
@@ -746,7 +792,7 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
             className="flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-all"
           >
             <Plus className="w-4 h-4" />
-            <span>Record Entry (ಖರ್ಚು/ಆದಾಯ ನಮೂದು)</span>
+            <span>{t('finance_record_entry', 'Record Entry (Expense / Income)')}</span>
           </button>
         )}
       </div>
@@ -770,10 +816,10 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
       {/* SUB-TABS NAVIGATION */}
       <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar border-b border-gray-200">
         {[
-          { id: 'balancesheet', label: 'Annual Balance Sheet', labelKn: 'ವಾರ್ಷಿಕ ಲೆಕ್ಕಪತ್ರ', icon: BarChart3 },
-          { id: 'comparator', label: 'Crop Profit Ratio Engine', labelKn: 'ಬೆಳೆ ಲಾಭಾಂಶ ಮತ್ತು ಪರ್ಯಾಯ ಬೆಳೆಗಳು', icon: TrendingUp },
-          { id: 'advisory', label: 'Financing & Credit Hub', labelKn: 'ಕೃಷಿ ಸಾಲ ಮತ್ತು ವಿಮೆ ಸೌಲಭ್ಯಗಳು', icon: Landmark },
-          { id: 'wealth', label: t('wealth_tab_title'), labelKn: t('wealth_tab_sub'), icon: PiggyBank },
+          { id: 'balancesheet', label: t('finance_tab_balance_sheet', 'Annual Balance Sheet'), icon: BarChart3 },
+          { id: 'comparator', label: t('finance_tab_profit_ratio', 'Crop Profit Ratio Engine'), icon: TrendingUp },
+          { id: 'advisory', label: t('finance_tab_credit_hub', 'Financing & Credit Hub'), icon: Landmark },
+          { id: 'wealth', label: t('wealth_tab_title', t('finance_tab_money_mgmt', 'Money Management & Wealth')), icon: PiggyBank },
         ].map((tab) => {
           const Icon = tab.icon
           const isActive = activeSubTab === tab.id
@@ -788,10 +834,7 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
               }`}
             >
               <Icon className={`w-4 h-4 ${isActive ? 'text-emerald-600' : 'text-gray-400'}`} />
-              <div className="text-left">
-                <div>{tab.label}</div>
-                <div className="text-[10px] font-normal text-gray-400">{tab.labelKn}</div>
-              </div>
+              <span>{tab.label}</span>
             </button>
           )
         })}
@@ -867,11 +910,11 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
                 <div className="flex items-center gap-2">
                   <Star className="w-4 h-4 text-amber-600 fill-amber-400 shrink-0" />
                   <span className="text-xs font-bold text-amber-900">
-                    Pending Reviews ({pendingReviews.length} unrated equipment/service expenses)
+                    {t('finance_pending_reviews_title', 'Pending Reviews ({count} unrated equipment/service expenses)').replace('{count}', pendingReviews.length)}
                   </span>
                 </div>
                 <span className="text-[10px] font-semibold text-amber-700">
-                  Expense-verified reviews carry 60% weight
+                  {t('finance_pending_reviews_weight', 'Expense-verified reviews carry 80% weight')}
                 </span>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -883,13 +926,15 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
                     className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100/70 border border-amber-300 text-xs text-gray-800 shadow-2xs transition-colors"
                   >
                     <span className="font-semibold truncate max-w-[200px]">
-                      {pr.product_or_provider_name || pr.description}
+                      {lang !== 'en'
+                        ? (pr.localized_description || pr.product_or_provider_name || pr.description)
+                        : (pr.product_or_provider_name || pr.description)}
                     </span>
                     <span className="text-[10px] text-gray-500">
                       ₹{Number(pr.amount).toLocaleString()}
                     </span>
                     <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
-                      Rate
+                      {t('finance_rate_btn', 'Rate')}
                     </span>
                   </button>
                 ))}
@@ -898,59 +943,83 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
           )}
 
           {loadingLedger ? (
-            <div className="p-12 text-center text-gray-400">Loading whole-year financial records…</div>
+            <div className="p-12 text-center text-gray-400">
+              {t('finance_loading', 'Loading financial records...')}
+            </div>
           ) : balanceSheetData ? (
             <>
               {/* Top Metrics Cards Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
                 <div className="bg-white border border-gray-200 p-3 rounded-2xl shadow-xs">
-                  <span className="text-[10px] uppercase font-bold text-gray-400">Cultivation Cost</span>
+                  <span className="text-[10px] uppercase font-bold text-gray-400">
+                    {t('finance_kpi_cultivation', 'Cultivation Cost')}
+                  </span>
                   <div className="text-sm sm:text-base font-bold text-gray-800 mt-0.5">
                     ₹{balanceSheetData.total_cultivation_cost.toLocaleString()}
                   </div>
-                  <span className="text-[10px] text-gray-500">Seeds, fertilizer, labor</span>
+                  <span className="text-[10px] text-gray-500">
+                    {t('finance_kpi_cultivation_sub', 'Seeds, fertilizer, labor')}
+                  </span>
                 </div>
 
                 <div className="bg-white border border-gray-200 p-3 rounded-2xl shadow-xs">
-                  <span className="text-[10px] uppercase font-bold text-gray-400">Irrigation Cost</span>
+                  <span className="text-[10px] uppercase font-bold text-gray-400">
+                    {t('finance_kpi_irrigation', 'Irrigation Cost')}
+                  </span>
                   <div className="text-sm sm:text-base font-bold text-gray-800 mt-0.5">
                     ₹{balanceSheetData.total_irrigation_cost.toLocaleString()}
                   </div>
-                  <span className="text-[10px] text-gray-500">Power, canal & pumps</span>
+                  <span className="text-[10px] text-gray-500">
+                    {t('finance_kpi_irrigation_sub', 'Power, canal & pumps')}
+                  </span>
                 </div>
 
                 <div className="bg-white border border-gray-200 p-3 rounded-2xl shadow-xs">
-                  <span className="text-[10px] uppercase font-bold text-gray-400">Harvest Expenses</span>
+                  <span className="text-[10px] uppercase font-bold text-gray-400">
+                    {t('finance_kpi_harvest', 'Harvest Expenses')}
+                  </span>
                   <div className="text-sm sm:text-base font-bold text-gray-800 mt-0.5">
                     ₹{balanceSheetData.total_harvest_expense.toLocaleString()}
                   </div>
-                  <span className="text-[10px] text-gray-500">Cutting, bagging, transport</span>
+                  <span className="text-[10px] text-gray-500">
+                    {t('finance_kpi_harvest_sub', 'Cutting, bagging, transport')}
+                  </span>
                 </div>
 
                 <div className="bg-white border border-gray-200 p-3 rounded-2xl shadow-xs">
-                  <span className="text-[10px] uppercase font-bold text-gray-400">Household Living</span>
+                  <span className="text-[10px] uppercase font-bold text-gray-400">
+                    {t('finance_kpi_household', 'Household Living')}
+                  </span>
                   <div className="text-sm sm:text-base font-bold text-rose-700 mt-0.5">
                     ₹{balanceSheetData.household_living_expenses.toLocaleString()}
                   </div>
-                  <span className="text-[10px] text-gray-500">Groceries & school</span>
+                  <span className="text-[10px] text-gray-500">
+                    {t('finance_kpi_household_sub', 'Groceries & school')}
+                  </span>
                 </div>
 
                 <div className="bg-white border border-gray-200 p-3 rounded-2xl shadow-xs">
-                  <span className="text-[10px] uppercase font-bold text-gray-400">Crop Sales Revenue</span>
+                  <span className="text-[10px] uppercase font-bold text-gray-400">
+                    {t('finance_kpi_revenue', 'Crop Sales Revenue')}
+                  </span>
                   <div className="text-sm sm:text-base font-bold text-emerald-700 mt-0.5">
                     ₹{balanceSheetData.gross_crop_revenue.toLocaleString()}
                   </div>
-                  <span className="text-[10px] text-gray-500">Mandi auctions</span>
+                  <span className="text-[10px] text-gray-500">
+                    {t('finance_kpi_revenue_sub', 'Mandi auctions')}
+                  </span>
                 </div>
 
                 <div className="bg-gradient-to-br from-emerald-600 to-green-700 text-white p-3 rounded-2xl shadow-xs">
                   <span className="text-[10px] uppercase font-bold text-emerald-100 leading-tight block">
-                    Net Farm Operating Profit (Pre-Household)
+                    {t('finance_kpi_net_profit', 'Net Farm Operating Profit (Pre-Household)')}
                   </span>
                   <div className="text-sm sm:text-base font-bold mt-0.5">
                     ₹{balanceSheetData.net_farm_profit.toLocaleString()}
                   </div>
-                  <span className="text-[10px] text-emerald-100">ROI: {balanceSheetData.overall_farm_roi_percent}%</span>
+                  <span className="text-[10px] text-emerald-100">
+                    {t('finance_kpi_roi', 'ROI')}: {balanceSheetData.overall_farm_roi_percent}%
+                  </span>
                 </div>
               </div>
 
@@ -959,18 +1028,18 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
                     <h3 className="font-bold text-gray-800 text-sm sm:text-base">
-                      12-Month Farm & Household Cashflow Breakdown
+                      {t('finance_cashflow_title', '12-Month Farm & Household Cashflow Breakdown')}
                     </h3>
                     <p className="text-xs text-gray-500">
-                      Monthly incoming revenues vs outgoing cultivation and living expenses (2026)
+                      {t('finance_cashflow_sub', 'Monthly incoming revenues vs outgoing cultivation and living expenses ({year})').replace('{year}', '2026')}
                     </p>
                   </div>
                   <div className="flex items-center gap-3 text-xs font-medium">
                     <span className="flex items-center gap-1.5 text-emerald-700">
-                      <span className="w-3 h-3 rounded-xs bg-emerald-600 inline-block" /> Total Inflow (ಆದಾಯ)
+                      <span className="w-3 h-3 rounded-xs bg-emerald-600 inline-block" /> {t('finance_cashflow_inflow', 'Total Inflow')}
                     </span>
                     <span className="flex items-center gap-1.5 text-rose-600">
-                      <span className="w-3 h-3 rounded-xs bg-rose-500 inline-block" /> Total Outflow (ಖರ್ಚು)
+                      <span className="w-3 h-3 rounded-xs bg-rose-500 inline-block" /> {t('finance_cashflow_outflow', 'Total Outflow')}
                     </span>
                   </div>
                 </div>
@@ -979,15 +1048,16 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={monthlyChart} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
-                      <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                      <XAxis dataKey="month" tick={{ fontSize: 11 }} tickFormatter={localizeChartMonth} />
                       <YAxis tick={{ fontSize: 11 }} tickFormatter={(val) => `₹${val/1000}k`} />
                       <Tooltip
                         formatter={(val) => [`₹${Number(val).toLocaleString()}`, '']}
+                        labelFormatter={localizeChartMonth}
                         labelStyle={{ fontWeight: 'bold' }}
                         contentStyle={{ borderRadius: '12px', fontSize: '12px' }}
                       />
-                      <Bar dataKey="income" name="Total Inflow" fill="#059669" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="expense" name="Total Outflow" fill="#E11D48" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="income" name={t('finance_cashflow_inflow', 'Total Inflow')} fill="#059669" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="expense" name={t('finance_cashflow_outflow', 'Total Outflow')} fill="#E11D48" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -996,24 +1066,24 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
               {/* Crop Wise Summary Table */}
               <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-xs space-y-3">
                 <h3 className="font-bold text-gray-800 text-sm sm:text-base">
-                  Crop Wise Performance Breakdown
+                  {t('finance_crop_perf_title', 'Crop Wise Performance Breakdown')}
                 </h3>
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[600px] text-left text-xs sm:text-sm">
                     <thead>
                       <tr className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-200 whitespace-nowrap">
-                        <th className="py-2.5 px-3">Crop Name</th>
-                        <th className="py-2.5 px-3 text-right">Total Production Cost</th>
-                        <th className="py-2.5 px-3 text-right">Mandi Sales Revenue</th>
-                        <th className="py-2.5 px-3 text-right font-bold text-gray-900">Net Crop Profit</th>
-                        <th className="py-2.5 px-3 text-right text-emerald-700 font-bold">Profit Ratio</th>
-                        <th className="py-2.5 px-3 text-right">ROI %</th>
+                        <th className="py-2.5 px-3">{t('finance_col_crop_name', 'Crop Name')}</th>
+                        <th className="py-2.5 px-3 text-right">{t('finance_col_prod_cost', 'Total Production Cost')}</th>
+                        <th className="py-2.5 px-3 text-right">{t('finance_col_mandi_rev', 'Mandi Sales Revenue')}</th>
+                        <th className="py-2.5 px-3 text-right font-bold text-gray-900">{t('finance_col_net_profit', 'Net Crop Profit')}</th>
+                        <th className="py-2.5 px-3 text-right text-emerald-700 font-bold">{t('finance_col_profit_ratio', 'Profit Ratio')}</th>
+                        <th className="py-2.5 px-3 text-right">{t('finance_col_roi_pct', 'ROI %')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
                       {balanceSheetData.crop_summary.map((c, i) => (
                         <tr key={i} className="hover:bg-emerald-50/40 transition-colors whitespace-nowrap">
-                          <td className="py-2.5 px-3 font-bold text-gray-800">{c.crop}</td>
+                          <td className="py-2.5 px-3 font-bold text-gray-800">{localizeCropOrArea(c.crop)}</td>
                           <td className="py-2.5 px-3 text-right text-gray-600">₹{c.cost.toLocaleString()}</td>
                           <td className="py-2.5 px-3 text-right text-gray-800 font-semibold">₹{c.revenue.toLocaleString()}</td>
                           <td className="py-2.5 px-3 text-right font-bold text-emerald-800">₹{c.net_profit.toLocaleString()}</td>
@@ -1031,10 +1101,10 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h3 className="font-bold text-gray-800 text-sm sm:text-base">
-                      Transaction Ledger ({ledgerEntries.length} Records)
+                      {t('finance_ledger_title', 'Transaction Ledger ({count} Records)').replace('{count}', ledgerEntries.length)}
                     </h3>
                     <p className="text-xs text-gray-500">
-                      Itemized transactions tagged by crop, cultivation, irrigation, harvest, and household
+                      {t('finance_ledger_sub', 'Itemized transactions tagged by crop, cultivation, irrigation, harvest, and household')}
                     </p>
                   </div>
 
@@ -1044,19 +1114,19 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
                       onChange={(e) => setFilterCrop(e.target.value)}
                       className="text-xs font-semibold bg-gray-50 border border-gray-200 rounded-xl px-2.5 py-1.5"
                     >
-                      <option value="All">All Crops</option>
-                      <option value="Paddy">Paddy</option>
-                      <option value="Areca">Arecanut</option>
-                      <option value="Ginger">Ginger</option>
-                      <option value="Sugarcane">Sugarcane</option>
-                      <option value="Tomato">Tomato</option>
-                      <option value="Onion">Onion</option>
-                      <option value="Banana">Banana</option>
-                      <option value="Mango">Mango</option>
-                      <option value="Tur">Tur (Arhar)</option>
-                      <option value="Groundnut">Groundnut</option>
-                      <option value="Cotton">Cotton</option>
-                      <option value="General/Household">Household</option>
+                      <option value="All">{t('finance_filter_all_crops', 'All Crops')}</option>
+                      <option value="Paddy">{localizeCropOrArea('Paddy')}</option>
+                      <option value="Areca">{localizeCropOrArea('Areca')}</option>
+                      <option value="Ginger">{localizeCropOrArea('Ginger')}</option>
+                      <option value="Sugarcane">{localizeCropOrArea('Sugarcane')}</option>
+                      <option value="Tomato">{localizeCropOrArea('Tomato')}</option>
+                      <option value="Onion">{localizeCropOrArea('Onion')}</option>
+                      <option value="Banana">{localizeCropOrArea('Banana')}</option>
+                      <option value="Mango">{localizeCropOrArea('Mango')}</option>
+                      <option value="Tur">{localizeCropOrArea('Tur')}</option>
+                      <option value="Groundnut">{localizeCropOrArea('Groundnut')}</option>
+                      <option value="Cotton">{localizeCropOrArea('Cotton')}</option>
+                      <option value="General/Household">{localizeCropOrArea('General/Household')}</option>
                     </select>
 
                     <select
@@ -1064,9 +1134,9 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
                       onChange={(e) => setFilterType(e.target.value)}
                       className="text-xs font-semibold bg-gray-50 border border-gray-200 rounded-xl px-2.5 py-1.5"
                     >
-                      <option value="All">All Types</option>
-                      <option value="expense">Expenses Only</option>
-                      <option value="revenue">Revenues Only</option>
+                      <option value="All">{t('finance_filter_all_types', 'All Types')}</option>
+                      <option value="expense">{t('finance_type_expense', 'Expense')}</option>
+                      <option value="revenue">{t('finance_type_revenue', 'Revenue / Income')}</option>
                     </select>
                   </div>
                 </div>
@@ -1075,33 +1145,40 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
                   <table className="w-full min-w-[640px] text-left text-xs">
                     <thead className="sticky top-0 bg-gray-50 border-b border-gray-200 text-gray-600 font-semibold z-10 whitespace-nowrap">
                       <tr>
-                        <th className="py-2.5 px-3">Date</th>
-                        <th className="py-2.5 px-3">Crop / Area</th>
-                        <th className="py-2.5 px-3">Category</th>
-                        <th className="py-2.5 px-3">Description</th>
-                        <th className="py-2.5 px-3 text-right">Amount</th>
-                        <th className="py-2.5 px-3 text-center">Action</th>
+                        <th className="py-2.5 px-3">{t('finance_col_date', 'Date')}</th>
+                        <th className="py-2.5 px-3">{t('finance_col_crop_area', 'Crop / Area')}</th>
+                        <th className="py-2.5 px-3">{t('finance_col_category', 'Category')}</th>
+                        <th className="py-2.5 px-3">{t('finance_col_description', 'Description')}</th>
+                        <th className="py-2.5 px-3 text-right">{t('finance_col_amount', 'Amount')}</th>
+                        <th className="py-2.5 px-3 text-center">{t('finance_col_action', 'Action')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
-                      {ledgerEntries.map((e) => {
+                      {ledgerEntries.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-8 px-3 text-center text-gray-400">
+                            {t('finance_ledger_empty', 'No transactions recorded for this filter.')}
+                          </td>
+                        </tr>
+                      ) : ledgerEntries.map((e) => {
                         const isExpense = e.entry_type === 'expense'
+                        const displayDesc = lang !== 'en' ? (e.localized_description || e.description) : e.description
                         return (
                           <tr key={e.id} className="hover:bg-gray-50/70 transition-colors">
                             <td className="py-2 px-3 text-gray-500 whitespace-nowrap">{e.entry_date}</td>
                             <td className="py-2 px-3 font-semibold text-gray-800">
                               <span className="px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 text-[10px]">
-                                {e.crop_tag}
+                                {localizeCropOrArea(e.crop_tag)}
                               </span>
                             </td>
                             <td className="py-2 px-3 text-gray-600 capitalize">
-                              {e.category.replace('_', ' ')}
+                              {localizeLedgerCategory(e.category)}
                             </td>
-                            <td className="py-2 px-3 text-gray-800 max-w-xs truncate" title={e.description}>
-                              <div className="truncate">{e.description}</div>
+                            <td className="py-2 px-3 text-gray-800 max-w-xs truncate" title={displayDesc}>
+                              <div className="truncate">{displayDesc}</div>
                               {(e.sub_category === 'Milk Center Auto-Sync' || e.category?.toLowerCase() === 'dairy') && (
                                 <span className="inline-flex items-center mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                                  Milk Center Auto-Sync
+                                  {t('finance_badge_milk_auto_sync', 'Milk Center Auto-Sync')}
                                 </span>
                               )}
                               {e.product_or_provider_name && (
@@ -1136,7 +1213,7 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
                                     onClick={() => openReviewForExpense(e)}
                                     className="px-2 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-bold"
                                   >
-                                    Rate
+                                    {t('finance_rate_btn', 'Rate')}
                                   </button>
                                 )}
                                 {e.has_review && (

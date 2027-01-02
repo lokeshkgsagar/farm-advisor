@@ -15,6 +15,7 @@ from database import get_db
 import models
 from routers.auth import _bearer_scheme, get_current_user, require_role
 from services import diversification_service, ledger_scanner_service
+from services.finance_i18n import localize_ledger_description
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
@@ -60,6 +61,7 @@ def _is_review_eligible_entry(e: models.FarmLedgerEntry) -> bool:
 def get_ledger(
     crop_tag: Optional[str] = Query(None, description="Paddy, Areca, Ginger, Corn, General/Household"),
     entry_type: Optional[str] = Query(None, description="expense or revenue"),
+    language: str = Query("en-IN", description="Response language code"),
     db: Session = Depends(get_db),
     current_user: Dict[str, Any] = Depends(require_role("farmer", "admin")),
 ):
@@ -193,6 +195,7 @@ def get_ledger(
             "category": e.category,
             "sub_category": e.sub_category,
             "description": e.description,
+            "localized_description": localize_ledger_description(e.description, language),
             "amount": e.amount,
             "notes": e.notes,
             "entity_id": e.entity_id,
@@ -215,6 +218,7 @@ def get_ledger(
             "category": e.category,
             "sub_category": e.sub_category,
             "description": e.description,
+            "localized_description": localize_ledger_description(e.description, language),
             "amount": e.amount,
             "entity_id": e.entity_id,
             "product_or_provider_name": e.product_or_provider_name,
