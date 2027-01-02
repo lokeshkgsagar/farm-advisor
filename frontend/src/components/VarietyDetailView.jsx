@@ -202,7 +202,7 @@ export default function VarietyDetailView({
                 >
                   <Clock className="w-3 h-3 shrink-0" />
                   <span>
-                    Last synced:{' '}
+                    {t('markets_last_synced', 'Last synced')}:{' '}
                     <strong>
                       {formatSyncTimestamp(data?.last_synced_at || data?.latest_rate_date || latestRates?.arrival_date)}
                     </strong>

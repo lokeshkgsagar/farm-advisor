@@ -204,6 +204,15 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut', selectionN
     }
   }
 
+  const translateActionLabel = (label) => {
+    if (!label) return label
+    if (label === 'Favorable to Sell') return t('markets_action_sell_now', label)
+    if (label === 'Hold if Storable') return t('markets_action_hold_storable', label)
+    if (label === 'Sell Gradually / Watch') return t('markets_action_stagger_sell', label)
+    if (label === 'Building Daily Trend') return t('markets_action_hold_wait', label)
+    return label
+  }
+
   const mom = analytics?.momentum_15d || {}
   const trend15dPct = mom.has_data && mom.pct_change_15d != null ? mom.pct_change_15d : analytics?.commodity?.change_pct
   const trend15dUp = Number(trend15dPct) > 0
@@ -246,7 +255,7 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut', selectionN
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200"
                   >
                     <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
-                    <span>Agmarknet Synced</span>
+                    <span>{t('markets_agmarknet_synced', 'Agmarknet Synced')}</span>
                   </span>
                 )}
                 <span
@@ -255,7 +264,7 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut', selectionN
                 >
                   <Clock className="w-3 h-3 text-gray-400 shrink-0" />
                   <span>
-                    Last synced:{' '}
+                    {t('markets_last_synced', 'Last synced')}:{' '}
                     <strong className="text-gray-800">
                       {formatSyncTimestamp(analytics?.last_synced_at || analytics?.latest_recorded_date)}
                     </strong>
@@ -475,7 +484,7 @@ export default function MarketsPage({ defaultCommodity = 'Areca Nut', selectionN
                 {t('markets_sell_vs_wait', 'Sell vs. Wait Advisory')}
               </span>
               <p className="text-sm font-bold mt-1 truncate">
-                {mom.action_label || analytics.selling_advisory?.best_selling_window || t('markets_awaiting_sync', 'Awaiting Sync')}
+                {(mom.action_label ? translateActionLabel(mom.action_label) : '') || analytics.selling_advisory?.best_selling_window || t('markets_awaiting_sync', 'Awaiting Sync')}
               </p>
               <p className="text-[11px] mt-1 opacity-85 truncate">
                 {analytics.cross_mandi_comparison?.length

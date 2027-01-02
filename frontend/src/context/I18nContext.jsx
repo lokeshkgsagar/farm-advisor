@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
+import { MARKET_TRANSLATIONS } from './marketTranslations'
 
 export const LANGUAGES = [
   { code: 'kn', name: 'ಕನ್ನಡ',   label: 'Kannada',   flag: '🇮🇳' },
@@ -5471,6 +5472,7 @@ export const TRANSLATIONS = {
     kn: 'ಇತ್ತೀಚಿನದು',
     hi: 'नवीनतम',
   },
+  ...MARKET_TRANSLATIONS,
 }
 
 export const COMMODITY_NAMES = {

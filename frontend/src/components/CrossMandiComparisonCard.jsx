@@ -95,6 +95,15 @@ export default function CrossMandiComparisonCard({
   const drillTableRows = useMemo(() => [...drillChartData].reverse(), [drillChartData])
 
   const rowsList = Array.isArray(crossMandiComparison) ? crossMandiComparison : []
+  const translateActionLabel = (label) => {
+    if (!label) return label
+    if (label === 'Favorable to Sell') return t('markets_action_sell_now', label)
+    if (label === 'Hold if Storable') return t('markets_action_hold_storable', label)
+    if (label === 'Sell Gradually / Watch') return t('markets_action_stagger_sell', label)
+    if (label === 'Building Daily Trend') return t('markets_action_hold_wait', label)
+    return label
+  }
+
   const mom = mandiHistory?.momentum_15d || {}
   const pct15d = Number(mom.pct_change_15d)
   const hasPct15d = mom.has_data && Number.isFinite(pct15d) && drillChartData.length >= 2
@@ -145,7 +154,9 @@ export default function CrossMandiComparisonCard({
             </span>
           )}
           <span className="text-xs bg-blue-100 text-blue-800 px-2.5 py-0.5 rounded-full font-semibold">
-            {dataSource || t('markets_agmarknet_badge', 'Agmarknet')}
+            {dataSource === 'Live KRAMA Karnataka APMC'
+              ? t('markets_live_krama_badge', dataSource)
+              : (dataSource || t('markets_agmarknet_badge', 'Agmarknet'))}
           </span>
         </div>
       </div>
@@ -342,7 +353,7 @@ export default function CrossMandiComparisonCard({
                   {mom.has_data && (
                     <div className="flex flex-wrap items-center gap-2 bg-white border border-emerald-200/80 rounded-xl px-3 py-2 text-xs">
                       <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${signalTone}`}>
-                        {mom.action_label}
+                        {translateActionLabel(mom.action_label)}
                       </span>
                       {hasPct15d && (
                         <span

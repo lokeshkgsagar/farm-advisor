@@ -118,6 +118,20 @@ export default function PriceForecastCard({
       ? 'bg-amber-600 text-white'
       : 'bg-indigo-600 text-white'
 
+  const percentileDisplay = hasPercentile
+    ? activeLang === 'en'
+      ? percentileOrdinal
+      : String(Math.round(percentile))
+    : '—'
+  const advisoryActionLabel = advisory
+    ? ['en', 'kn', 'hi'].includes(activeLang)
+      ? advisory.action_label
+      : action === 'sell'
+      ? t('markets_action_sell_now', advisory.action_label)
+      : action === 'hold'
+      ? t('markets_action_hold_storable', advisory.action_label)
+      : t('markets_action_stagger_sell', advisory.action_label)
+    : ''
   const topModelType = priceForecast.model_type || f30?.model_type || ''
   const topModelLabel = getModelLabel(topModelType)
   const topTrainedDate = formatTrainedDate(priceForecast.trained_at || f30?.trained_at)
@@ -144,7 +158,12 @@ export default function PriceForecastCard({
           </div>
           <p className="text-xs text-gray-500">
             {isQuantileMl
-              ? `Anchored on live modal rate ${formatInr(priceForecast.anchor_modal_inr)}/${unitLabel} using precomputed Quantile ML (P10 / P50 / P90).`
+              ? t(
+                  'markets_forecast_card_subtitle_quantile',
+                  'Anchored on live modal rate {price}/{unit} using precomputed Quantile ML (P10 / P50 / P90).'
+                )
+                  .replace('{price}', formatInr(priceForecast.anchor_modal_inr))
+                  .replace('{unit}', unitLabel)
               : t(
                   'markets_forecast_card_subtitle',
                   'Anchored on live modal rate {price}/{unit} using walk-forward Ridge + seasonal decomposition.'
@@ -213,7 +232,7 @@ export default function PriceForecastCard({
           const moveColor = isUp ? 'text-emerald-700' : isDown ? 'text-red-600' : 'text-gray-600'
           const MoveIcon = isUp ? TrendingUp : isDown ? TrendingDown : Minus
           const horizonSub =
-            data.horizon_label || (data.target_month ? getMonthLabel(data.target_month) : data.target_date)
+            data.target_date || (data.target_month ? getMonthLabel(data.target_month) : data.horizon_label)
           const p50 = data.p50 ?? data.predicted_modal_inr ?? data.forecast_price
           const p10 = data.p10 ?? data.expected_band?.p10 ?? data.low_inr
           const p90 = data.p90 ?? data.expected_band?.p90 ?? data.high_inr
@@ -251,7 +270,7 @@ export default function PriceForecastCard({
               {/* P10 – P90 Price Band with P50 Median marker */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2 text-[11px] text-gray-600">
-                  <span className="font-semibold text-gray-500">P50 median</span>
+                  <span className="font-semibold text-gray-500">{t('markets_p50_median', 'P50 median')}</span>
                   <span>
                     P10–P90:{' '}
                     <strong className="text-gray-800">
@@ -264,7 +283,7 @@ export default function PriceForecastCard({
                     <div
                       className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-purple-700 border border-white shadow-xs"
                       style={{ left: `${medianPosPct}%` }}
-                      title={`P50 median: ${formatInr(p50)}`}
+                      title={`${t('markets_p50_median', 'P50 median')}: ${formatInr(p50)}`}
                     />
                   </div>
                 )}
@@ -283,7 +302,7 @@ export default function PriceForecastCard({
                 </span>
                 {cardTrainedDate && (
                   <span className="text-[10px] text-gray-400">
-                    Trained {cardTrainedDate}
+                    {t('markets_trained_label', 'Trained')} {cardTrainedDate}
                   </span>
                 )}
               </div>
@@ -324,7 +343,7 @@ export default function PriceForecastCard({
           <div className="flex items-center justify-between text-xs font-bold text-gray-800">
             <span>{t('markets_historical_percentile', '6-Year Price Percentile')}</span>
             <span className="text-purple-700" data-testid="forecast-percentile-kpi">
-              {hasPercentile ? `${percentileOrdinal} %ile` : '—'}
+              {hasPercentile ? `${percentileDisplay} ${t('markets_percentile_short', '%ile')}` : '—'}
             </span>
           </div>
           {hasPercentile && (
@@ -343,14 +362,14 @@ export default function PriceForecastCard({
         <div className="bg-white rounded-xl border border-purple-200/80 p-3 space-y-2" data-testid="hold-sell-advisory-card">
           <div className="flex flex-wrap items-center gap-2">
             <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${actionBadgeClass}`}>
-              {advisory.action_label}
+              {advisoryActionLabel}
             </span>
             <span className="text-xs font-semibold text-gray-800">
               {t('markets_hold_sell_advisory', 'Hold vs. Sell Advisory')}
             </span>
             {hasPercentile && (
               <span className="text-[11px] font-bold text-purple-700 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded-full ml-auto">
-                {percentileOrdinal} percentile
+                {percentileDisplay} {t('markets_percentile_full', 'percentile')}
               </span>
             )}
           </div>

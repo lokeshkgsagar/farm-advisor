@@ -4040,19 +4040,51 @@ def _build_hold_sell_advisory(
     if is_stale and stale_warning:
         rationale_en = f"{stale_warning} {rationale_en}"
 
+    _month_map_kn = {
+        "jan": "ಜನವರಿ", "january": "ಜನವರಿ",
+        "feb": "ಫೆಬ್ರವರಿ", "february": "ಫೆಬ್ರವರಿ",
+        "mar": "ಮಾರ್ಚ್", "march": "ಮಾರ್ಚ್",
+        "apr": "ಏಪ್ರಿಲ್", "april": "ಏಪ್ರಿಲ್",
+        "may": "ಮೇ",
+        "jun": "ಜೂನ್", "june": "ಜೂನ್",
+        "jul": "ಜುಲೈ", "july": "ಜುಲೈ",
+        "aug": "ಆಗಸ್ಟ್", "august": "ಆಗಸ್ಟ್",
+        "sep": "ಸೆಪ್ಟೆಂಬರ್", "sept": "ಸೆಪ್ಟೆಂಬರ್", "september": "ಸೆಪ್ಟೆಂಬರ್",
+        "oct": "ಅಕ್ಟೋಬರ್", "october": "ಅಕ್ಟೋಬರ್",
+        "nov": "ನವೆಂಬರ್", "november": "ನವೆಂಬರ್",
+        "dec": "ಡಿಸೆಂಬರ್", "december": "ಡಿಸೆಂಬರ್",
+    }
+    _month_map_hi = {
+        "jan": "जनवरी", "january": "जनवरी",
+        "feb": "फरवरी", "february": "फरवरी",
+        "mar": "मार्च", "march": "मार्च",
+        "apr": "अप्रैल", "april": "अप्रैल",
+        "may": "मई",
+        "jun": "जून", "june": "जून",
+        "jul": "जुलाई", "july": "जुलाई",
+        "aug": "अगस्त", "august": "अगस्त",
+        "sep": "सितंबर", "sept": "सितंबर", "september": "सितंबर",
+        "oct": "अक्टूबर", "october": "अक्टूबर",
+        "nov": "नवंबर", "november": "नवंबर",
+        "dec": "दिसंबर", "december": "दिसंबर",
+    }
+    _peak_src = seasonal_peak_months if seasonal_peak_months else [cur_month_name]
+
     if norm_lang == "kn-IN":
         action_label = labels_kn[action]
+        peak_str_loc = ", ".join(_month_map_kn.get(str(m).strip().lower(), str(m)) for m in _peak_src)
         rationale_loc = (
             f"{loc_name} ದರ ₹{anchor_modal:,.0f}/{loc_unit} (ಐತಿಹಾಸಿಕ {pct_rank:.0f}% ಮಟ್ಟ). "
-            f"30 ದಿನಗಳ ಮುನ್ಸೂಚನೆ ({anchor_date.strftime('%d %b %Y')} ಆಧಾರಿತ): {chg_30:+.1f}% (₹{pred_30:,.0f}). ಉತ್ತಮ ಮಾರಾಟ ತಿಂಗಳುಗಳು: {peak_str}."
+            f"30 ದಿನಗಳ ಮುನ್ಸೂಚನೆ ({anchor_date.strftime('%d %b %Y')} ಆಧಾರಿತ): {chg_30:+.1f}% (₹{pred_30:,.0f}). ಉತ್ತಮ ಮಾರಾಟ ತಿಂಗಳುಗಳು: {peak_str_loc}."
         )
         if is_stale and stale_warning:
             rationale_loc = f"{stale_warning} {rationale_loc}"
     elif norm_lang == "hi-IN":
         action_label = labels_hi[action]
+        peak_str_loc = ", ".join(_month_map_hi.get(str(m).strip().lower(), str(m)) for m in _peak_src)
         rationale_loc = (
             f"{loc_name} का भाव ₹{anchor_modal:,.0f}/{loc_unit} (ऐतिहासिक {pct_rank:.0f}वां पर्सेंटाइल) है। "
-            f"30-दिन का अनुमान ({anchor_date.strftime('%d %b %Y')} आधारित): {chg_30:+.1f}% (₹{pred_30:,.0f})। प्रमुख बिक्री माह: {peak_str}।"
+            f"30-दिन का अनुमान ({anchor_date.strftime('%d %b %Y')} आधारित): {chg_30:+.1f}% (₹{pred_30:,.0f})। प्रमुख बिक्री माह: {peak_str_loc}।"
         )
         if is_stale and stale_warning:
             rationale_loc = f"{stale_warning} {rationale_loc}"
