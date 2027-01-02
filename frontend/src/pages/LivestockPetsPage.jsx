@@ -23,7 +23,8 @@ const CATEGORY_KEY_MAP = Object.fromEntries(
 )
 
 export default function LivestockPetsPage() {
-  const { t } = useI18n()
+  const { t, lang, getDistrictName } = useI18n()
+  const shortLang = String(lang || 'en').split('-')[0].toLowerCase()
   const [listings, setListings] = useState([])
   const [loading, setLoading] = useState(true)
 
@@ -56,6 +57,7 @@ export default function LivestockPetsPage() {
         min_price: minPrice,
         max_price: maxPrice,
         sort_by: sortBy,
+        language: lang,
       })
       .then((res) => {
         setListings(res.data || [])
@@ -66,7 +68,7 @@ export default function LivestockPetsPage() {
 
   useEffect(() => {
     fetchListings()
-  }, [selectedCategory, minPrice, maxPrice, sortBy])
+  }, [selectedCategory, minPrice, maxPrice, sortBy, lang])
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -102,7 +104,7 @@ export default function LivestockPetsPage() {
         fetchListings()
       })
       .catch((err) => {
-        setErrorMsg(err?.response?.data?.detail || 'Failed to post listing')
+        setErrorMsg(err?.response?.data?.detail || t('lp_post_failed', 'Failed to post listing'))
       })
       .finally(() => setSaving(false))
   }
@@ -231,10 +233,10 @@ export default function LivestockPetsPage() {
 
                 <div>
                   <h3 className="font-bold text-gray-900 text-sm sm:text-base leading-snug">
-                    {item.title}
+                    {shortLang !== 'en' ? (item.localized_title || item.title) : item.title}
                   </h3>
                   <p className="text-xs font-semibold text-gray-600 mt-0.5">
-                    {item.breed_or_type}
+                    {shortLang !== 'en' ? (item.localized_breed_or_type || item.breed_or_type) : item.breed_or_type}
                   </p>
                 </div>
 
@@ -245,22 +247,22 @@ export default function LivestockPetsPage() {
                   </div>
                   <div>
                     <span className="text-[10px] text-gray-400 uppercase font-bold block">{t('age_label')}</span>
-                    <span className="font-bold text-gray-800">{item.age || '—'}</span>
+                    <span className="font-bold text-gray-800">{item.age ? (shortLang !== 'en' ? (item.localized_age || item.age) : item.age) : '—'}</span>
                   </div>
                 </div>
 
                 {item.description && (
-                  <p className="text-xs text-gray-600 leading-relaxed">{item.description}</p>
+                  <p className="text-xs text-gray-600 leading-relaxed">{shortLang !== 'en' ? (item.localized_description || item.description) : item.description}</p>
                 )}
 
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
                   <span className="inline-flex items-center gap-1">
                     <MapPin className="w-3.5 h-3.5 text-emerald-600" />
-                    {item.location}
+                    {shortLang !== 'en' ? (item.localized_location || (getDistrictName ? getDistrictName(item.location) : item.location) || item.location) : item.location}
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <User className="w-3.5 h-3.5 text-gray-400" />
-                    {item.owner_name}
+                    {shortLang !== 'en' ? (item.localized_owner_name || item.owner_name) : item.owner_name}
                   </span>
                 </div>
               </div>
@@ -332,7 +334,7 @@ export default function LivestockPetsPage() {
                   <input
                     type="text"
                     required
-                    placeholder="Naati Koli / Osmanabadi / Mudhol Hound"
+                    placeholder={t('lp_breed_placeholder', 'Naati Koli / Osmanabadi / Mudhol Hound')}
                     value={formData.breed_or_type}
                     onChange={(e) => setFormData({ ...formData, breed_or_type: e.target.value })}
                     className="w-full text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -356,7 +358,7 @@ export default function LivestockPetsPage() {
                   <label className="text-xs font-bold text-gray-700 block mb-1">{t('age_label')}</label>
                   <input
                     type="text"
-                    placeholder="6 months"
+                    placeholder={t('lp_age_placeholder', '6 months')}
                     value={formData.age}
                     onChange={(e) => setFormData({ ...formData, age: e.target.value })}
                     className="w-full text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -380,7 +382,7 @@ export default function LivestockPetsPage() {
                 <input
                   type="text"
                   required
-                  placeholder="Mandya / Mysuru / Bagalkote"
+                  placeholder={t('lp_location_placeholder', 'Mandya / Mysuru / Bagalkote')}
                   value={formData.location}
                   onChange={(e) => setFormData({ ...formData, location: e.target.value })}
                   className="w-full text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"

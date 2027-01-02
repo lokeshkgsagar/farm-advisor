@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from database import get_db
 import models
+from services.livestock_pets_i18n import localize_livestock_pet_listing
 
 router = APIRouter(prefix="/api/livestock-pets", tags=["livestock-pets"])
 
@@ -49,6 +50,12 @@ class LivestockPetListingOut(BaseModel):
     owner_phone: str
     description: Optional[str] = None
     created_at: datetime
+    localized_title: Optional[str] = None
+    localized_breed_or_type: Optional[str] = None
+    localized_age: Optional[str] = None
+    localized_location: Optional[str] = None
+    localized_owner_name: Optional[str] = None
+    localized_description: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -60,6 +67,7 @@ def get_livestock_pet_listings(
     min_price: Optional[float] = Query(None, ge=0),
     max_price: Optional[float] = Query(None, ge=0),
     sort_by: Optional[str] = Query(None, description="price_asc, price_desc, or newest"),
+    language: str = Query("en-IN", description="Response language code"),
     db: Session = Depends(get_db),
 ):
     """List livestock and pet marketplace entries with optional filtering and sorting."""
@@ -81,7 +89,8 @@ def get_livestock_pet_listings(
     else:
         q = q.order_by(models.LivestockPetListing.created_at.desc(), models.LivestockPetListing.id.desc())
 
-    return q.all()
+    items = q.all()
+    return [localize_livestock_pet_listing(item, language) for item in items]
 
 
 @router.post("", response_model=LivestockPetListingOut, status_code=201)

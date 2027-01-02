@@ -505,13 +505,14 @@ export const analyticsApi = {
 }
 
 export const livestockPetsApi = {
-  getListings: ({ category, min_price, max_price, sort_by } = {}) =>
+  getListings: ({ category, min_price, max_price, sort_by, language } = {}) =>
     api.get('/livestock-pets', {
       params: {
         category: category || undefined,
         min_price: min_price !== '' && min_price != null ? min_price : undefined,
         max_price: max_price !== '' && max_price != null ? max_price : undefined,
         sort_by: sort_by || undefined,
+        language: language || undefined,
       },
     }),
   createListing: (data) => api.post('/livestock-pets', data),
