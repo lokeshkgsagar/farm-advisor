@@ -179,7 +179,9 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
       }
       await loadPassbook()
     } catch (err) {
-      setSyncMessage('Failed to sync month-end total to finances.')
+      setSyncMessage(
+        t('dairy_passbook_sync_failed', 'Failed to sync month-end total to finances.')
+      )
     } finally {
       setSyncingFinance(false)
     }
@@ -590,17 +592,24 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
           <div className="bg-gradient-to-r from-emerald-600 to-teal-700 text-white rounded-2xl p-4 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div className="inline-flex items-center gap-1.5 bg-white/20 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-full mb-1.5">
-                Auto-Syncs to Annual Balance Sheet at Month-End
+                {t(
+                  'dairy_passbook_auto_sync_badge',
+                  'Auto-Syncs to Annual Balance Sheet at Month-End'
+                )}
               </div>
-              <h2 className="text-lg font-bold">Milk Collection Passbook & History</h2>
+              <h2 className="text-lg font-bold">
+                {t('dairy_passbook_banner_title', 'Milk Collection Passbook & History')}
+              </h2>
               <p className="text-xs text-emerald-100 mt-0.5">
-                Month-to-Date ({passbookSummary.current_month || 'Current'}):{' '}
+                {t('dairy_passbook_mtd_label', 'Month-to-Date')} (
+                {passbookSummary.current_month || t('dairy_passbook_current', 'Current')}):{' '}
                 <span className="font-bold text-white">
-                  Rs.{Number(passbookSummary.month_to_date_total || 0).toLocaleString()}
+                  ₹{Number(passbookSummary.month_to_date_total || 0).toLocaleString('en-IN')}
                 </span>{' '}
-                ({passbookSummary.month_to_date_litres || 0} L) · Unsettled:{' '}
+                ({passbookSummary.month_to_date_litres || 0} L) ·{' '}
+                {t('dairy_passbook_unsettled', 'Unsettled')}:{' '}
                 <span className="font-bold text-white">
-                  Rs.{Number(passbookSummary.unsettled_total || 0).toLocaleString()}
+                  ₹{Number(passbookSummary.unsettled_total || 0).toLocaleString('en-IN')}
                 </span>
               </p>
             </div>
@@ -609,7 +618,9 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
               disabled={syncingFinance || passbookSummary.unsettled_count === 0}
               className="px-4 py-2 rounded-xl bg-white text-emerald-800 font-bold text-xs shadow hover:bg-emerald-50 disabled:opacity-50 transition-all cursor-pointer whitespace-nowrap"
             >
-              {syncingFinance ? 'Syncing...' : 'Sync Month-End Total to Finances Now'}
+              {syncingFinance
+                ? t('dairy_passbook_syncing', 'Syncing...')
+                : t('dairy_passbook_sync_btn', 'Sync Month-End Total to Finances Now')}
             </button>
           </div>
 
@@ -639,10 +650,13 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                 </div>
                 <div>
                   <h3 className="text-xs sm:text-sm font-bold text-gray-900">
-                    Authorized Cattle Yield Certificates
+                    {t('dairy_certs_title', 'Authorized Cattle Yield Certificates')}
                   </h3>
                   <p className="text-[11px] text-gray-500">
-                    Society-sealed milk yield proof for cattle sale &amp; buyer verification ({activeMember?.farmer_id || 'DCS-101'})
+                    {t(
+                      'dairy_certs_sub',
+                      'Society-sealed milk yield proof for cattle sale & buyer verification ({memberId})'
+                    ).replace('{memberId}', activeMember?.farmer_id || 'DCS-101')}
                   </p>
                 </div>
               </div>
@@ -653,17 +667,21 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                   className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-900 hover:underline cursor-pointer"
                 >
                   <ExternalLink className="w-3 h-3" />
-                  <span>Buyer Verification Portal</span>
+                  <span>{t('dairy_certs_verifier_portal', 'Buyer Verification Portal')}</span>
                 </button>
               )}
             </div>
 
             {certificatesLoading ? (
-              <p className="text-xs text-gray-400 py-2">Loading authorized certificates...</p>
+              <p className="text-xs text-gray-400 py-2">
+                {t('dairy_certs_loading', 'Loading authorized certificates...')}
+              </p>
             ) : memberCertificates.length === 0 ? (
               <div className="bg-emerald-50/60 border border-emerald-100 rounded-xl p-3 text-xs text-emerald-900">
-                No yield certificates issued yet for <strong>{activeMember?.farmer_id || 'DCS-101'}</strong>.
-                Request your Milk Collection Center Secretary to issue an official SHA-256 sealed Milk Yield Certificate.
+                {t(
+                  'dairy_certs_empty',
+                  'No yield certificates issued yet for {memberId}. Request your Milk Collection Center Secretary to issue an official SHA-256 sealed Milk Yield Certificate.'
+                ).replace('{memberId}', activeMember?.farmer_id || 'DCS-101')}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -683,25 +701,34 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                       </div>
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
                         <ShieldCheck className="w-3 h-3" />
-                        {cert.period_days}D Verified
+                        {t('dairy_certs_days_verified', '{days}D Verified').replace(
+                          '{days}',
+                          cert.period_days
+                        )}
                       </span>
                     </div>
 
                     <div className="grid grid-cols-3 gap-2 text-center bg-white border border-emerald-100 rounded-lg p-2 text-xs">
                       <div>
-                        <div className="text-[10px] text-gray-500">Avg Yield</div>
+                        <div className="text-[10px] text-gray-500">
+                          {t('dairy_avg_yield', 'Avg Yield')}
+                        </div>
                         <div className="font-extrabold text-emerald-900">
                           {Number(cert.avg_daily_litres).toFixed(1)} L/d
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-gray-500">Peak Day</div>
+                        <div className="text-[10px] text-gray-500">
+                          {t('dairy_certs_peak_day', 'Peak Day')}
+                        </div>
                         <div className="font-extrabold text-gray-900">
                           {Number(cert.peak_day_litres).toFixed(1)} L
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-gray-500">Fat / SNF</div>
+                        <div className="text-[10px] text-gray-500">
+                          {t('dairy_certs_fat_snf', 'Fat / SNF')}
+                        </div>
                         <div className="font-bold text-amber-900">
                           {Number(cert.avg_fat).toFixed(1)}% / {Number(cert.avg_snf).toFixed(1)}%
                         </div>
@@ -710,7 +737,8 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <span className="text-[10px] font-mono text-gray-500">
-                        Seal #{String(cert.ledger_digest_hash || '').slice(0, 10)}
+                        {t('dairy_certs_seal', 'Seal')} #
+                        {String(cert.ledger_digest_hash || '').slice(0, 10)}
                       </span>
                       <div className="flex items-center gap-1.5">
                         <button
@@ -719,7 +747,11 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 hover:bg-gray-50 text-[11px] font-bold text-gray-700 cursor-pointer"
                         >
                           <Copy className="w-3 h-3" />
-                          <span>{copiedCertNum === cert.cert_number ? 'Copied!' : 'Share Link'}</span>
+                          <span>
+                            {copiedCertNum === cert.cert_number
+                              ? t('dairy_certs_copied', 'Copied!')
+                              : t('dairy_certs_share_link', 'Share Link')}
+                          </span>
                         </button>
                         <button
                           type="button"
@@ -727,7 +759,7 @@ export default function DairyPage({ onAskVoice, initialSubTab = null, onOpenCert
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-[11px] font-bold text-white cursor-pointer"
                         >
                           <Printer className="w-3 h-3" />
-                          <span>View / Print</span>
+                          <span>{t('dairy_certs_view_print', 'View / Print')}</span>
                         </button>
                       </div>
                     </div>
