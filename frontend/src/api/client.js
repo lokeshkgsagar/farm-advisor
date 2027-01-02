@@ -654,8 +654,14 @@ export const financeApi = {
   addLedgerEntry: (data, config = undefined) => api.post('/finance/ledger', data, config),
   deleteLedgerEntry: (id) => api.delete(`/finance/ledger/${id}`),
   calculateKcc: (data) => api.post('/finance/kcc/calculate', data),
-  getProfitComparison: (soilType, tempC) =>
-    api.get('/finance/profit-comparison', { params: { soil_type: soilType, temp_c: tempC } }),
+  getProfitComparison: (soilType, tempC, language) =>
+    api.get('/finance/profit-comparison', {
+      params: {
+        soil_type: soilType,
+        temp_c: tempC,
+        language: language || undefined,
+      },
+    }),
   getAdvisory: () => api.get('/finance/advisory'),
   allocateWealth: (data) => api.post('/finance/wealth/allocate', data),
   checkPanLoans: (data) => api.post('/finance/wealth/pan-loans', data),

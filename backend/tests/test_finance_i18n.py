@@ -26,7 +26,13 @@ import models  # noqa: E402
 import seed_data  # noqa: E402
 from main import app  # noqa: E402
 from routers import auth  # noqa: E402
-from services.finance_i18n import _short_lang, localize_ledger_description  # noqa: E402
+from services.finance_i18n import (  # noqa: E402
+    _short_lang,
+    localize_ledger_description,
+    localize_profit_benchmark,
+    localize_soil_map,
+    localize_soil_name,
+)
 
 
 KN_RE = re.compile(r"[\u0C80-\u0CFF]")
@@ -94,6 +100,7 @@ def finance_i18n_env(monkeypatch):
     db = TestingSessionLocal()
     try:
         seed_data.seed_users(db)
+        seed_data.seed_alternative_crop_benchmarks(db)
         farmer = db.query(models.User).filter(models.User.role == "farmer").first()
         farmer_headers = {"Authorization": f"Bearer {auth.create_access_token(farmer)}"}
 
@@ -248,3 +255,308 @@ def test_get_ledger_api_localization_and_canonical_preservation(finance_i18n_env
     for pr in data_en["pending_reviews"]:
         assert pr["description"]
         assert pr["localized_description"] is None
+
+
+ALL_5_SOILS = [
+    "Red Sandy Loam",
+    "Black Cotton Soil",
+    "Laterite Soil",
+    "Clay Loam",
+    "Alluvial Soil",
+]
+
+ALL_13_BENCHMARKS = [
+    {
+        "crop_name": "Ginger (Maran)",
+        "crop_kannada": "ಶುಂಠಿ (ಮಾರಾನ್ ತಳಿ)",
+        "water_demand": "Medium-High",
+        "avg_yield_per_acre": "80 - 100 Quintals",
+        "risk_factor": "Medium (Rhizome Rot)",
+        "advantages": "Exceptional ROI in shaded/intercropped groves; high mandi export liquidity.",
+        "match_level": "High Suitability",
+        "suitable_soils": ["Red Sandy Loam", "Laterite Soil", "Clay Loam"],
+    },
+    {
+        "crop_name": "Maize / Sweet Corn (Hybrid)",
+        "crop_kannada": "ಮುಸುಕಿನ ಜೋಳ (ಹೈಬ್ರಿಡ್)",
+        "water_demand": "Medium-Low",
+        "avg_yield_per_acre": "32 - 38 Quintals",
+        "risk_factor": "Low (Fall Armyworm manageable)",
+        "advantages": "Very short turnaround (100 days), low water requirement, assured MSP procurement.",
+        "match_level": "High Suitability",
+        "suitable_soils": ["Red Sandy Loam", "Black Cotton Soil", "Alluvial Soil"],
+    },
+    {
+        "crop_name": "Black Pepper (Panniyur-1)",
+        "crop_kannada": "ಕಾಳುಮೆಣಸು (ಪನ್ನಿಯೂರು-1)",
+        "water_demand": "Medium",
+        "avg_yield_per_acre": "6 - 8 Quintals (Dry)",
+        "risk_factor": "Medium (Quick Wilt)",
+        "advantages": "Zero extra land footprint when trailed on Arecanut/Silver Oak trunks; premium global value.",
+        "match_level": "High Suitability",
+        "suitable_soils": ["Laterite Soil", "Red Sandy Loam"],
+    },
+    {
+        "crop_name": "Pigeon Pea / Tur Dal (BRG-4)",
+        "crop_kannada": "ತೊಗರಿ ಬೇಳೆ (ಬಿಆರ್‌ಜಿ-4)",
+        "water_demand": "Low (Drought Tolerant)",
+        "avg_yield_per_acre": "10 - 12 Quintals",
+        "risk_factor": "Low",
+        "advantages": "Fixes 40kg nitrogen/acre in soil naturally; thrives in semi-arid and low-rainfall spells.",
+        "match_level": "High Suitability",
+        "suitable_soils": ["Black Cotton Soil", "Red Sandy Loam", "Alluvial Soil"],
+    },
+    {
+        "crop_name": "Paddy (Semi-Dwarf BPT-5204)",
+        "crop_kannada": "ಭತ್ತ (ಬಿಪಿಟಿ ಸೋನಾ ಮಸೂರಿ)",
+        "water_demand": "High (Flooded / AWD)",
+        "avg_yield_per_acre": "24 - 28 Quintals",
+        "risk_factor": "Low-Medium (Blast & Stem Borer)",
+        "advantages": "Staple food security, reliable local APMC procurement and straw byproduct for cattle feed.",
+        "match_level": "High Suitability",
+        "suitable_soils": ["Clay Loam", "Alluvial Soil", "Red Sandy Loam"],
+    },
+    {
+        "crop_name": "Areca Nut (Chali Variety)",
+        "crop_kannada": "ಅಡಿಕೆ (ಚಾಲಿ ತಳಿ)",
+        "water_demand": "High (Regular Irrigation)",
+        "avg_yield_per_acre": "14 - 18 Quintals",
+        "risk_factor": "Medium (Koleroga & Yellow Leaf Disease)",
+        "advantages": "Perennial high-cash yield spanning 25+ productive years; strong cooperative auction support.",
+        "match_level": "High Suitability",
+        "suitable_soils": ["Laterite Soil", "Red Sandy Loam", "Clay Loam"],
+    },
+    {
+        "crop_name": "Sugarcane (Co-86032 / Co-0238)",
+        "crop_kannada": "ಕಬ್ಬು (Co-86032)",
+        "water_demand": "High (Drip Recommended)",
+        "avg_yield_per_acre": "45 - 55 Tonnes",
+        "risk_factor": "Low-Medium (Red Rot & Shoot Borer)",
+        "advantages": "Assured FRP/SAP mill payout per tonne plus ratoon crop savings and jaggery/bagasse value.",
+        "match_level": "High Suitability",
+        "suitable_soils": ["Black Cotton Soil", "Alluvial Soil", "Clay Loam", "Red Sandy Loam"],
+    },
+    {
+        "crop_name": "Tomato (Arka Rakshak Hybrid)",
+        "crop_kannada": "ಟೊಮ್ಯಾಟೋ (ಹೈಬ್ರಿಡ್)",
+        "water_demand": "Medium (Drip + Mulch)",
+        "avg_yield_per_acre": "180 - 220 Quintals",
+        "risk_factor": "Medium-High (Late Blight & Price Volatility)",
+        "advantages": "Rapid 115-day cashflow; triple-disease resistant hybrids cut spray costs by 35%.",
+        "match_level": "High Suitability",
+        "suitable_soils": ["Red Sandy Loam", "Alluvial Soil", "Clay Loam"],
+    },
+    {
+        "crop_name": "Onion (Bhima Shakti / Red)",
+        "crop_kannada": "ಈರುಳ್ಳಿ (ಕೆಂಪು)",
+        "water_demand": "Medium",
+        "avg_yield_per_acre": "90 - 110 Quintals",
+        "risk_factor": "Medium (Purple Blotch & Storage Rot)",
+        "advantages": "Strong Aug–Oct arbitrage when cured Rabi bulbs are held in ventilated chawls.",
+        "match_level": "High Suitability",
+        "suitable_soils": ["Red Sandy Loam", "Black Cotton Soil", "Alluvial Soil"],
+    },
+    {
+        "crop_name": "Banana (Yelakki / Grand Naine)",
+        "crop_kannada": "ಬಾಳೆ (ಏಲಕ್ಕಿ / ಜಿ-9)",
+        "water_demand": "High (Drip Fertigation)",
+        "avg_yield_per_acre": "260 - 300 Quintals",
+        "risk_factor": "Medium (Sigatoka & Panama Wilt)",
+        "advantages": "Year-round festival demand; tissue-culture plants synchronize bunch harvest & ratoon crop.",
+        "match_level": "High Suitability",
+        "suitable_soils": ["Alluvial Soil", "Clay Loam", "Red Sandy Loam"],
+    },
+    {
+        "crop_name": "Mango (Alphonso / Totapuri)",
+        "crop_kannada": "ಮಾವು (ಆಲ್ಫೋನ್ಸೊ / ತೋತಾಪುರಿ)",
+        "water_demand": "Low-Medium",
+        "avg_yield_per_acre": "40 - 55 Quintals",
+        "risk_factor": "Medium (Anthracnose & Hopper)",
+        "advantages": "Drought-hardy perennial orchard with high export & aseptic pulp processing demand.",
+        "match_level": "Moderate Suitability",
+        "suitable_soils": ["Red Sandy Loam", "Laterite Soil", "Alluvial Soil"],
+    },
+    {
+        "crop_name": "Groundnut (TMV-2 / G-20)",
+        "crop_kannada": "ಶೇಂಗಾ / ನೆಲಗಡಲೆ",
+        "water_demand": "Low-Medium",
+        "avg_yield_per_acre": "10 - 13 Quintals",
+        "risk_factor": "Low-Medium (Tikka Leaf Spot)",
+        "advantages": "Short 110-day oilseed enriching soil nitrogen; high cold-pressed oil & cattle-cake demand.",
+        "match_level": "High Suitability",
+        "suitable_soils": ["Red Sandy Loam", "Alluvial Soil"],
+    },
+    {
+        "crop_name": "Cotton (Bt Kapas High-Density)",
+        "crop_kannada": "ಹತ್ತಿ (ಬಿಟಿ ಕಪಾಸ್)",
+        "water_demand": "Medium-Low",
+        "avg_yield_per_acre": "11 - 14 Quintals",
+        "risk_factor": "Medium (Pink Bollworm & Whitefly)",
+        "advantages": "Thrives in deep Black Cotton Soil with MSP support and high-protein cottonseed cake.",
+        "match_level": "Moderate Suitability",
+        "suitable_soils": ["Black Cotton Soil", "Clay Loam", "Red Sandy Loam"],
+    },
+]
+
+
+def test_soils_and_all_13_benchmarks_kn_hi():
+    # All 5 soils
+    soil_map_kn = localize_soil_map(ALL_5_SOILS, "kn")
+    soil_map_hi = localize_soil_map(ALL_5_SOILS, "hi")
+    assert set(soil_map_kn.keys()) == set(ALL_5_SOILS)
+    assert set(soil_map_hi.keys()) == set(ALL_5_SOILS)
+    for soil in ALL_5_SOILS:
+        kn_soil = localize_soil_name(soil, "kn")
+        hi_soil = localize_soil_name(soil, "hi")
+        assert kn_soil and KN_RE.search(kn_soil)
+        assert hi_soil and HI_RE.search(hi_soil)
+        assert soil_map_kn[soil] == kn_soil
+        assert soil_map_hi[soil] == hi_soil
+
+    # All 13 benchmark crop names, 10 water-demand strings, 13 risk factors, 13 advantages, yield regexes, match levels
+    distinct_water = {b["water_demand"] for b in ALL_13_BENCHMARKS}
+    assert len(distinct_water) == 10
+
+    for item in ALL_13_BENCHMARKS:
+        for lang, regex in (("kn", KN_RE), ("hi", HI_RE)):
+            loc = localize_profit_benchmark(item, lang)
+            # Canonical English fields preserved unchanged
+            for field in (
+                "crop_name",
+                "crop_kannada",
+                "suitable_soils",
+                "water_demand",
+                "avg_yield_per_acre",
+                "risk_factor",
+                "advantages",
+                "match_level",
+            ):
+                assert loc[field] == item[field]
+
+            assert loc["localized_crop_name"] and regex.search(loc["localized_crop_name"])
+            assert loc["localized_water_demand"] and regex.search(loc["localized_water_demand"])
+            assert loc["localized_avg_yield"] and regex.search(loc["localized_avg_yield"])
+            assert loc["localized_risk_factor"] and regex.search(loc["localized_risk_factor"])
+            assert loc["localized_advantages"] and regex.search(loc["localized_advantages"])
+            assert loc["localized_match_level"] and regex.search(loc["localized_match_level"])
+
+        # Fallback crop_name when crop_kannada is absent
+        no_kn_item = {**item, "crop_kannada": None}
+        loc_fallback_kn = localize_profit_benchmark(no_kn_item, "kn")
+        assert loc_fallback_kn["localized_crop_name"] and KN_RE.search(loc_fallback_kn["localized_crop_name"])
+
+    # Verify exact yield regex translations across all 3 unit patterns
+    dry_item = ALL_13_BENCHMARKS[2]  # "6 - 8 Quintals (Dry)"
+    assert localize_profit_benchmark(dry_item, "kn")["localized_avg_yield"] == "6 - 8 ಕ್ವಿಂಟಲ್ (ಒಣ)"
+    assert localize_profit_benchmark(dry_item, "hi")["localized_avg_yield"] == "6 - 8 क्विंटल (सूखा)"
+
+    quintal_item = ALL_13_BENCHMARKS[0]  # "80 - 100 Quintals"
+    assert localize_profit_benchmark(quintal_item, "kn")["localized_avg_yield"] == "80 - 100 ಕ್ವಿಂಟಲ್"
+    assert localize_profit_benchmark(quintal_item, "hi")["localized_avg_yield"] == "80 - 100 क्विंटल"
+
+    tonne_item = ALL_13_BENCHMARKS[6]  # "45 - 55 Tonnes"
+    assert localize_profit_benchmark(tonne_item, "kn")["localized_avg_yield"] == "45 - 55 ಟನ್"
+    assert localize_profit_benchmark(tonne_item, "hi")["localized_avg_yield"] == "45 - 55 टन"
+
+
+def test_profit_comparison_english_returns_none_and_empty_map():
+    assert localize_soil_name("Red Sandy Loam", "en") is None
+    assert localize_soil_name("Red Sandy Loam", "fr-FR") is None
+    assert localize_soil_map(ALL_5_SOILS, "en") == {}
+    assert localize_soil_map(ALL_5_SOILS, "fr-FR") == {}
+
+    sample = ALL_13_BENCHMARKS[0]
+    loc_en = localize_profit_benchmark(sample, "en")
+    for field in (
+        "crop_name",
+        "crop_kannada",
+        "suitable_soils",
+        "water_demand",
+        "avg_yield_per_acre",
+        "risk_factor",
+        "advantages",
+        "match_level",
+    ):
+        assert loc_en[field] == sample[field]
+
+    for loc_field in (
+        "localized_crop_name",
+        "localized_water_demand",
+        "localized_avg_yield",
+        "localized_risk_factor",
+        "localized_advantages",
+        "localized_match_level",
+    ):
+        assert loc_en[loc_field] is None
+
+
+def test_profit_comparison_api_kn_hi_en(finance_i18n_env):
+    client, farmer_headers = finance_i18n_env
+
+    # Kannada GET
+    res_kn = client.get(
+        "/api/finance/profit-comparison",
+        params={"soil_type": "Red Sandy Loam", "temp_c": 27, "language": "kn"},
+        headers=farmer_headers,
+    )
+    assert res_kn.status_code == 200
+    data_kn = res_kn.json()
+    assert data_kn["language"] == "kn"
+    assert data_kn["selected_soil"] == "Red Sandy Loam"
+    assert KN_RE.search(data_kn["localized_selected_soil"])
+    assert set(data_kn["available_soils_localized"].keys()) == set(ALL_5_SOILS)
+    for soil_val in data_kn["available_soils_localized"].values():
+        assert KN_RE.search(soil_val)
+
+    assert len(data_kn["all_benchmarks"]) == 13
+    assert len(data_kn["recommended_alternatives"]) == 6
+    for bm in data_kn["all_benchmarks"]:
+        assert bm["crop_name"]
+        assert bm["water_demand"]
+        assert bm["avg_yield_per_acre"]
+        assert bm["risk_factor"]
+        assert bm["advantages"]
+        assert bm["match_level"]
+        assert KN_RE.search(bm["localized_crop_name"])
+        assert KN_RE.search(bm["localized_water_demand"])
+        assert KN_RE.search(bm["localized_avg_yield"])
+        assert KN_RE.search(bm["localized_risk_factor"])
+        assert KN_RE.search(bm["localized_advantages"])
+        assert KN_RE.search(bm["localized_match_level"])
+
+    # Hindi POST
+    res_hi = client.post(
+        "/api/finance/profit-comparison",
+        json={"soil_type": "Black Cotton Soil", "temp_c": 28, "language": "hi-IN"},
+        headers=farmer_headers,
+    )
+    assert res_hi.status_code == 200
+    data_hi = res_hi.json()
+    assert data_hi["language"] == "hi-IN"
+    assert HI_RE.search(data_hi["localized_selected_soil"])
+    assert set(data_hi["available_soils_localized"].keys()) == set(ALL_5_SOILS)
+    for bm in data_hi["recommended_alternatives"]:
+        assert HI_RE.search(bm["localized_crop_name"])
+        assert HI_RE.search(bm["localized_water_demand"])
+        assert HI_RE.search(bm["localized_avg_yield"])
+        assert HI_RE.search(bm["localized_risk_factor"])
+        assert HI_RE.search(bm["localized_advantages"])
+        assert HI_RE.search(bm["localized_match_level"])
+
+    # English GET
+    res_en = client.get(
+        "/api/finance/profit-comparison",
+        params={"soil_type": "Red Sandy Loam", "temp_c": 27, "language": "en"},
+        headers=farmer_headers,
+    )
+    assert res_en.status_code == 200
+    data_en = res_en.json()
+    assert data_en["localized_selected_soil"] is None
+    assert data_en["available_soils_localized"] == {}
+    for bm in data_en["all_benchmarks"]:
+        assert bm["localized_crop_name"] is None
+        assert bm["localized_water_demand"] is None
+        assert bm["localized_avg_yield"] is None
+        assert bm["localized_risk_factor"] is None
+        assert bm["localized_advantages"] is None
+        assert bm["localized_match_level"] is None

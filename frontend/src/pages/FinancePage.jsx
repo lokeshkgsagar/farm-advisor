@@ -48,6 +48,7 @@ const LANG_BCP47 = {
 export default function FinancePage({ onAskVoice, farmerProfile = null }) {
   const { t, lang, getCommodityName, getMonthLabel } = useI18n()
   const { location } = useLocationContext()
+  const shortLang = String(lang || 'en').split('-')[0].toLowerCase()
 
   const localizeCropOrArea = (name) => {
     const trimmed = String(name || '').trim()
@@ -146,6 +147,8 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
   const [allBenchmarks, setAllBenchmarks] = useState([])
   const [showAllBenchmarks, setShowAllBenchmarks] = useState(true)
   const [availableSoils, setAvailableSoils] = useState([])
+  const [availableSoilsLocalized, setAvailableSoilsLocalized] = useState({})
+  const [localizedSelectedSoil, setLocalizedSelectedSoil] = useState('')
   const [comparatorLoading, setComparatorLoading] = useState(false)
 
   // Credit Advisory State
@@ -216,17 +219,19 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
   useEffect(() => {
     if (activeSubTab === 'comparator') {
       setComparatorLoading(true)
-      financeApi.getProfitComparison(selectedSoil, comparatorTemp)
+      financeApi.getProfitComparison(selectedSoil, comparatorTemp, lang)
         .then(res => {
           setFarmerCrops(res.data.farmer_crops || [])
           setRecommendedAlternatives(res.data.recommended_alternatives || [])
           setAllBenchmarks(res.data.all_benchmarks || res.data.recommended_alternatives || [])
           setAvailableSoils(res.data.available_soils || [])
+          setAvailableSoilsLocalized(res.data.available_soils_localized || {})
+          setLocalizedSelectedSoil(res.data.localized_selected_soil || '')
           setComparatorLoading(false)
         })
         .catch(() => setComparatorLoading(false))
     }
-  }, [activeSubTab, selectedSoil, comparatorTemp])
+  }, [activeSubTab, selectedSoil, comparatorTemp, lang])
 
   // Fetch advisory data
   useEffect(() => {
@@ -1236,63 +1241,73 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
       {/* =========================================================================
           MODULE 3: CROP PROFIT-RATIO ENGINE & WEATHER/SOIL ALTERNATIVE COMPARATOR
          ========================================================================= */}
-      {activeSubTab === 'comparator' && (
+      {activeSubTab === 'comparator' && (() => {
+        const displaySoil =
+          shortLang !== 'en'
+            ? (localizedSelectedSoil || availableSoilsLocalized[selectedSoil] || selectedSoil)
+            : selectedSoil
+        const visibleBenchmarks = showAllBenchmarks ? allBenchmarks : recommendedAlternatives
+        return (
         <div className="space-y-5">
           {/* Controls: Soil Selector and Temperature */}
           <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 className="font-bold text-gray-800 text-sm sm:text-base flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-emerald-600" />
-                Soil & Weather-Matched Alternative Crop Comparator
+                {t('finance_comp_title', 'Soil & Weather-Matched Alternative Crop Comparator')}
               </h3>
               <p className="text-xs text-gray-500">
-                Compare your current crop ROI against alternative high-profit crops adapted to your soil & climate
+                {t('finance_comp_subtitle', 'Compare your current crop ROI against alternative high-profit crops adapted to your soil & climate')}
               </p>
             </div>
 
             <div className="flex items-center gap-2">
-              <label className="text-xs font-bold text-gray-600">Select Soil:</label>
+              <label className="text-xs font-bold text-gray-600">{t('finance_comp_select_soil', 'Select Soil')}:</label>
               <select
                 value={selectedSoil}
                 onChange={(e) => setSelectedSoil(e.target.value)}
                 className="text-xs font-semibold bg-gray-50 border border-gray-300 rounded-xl px-3 py-1.5 focus:ring-2 focus:ring-emerald-500"
               >
                 {availableSoils.map((s, idx) => (
-                  <option key={idx} value={s}>{s}</option>
+                  <option key={idx} value={s}>
+                    {shortLang !== 'en' ? (availableSoilsLocalized[s] || s) : s}
+                  </option>
                 ))}
               </select>
             </div>
           </div>
 
           {comparatorLoading ? (
-            <div className="p-12 text-center text-gray-400">Evaluating soil and weather-matched crop alternatives…</div>
+            <div className="p-12 text-center text-gray-400">
+              {t('finance_comp_loading', 'Evaluating soil and weather-matched crop alternatives…')}
+            </div>
           ) : (
             <>
               {/* Currently Cultivated Crops Profit Ratios */}
               <div className="space-y-3">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                  Your Current Farm Crops (Recorded in Balance Sheet):
+                  {t('finance_comp_current_crops_title', 'Your Current Farm Crops (Recorded in Balance Sheet)')}:
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {farmerCrops.map((c, i) => (
                     <div key={i} className="bg-white rounded-2xl border border-emerald-200 p-4 shadow-xs space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-gray-900 text-base">{c.crop_name}</span>
+                        <span className="font-bold text-gray-900 text-base">{localizeCropOrArea(c.crop_name)}</span>
                         <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full">
-                          Cultivated
+                          {t('finance_comp_cultivated', 'Cultivated')}
                         </span>
                       </div>
                       <div className="grid grid-cols-2 gap-1 text-xs">
-                        <span className="text-gray-500">Cost: ₹{c.total_cost.toLocaleString()}</span>
-                        <span className="text-gray-800 font-semibold text-right">Rev: ₹{c.gross_revenue.toLocaleString()}</span>
+                        <span className="text-gray-500">{t('finance_comp_cost_short', 'Cost')}: ₹{c.total_cost.toLocaleString()}</span>
+                        <span className="text-gray-800 font-semibold text-right">{t('finance_comp_rev_short', 'Rev')}: ₹{c.gross_revenue.toLocaleString()}</span>
                       </div>
                       <div className="pt-2 border-t border-gray-100 flex items-center justify-between">
                         <div>
-                          <span className="text-[10px] text-gray-400 uppercase font-semibold">Profit Ratio</span>
+                          <span className="text-[10px] text-gray-400 uppercase font-semibold">{t('finance_col_profit_ratio', 'Profit Ratio')}</span>
                           <div className="text-sm font-bold text-emerald-700">{c.profit_ratio}x</div>
                         </div>
                         <div className="text-right">
-                          <span className="text-[10px] text-gray-400 uppercase font-semibold">Net Profit</span>
+                          <span className="text-[10px] text-gray-400 uppercase font-semibold">{t('finance_comp_net_profit', 'Net Profit')}</span>
                           <div className="text-sm font-bold text-gray-900">₹{c.net_profit.toLocaleString()}</div>
                         </div>
                       </div>
@@ -1306,10 +1321,13 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                      Crop Profit-Ratio Benchmarks for {selectedSoil} ({(showAllBenchmarks ? allBenchmarks : recommendedAlternatives).length} Crops):
+                      {t('finance_comp_benchmarks_title', 'Crop Profit-Ratio Benchmarks for {soil} ({count} Crops)')
+                        .replace('{soil}', displaySoil)
+                        .replace('{count}', visibleBenchmarks.length)}:
                     </h4>
                     <span className="text-xs text-emerald-700 font-semibold">
-                      Includes Sugarcane, Fruits, Vegetables, Pulses, Oilseeds & Plantation · {comparatorTemp}°C climate
+                      {t('finance_comp_benchmarks_sub', 'Includes Sugarcane, Fruits, Vegetables, Pulses, Oilseeds & Plantation · {temp}°C climate')
+                        .replace('{temp}', comparatorTemp)}
                     </span>
                   </div>
                   <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-xl text-xs">
@@ -1318,20 +1336,25 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
                       onClick={() => setShowAllBenchmarks(true)}
                       className={`px-2.5 py-1 rounded-lg font-semibold transition-colors ${showAllBenchmarks ? 'bg-white shadow-xs text-emerald-800' : 'text-gray-600'}`}
                     >
-                      All Crops ({allBenchmarks.length})
+                      {t('finance_comp_all_crops', 'All Crops ({count})').replace('{count}', allBenchmarks.length)}
                     </button>
                     <button
                       type="button"
                       onClick={() => setShowAllBenchmarks(false)}
                       className={`px-2.5 py-1 rounded-lg font-semibold transition-colors ${!showAllBenchmarks ? 'bg-white shadow-xs text-emerald-800' : 'text-gray-600'}`}
                     >
-                      Top Matched ({recommendedAlternatives.length})
+                      {t('finance_comp_top_matched', 'Top Matched ({count})').replace('{count}', recommendedAlternatives.length)}
                     </button>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {(showAllBenchmarks ? allBenchmarks : recommendedAlternatives).map((alt) => (
+                  {visibleBenchmarks.map((alt) => {
+                    const displayCropName =
+                      shortLang !== 'en'
+                        ? (alt.localized_crop_name || (shortLang === 'kn' ? alt.crop_kannada : null) || alt.crop_name)
+                        : alt.crop_name
+                    return (
                     <div
                       key={alt.id}
                       className="bg-white rounded-2xl border border-gray-200 p-4 shadow-xs hover:border-emerald-300 transition-colors space-y-3 flex flex-col justify-between"
@@ -1340,32 +1363,31 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
                         {/* Header */}
                         <div className="flex items-center justify-between gap-2">
                           <div>
-                            <h5 className="font-bold text-gray-900 text-base">{alt.crop_name}</h5>
-                            {alt.crop_kannada && (
-                              <p className="text-xs text-emerald-900 font-semibold">{alt.crop_kannada}</p>
-                            )}
+                            <h5 className="font-bold text-gray-900 text-base">{displayCropName}</h5>
                           </div>
                           <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${
                             alt.is_soil_match
                               ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
                               : 'bg-amber-100 text-amber-800 border-amber-200'
                           }`}>
-                            {alt.is_soil_match ? '✓ Soil Matched' : 'Moderate Match'}
+                            {alt.is_soil_match
+                              ? t('finance_comp_soil_matched', '✓ Soil Matched')
+                              : t('finance_comp_moderate_match', 'Moderate Match')}
                           </span>
                         </div>
 
                         {/* Primary Profit Metrics */}
                         <div className="grid grid-cols-3 gap-2 bg-gray-50 p-2.5 rounded-xl text-center mt-3 text-xs">
                           <div>
-                            <span className="text-[10px] text-gray-400 uppercase font-semibold">Cost / Acre</span>
+                            <span className="text-[10px] text-gray-400 uppercase font-semibold">{t('finance_comp_cost_acre', 'Cost / Acre')}</span>
                             <div className="font-bold text-gray-800 mt-0.5">₹{Number(alt.avg_cost_per_acre || 0).toLocaleString()}</div>
                           </div>
                           <div>
-                            <span className="text-[10px] text-gray-400 uppercase font-semibold">Net / Acre</span>
+                            <span className="text-[10px] text-gray-400 uppercase font-semibold">{t('finance_comp_net_acre', 'Net / Acre')}</span>
                             <div className="font-bold text-emerald-800 mt-0.5">₹{Number(alt.avg_net_profit_per_acre || 0).toLocaleString()}</div>
                           </div>
                           <div>
-                            <span className="text-[10px] text-gray-400 uppercase font-semibold">Profit Ratio</span>
+                            <span className="text-[10px] text-gray-400 uppercase font-semibold">{t('finance_col_profit_ratio', 'Profit Ratio')}</span>
                             <div className="font-bold text-emerald-700 mt-0.5">{alt.profit_ratio}x ({alt.roi_percent}%)</div>
                           </div>
                         </div>
@@ -1373,28 +1395,36 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
                         {/* Secondary Yield & Water Row */}
                         <div className="grid grid-cols-2 gap-2 mt-2 text-[11px] bg-blue-50/50 border border-blue-100 rounded-xl px-3 py-2">
                           <div>
-                            <span className="text-gray-500">Avg Yield/Acre: </span>
-                            <strong className="text-gray-800">{alt.avg_yield_per_acre}</strong>
+                            <span className="text-gray-500">{t('finance_comp_avg_yield', 'Avg Yield / Acre')}: </span>
+                            <strong className="text-gray-800">
+                              {shortLang !== 'en' ? (alt.localized_avg_yield || alt.avg_yield_per_acre) : alt.avg_yield_per_acre}
+                            </strong>
                           </div>
                           <div className="text-right">
-                            <span className="text-gray-500">Water: </span>
-                            <strong className="text-blue-800">{alt.water_demand}</strong>
+                            <span className="text-gray-500">{t('finance_comp_water', 'Water')}: </span>
+                            <strong className="text-blue-800">
+                              {shortLang !== 'en' ? (alt.localized_water_demand || alt.water_demand) : alt.water_demand}
+                            </strong>
                           </div>
                         </div>
 
                         {/* Advantages */}
                         <div className="mt-3 p-2.5 bg-emerald-50/60 rounded-xl border border-emerald-100 text-xs text-emerald-950">
-                          <span className="font-semibold text-emerald-900 block mb-0.5">Agronomic Advantage:</span>
-                          <p className="text-[11px] leading-relaxed">{alt.advantages}</p>
+                          <span className="font-semibold text-emerald-900 block mb-0.5">{t('finance_comp_advantage', 'Agronomic Advantage')}:</span>
+                          <p className="text-[11px] leading-relaxed">
+                            {shortLang !== 'en' ? (alt.localized_advantages || alt.advantages) : alt.advantages}
+                          </p>
                         </div>
                       </div>
 
                       <div className="pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
-                        <span className="text-gray-500">Duration: <strong>{alt.growth_duration_days} days</strong></span>
+                        <span className="text-gray-500">
+                          {t('finance_comp_duration', 'Duration')}: <strong>{t('finance_comp_days', '{days} days').replace('{days}', alt.growth_duration_days)}</strong>
+                        </span>
                         <button
                           onClick={() =>
                             triggerVoiceWithPrompt(
-                              buildLocalizedVoicePrompt('crop_profit', { cropName: alt.crop_name }, lang),
+                              buildLocalizedVoicePrompt('crop_profit', { cropName: displayCropName }, lang),
                               {
                                 source: 'crop_profit_engine',
                                 crop_name: alt.crop_name,
@@ -1411,13 +1441,15 @@ export default function FinancePage({ onAskVoice, farmerProfile = null }) {
                         </button>
                       </div>
                     </div>
-                  ))}
+                    )
+                  })}
                 </div>
               </div>
             </>
           )}
         </div>
-      )}
+        )
+      })()}
 
       {/* =========================================================================
           MODULE 4: AGRICULTURAL FINANCING & CREDIT ADVISORY HUB

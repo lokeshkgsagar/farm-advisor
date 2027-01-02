@@ -15,7 +15,12 @@ from database import get_db
 import models
 from routers.auth import _bearer_scheme, get_current_user, require_role
 from services import diversification_service, ledger_scanner_service
-from services.finance_i18n import localize_ledger_description
+from services.finance_i18n import (
+    localize_ledger_description,
+    localize_profit_benchmark,
+    localize_soil_map,
+    localize_soil_name,
+)
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
@@ -377,6 +382,7 @@ def delete_ledger_entry(
 class ProfitComparisonRequest(BaseModel):
     soil_type: Optional[str] = "Red Sandy Loam"
     temp_c: Optional[float] = 27.0
+    language: Optional[str] = "en-IN"
 
 
 class AdvisoryRequest(BaseModel):
@@ -388,6 +394,7 @@ class AdvisoryRequest(BaseModel):
 def get_profit_comparison(
     soil_type: Optional[str] = Query("Red Sandy Loam", description="Selected Soil Type"),
     temp_c: Optional[float] = Query(27.0, description="Ambient or forecast temperature"),
+    language: str = Query("en-IN", description="Response language code"),
     db: Session = Depends(get_db),
     current_user: Dict[str, Any] = Depends(require_role("farmer", "admin")),
 ):
@@ -470,6 +477,10 @@ def get_profit_comparison(
 
     # Sort alternatives by soil match + temp match first, then by profit ratio descending
     recommended_alternatives.sort(key=lambda x: (x["is_soil_match"], x["is_temp_match"], x["profit_ratio"]), reverse=True)
+    recommended_alternatives = [
+        localize_profit_benchmark(item, language)
+        for item in recommended_alternatives
+    ]
 
     available_soils = [
         "Red Sandy Loam",
@@ -481,8 +492,11 @@ def get_profit_comparison(
 
     return {
         "selected_soil": soil_type,
+        "localized_selected_soil": localize_soil_name(soil_type, language),
         "current_temp_c": temp_c,
+        "language": language,
         "available_soils": available_soils,
+        "available_soils_localized": localize_soil_map(available_soils, language),
         "farmer_crops": farmer_crops,
         "recommended_alternatives": recommended_alternatives[:6],  # top 6 matched
         "all_benchmarks": recommended_alternatives,
@@ -498,7 +512,14 @@ def post_profit_comparison(
     """POST endpoint for crop profit comparison."""
     soil_type = req.soil_type if req and req.soil_type else "Red Sandy Loam"
     temp_c = req.temp_c if req and req.temp_c is not None else 27.0
-    return get_profit_comparison(soil_type=soil_type, temp_c=temp_c, db=db, current_user=current_user)
+    language = req.language if req and req.language else "en-IN"
+    return get_profit_comparison(
+        soil_type=soil_type,
+        temp_c=temp_c,
+        language=language,
+        db=db,
+        current_user=current_user,
+    )
 
 
 KCC_SCALE_PER_ACRE: Dict[str, float] = {
