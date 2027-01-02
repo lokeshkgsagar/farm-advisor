@@ -391,11 +391,12 @@ export const dairyApi = {
 }
 
 export const helpApi = {
-  getContacts: (category, search) =>
+  getContacts: (category, search, language) =>
     api.get('/help-directory/contacts', {
       params: {
         category: category || undefined,
         search: search || undefined,
+        language: language || undefined,
       },
     }),
   createContact: (data) => api.post('/help-directory/contacts', data),
@@ -414,12 +415,13 @@ export const shopInventoryApi = {
 }
 
 export const catalogOffersApi = {
-  searchOffers: ({ q, district, category } = {}) =>
+  searchOffers: ({ q, district, category, language } = {}) =>
     api.get('/catalog/search-offers', {
       params: {
         ...(q ? { q } : {}),
         ...(district ? { district } : {}),
         ...(category ? { category } : {}),
+        language: language || undefined,
       },
     }),
 }

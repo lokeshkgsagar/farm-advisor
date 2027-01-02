@@ -1,5 +1,6 @@
 import React from 'react'
 import { CheckCircle2, AlertTriangle, ShieldCheck } from 'lucide-react'
+import { useI18n } from '../context/I18nContext'
 
 export default function SuccessRateBadge({
   rate,
@@ -8,6 +9,7 @@ export default function SuccessRateBadge({
   size = 'sm',
   showCounts = true,
 }) {
+  const { t } = useI18n()
   const numericRate = Number(rate || 0)
   const hasSignals = totalReviews > 0 || numericRate > 0
 
@@ -31,10 +33,23 @@ export default function SuccessRateBadge({
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-full border font-bold whitespace-nowrap ${toneClasses} ${paddingClass}`}
-      title={`${numericRate}% Weighted Success Rate (${totalReviews} reviews, ${complaintCount} complaints)`}
+      title={t(
+        'success_rate_tooltip',
+        '{rate}% Weighted Success Rate ({reviews} reviews, {complaints} complaints)'
+      )
+        .replace('{rate}', numericRate)
+        .replace('{reviews}', totalReviews)
+        .replace('{complaints}', complaintCount)}
     >
       <Icon className={size === 'lg' ? 'w-4 h-4 shrink-0' : 'w-3 h-3 shrink-0'} />
-      <span>{hasSignals ? `${Math.round(numericRate)}% Success Rate` : 'No Ratings Yet'}</span>
+      <span>
+        {hasSignals
+          ? t('success_rate_pct_label', '{rate}% Success Rate').replace(
+              '{rate}',
+              Math.round(numericRate)
+            )
+          : t('success_no_ratings_yet', 'No Ratings Yet')}
+      </span>
       {showCounts && hasSignals && (
         <span className="opacity-75 font-semibold">
           ({totalReviews})

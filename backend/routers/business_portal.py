@@ -17,6 +17,7 @@ from database import get_db, utc_now
 import models
 from routers.auth import require_role
 from services import demand_intelligence
+from services.help_i18n import localize_shop_offer
 
 router = APIRouter(prefix="/api", tags=["shop-inventory"])
 
@@ -357,6 +358,7 @@ def search_catalog_offers(
     q: Optional[str] = Query(None, description="Search tool, machine, brand, or shop name"),
     district: Optional[str] = Query(None, description="Filter by seller district/city"),
     category: Optional[str] = Query(None, description="Filter by category: machinery, tools, water_pump, inputs"),
+    language: str = Query("en-IN", description="Response language code"),
     db: Session = Depends(get_db),
 ):
     """
@@ -381,7 +383,7 @@ def search_catalog_offers(
         )
     return {
         "total": len(offers),
-        "offers": offers,
+        "offers": [localize_shop_offer(o, language) for o in offers],
     }
 
 

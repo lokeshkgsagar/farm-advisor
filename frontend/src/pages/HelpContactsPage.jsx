@@ -39,7 +39,8 @@ const CATEGORY_META_MAP = Object.fromEntries(
 )
 
 export default function HelpContactsPage({ initialCategory = null, initialCategoryNonce = 0 }) {
-  const { t } = useI18n()
+  const { t, lang, getDistrictName } = useI18n()
+  const shortLang = String(lang || 'en').split('-')[0].toLowerCase()
   const { role } = useAuth()
   const isAdmin = role === 'admin'
   const [contacts, setContacts] = useState([])
@@ -87,7 +88,7 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
     const catParam = selectedCategory === 'All' ? null : selectedCategory
     const searchParam = searchQuery.trim() || null
     helpApi
-      .getContacts(catParam, searchParam)
+      .getContacts(catParam, searchParam, lang)
       .then((res) => {
         setContacts(res.data || [])
         setLoading(false)
@@ -104,7 +105,7 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
     }
     setOffersLoading(true)
     catalogOffersApi
-      .searchOffers({ q: searchQuery.trim() || undefined })
+      .searchOffers({ q: searchQuery.trim() || undefined, language: lang })
       .then((res) => {
         setShopOffers(res.data?.offers || [])
         setOffersLoading(false)
@@ -116,7 +117,7 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
     fetchContacts()
     fetchShopOffers()
     fetchSuccessRates()
-  }, [selectedCategory, searchQuery])
+  }, [selectedCategory, searchQuery, lang])
 
   const matchContactEntity = (contact) => {
     const cName = (contact.name || '').trim().toLowerCase()
@@ -235,7 +236,7 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
             }`}
           >
             <Store className="w-3.5 h-3.5 shrink-0" />
-            <span>Tools &amp; Machine Prices</span>
+            <span>{t('help_tools_machine_prices', 'Tools & Machine Prices')}</span>
           </button>
           {HELP_CATEGORIES.map((cat) => {
             const isActive = selectedCategory === cat.value
@@ -267,28 +268,32 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
             <div className="flex items-center gap-2">
               <Store className="w-4 h-4 text-indigo-600" />
               <h2 className="text-sm font-bold text-gray-900">
-                Live Shop Tool, Pump &amp; Machine Prices
+                {t('help_live_shop_prices_title', 'Live Shop Tool, Pump & Machine Prices')}
               </h2>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-                {shopOffers.length} offers
+                {t('help_offers_count', '{count} offers').replace('{count}', shopOffers.length)}
               </span>
             </div>
           </div>
 
           {offersLoading ? (
             <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center text-xs text-gray-400">
-              Checking live shop inventory &amp; prices…
+              {t('help_offers_loading', 'Checking live shop inventory & prices…')}
             </div>
           ) : shopOffers.length === 0 ? (
             selectedCategory === 'ShopOffers' && (
               <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center text-xs text-gray-500">
-                No matching tools or machines found in registered shops.
+                {t('help_offers_empty', 'No matching tools or machines found in registered shops.')}
               </div>
             )
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {shopOffers.map((offer) => {
                 const isOos = offer.is_out_of_stock || offer.available_stock <= 0
+                const displayUnit =
+                  shortLang !== 'en'
+                    ? offer.localized_unit || offer.unit
+                    : `${offer.unit}${offer.available_stock === 1 ? '' : 's'}`
                 return (
                   <div
                     key={`offer-${offer.id}`}
@@ -301,27 +306,36 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
                         <div className="flex flex-wrap items-center gap-1.5">
                           {isOos ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
-                              Out of Stock
+                              {t('help_out_of_stock', 'Out of Stock')}
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                               <Package className="w-3 h-3 shrink-0" />
                               <span>
-                                {offer.available_stock} {offer.unit}
-                                {offer.available_stock === 1 ? '' : 's'} in stock
+                                {t('help_in_stock_qty', '{count} {unit} in stock')
+                                  .replace('{count}', offer.available_stock)
+                                  .replace('{unit}', displayUnit)}
                               </span>
                             </span>
                           )}
                         </div>
-                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">
-                          {offer.category.replace('_', ' ')}
+                        <span
+                          className={`text-[10px] font-bold ${
+                            shortLang === 'en' ? 'uppercase ' : ''
+                          }px-2 py-0.5 rounded-full bg-gray-100 text-gray-600`}
+                        >
+                          {shortLang !== 'en'
+                            ? offer.localized_category || offer.category.replace('_', ' ')
+                            : offer.category.replace('_', ' ')}
                         </span>
                       </div>
 
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <h3 className="font-bold text-gray-900 text-sm sm:text-base leading-snug">
-                            {offer.item_name}
+                            {shortLang !== 'en'
+                              ? offer.localized_item_name || offer.item_name
+                              : offer.item_name}
                           </h3>
                           {offer.brand_or_model && (
                             <p className="text-xs text-gray-500 mt-0.5">{offer.brand_or_model}</p>
@@ -342,11 +356,21 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600 bg-gray-50 rounded-xl px-3 py-2 border border-gray-100">
                         <span className="inline-flex items-center gap-1 font-semibold text-gray-800">
                           <Store className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                          <span>{offer.shop_name}</span>
+                          <span>
+                            {shortLang !== 'en'
+                              ? offer.localized_shop_name || offer.shop_name
+                              : offer.shop_name}
+                          </span>
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                          <span>{offer.district}</span>
+                          <span>
+                            {shortLang !== 'en'
+                              ? offer.localized_district ||
+                                (getDistrictName ? getDistrictName(offer.district) : offer.district) ||
+                                offer.district
+                              : offer.district}
+                          </span>
                         </span>
                       </div>
                     </div>
@@ -399,19 +423,23 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
                 <div className="flex items-start justify-between gap-2">
                   <div className="space-y-1 min-w-0">
                     <h3 className="font-bold text-gray-900 text-sm sm:text-base leading-snug">
-                      {c.name}
+                      {shortLang !== 'en' ? c.localized_name || c.name : c.name}
                     </h3>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {isVerified && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
                           <ShieldCheck className="w-3 h-3 shrink-0" />
-                          <span>Admin Verified</span>
+                          <span>{t('help_admin_verified', 'Admin Verified')}</span>
                         </span>
                       )}
                       {c.qualification_or_reg && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
                           <GraduationCap className="w-3 h-3 shrink-0" />
-                          <span>{c.qualification_or_reg}</span>
+                          <span>
+                            {shortLang !== 'en'
+                              ? c.localized_qualification_or_reg || c.qualification_or_reg
+                              : c.qualification_or_reg}
+                          </span>
                         </span>
                       )}
                     </div>
@@ -426,7 +454,10 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
                   <div className="flex items-start gap-1.5 text-xs text-emerald-950 bg-emerald-50/70 rounded-xl p-2.5 border border-emerald-100">
                     <Sprout className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
                     <p className="leading-relaxed">
-                      <span className="font-bold">Specialization:</span> {c.specialization}
+                      <span className="font-bold">{t('help_specialization_label', 'Specialization')}:</span>{' '}
+                      {shortLang !== 'en'
+                        ? c.localized_specialization || c.specialization
+                        : c.specialization}
                     </p>
                   </div>
                 )}
@@ -450,13 +481,21 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
 
                 <div className="flex items-center gap-1.5 text-xs text-gray-600">
                   <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>{c.location}</span>
+                  <span>
+                    {shortLang !== 'en'
+                      ? c.localized_location ||
+                        (getDistrictName ? getDistrictName(c.location) : c.location) ||
+                        c.location
+                      : c.location}
+                  </span>
                 </div>
 
                 {c.notes && (
                   <div className="flex items-start gap-1.5 text-xs text-gray-600 bg-gray-50 rounded-xl p-2.5 border border-gray-100">
                     <FileText className="w-3.5 h-3.5 text-gray-400 shrink-0 mt-0.5" />
-                    <p className="leading-relaxed">{c.notes}</p>
+                    <p className="leading-relaxed">
+                      {shortLang !== 'en' ? c.localized_notes || c.notes : c.notes}
+                    </p>
                   </div>
                 )}
               </div>
@@ -477,7 +516,7 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
                     className="inline-flex items-center gap-1 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold rounded-xl transition-colors"
                   >
                     <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
-                    <span>Rate / Review</span>
+                    <span>{t('help_rate_review_btn', 'Rate / Review')}</span>
                   </button>
                   <a
                     href={`tel:${c.phone.replace(/\s+/g, '')}`}
@@ -543,11 +582,11 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
 
               <div>
                 <label className="text-xs font-bold text-gray-700 block mb-1">
-                  Qualification / Affiliation / Reg. No.
+                  {t('help_qual_field_label', 'Qualification / Registration No.')}
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. M.Sc. Agronomy (UAS Bengaluru) / KVK Officer"
+                  placeholder={t('help_qual_placeholder', 'e.g. M.Sc. Agronomy / KVK Reg. No.')}
                   value={formData.qualification_or_reg}
                   onChange={(e) => setFormData({ ...formData, qualification_or_reg: e.target.value })}
                   className="w-full text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -556,11 +595,11 @@ export default function HelpContactsPage({ initialCategory = null, initialCatego
 
               <div>
                 <label className="text-xs font-bold text-gray-700 block mb-1">
-                  Crop / Soil Specialization
+                  {t('help_spec_field_label', 'Crop / Soil Specialization')}
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. Paddy, Areca & Soil Nutrient Management"
+                  placeholder={t('help_spec_placeholder', 'e.g. Paddy, Areca & Soil Nutrient Management')}
                   value={formData.specialization}
                   onChange={(e) => setFormData({ ...formData, specialization: e.target.value })}
                   className="w-full text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500"

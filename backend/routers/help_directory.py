@@ -20,6 +20,7 @@ from routers.dairy import (
     get_vet_doctors,
     submit_vet_doctor_application,
 )
+from services.help_i18n import localize_service_contact
 
 router = APIRouter(prefix="/api/help", tags=["help"])
 vet_directory_router = APIRouter(prefix="/api/help-directory", tags=["help"])
@@ -69,6 +70,11 @@ class ServiceContactOut(BaseModel):
     submitted_by_user_id: Optional[int] = None
     verified_by_admin: Optional[str] = None
     created_at: datetime
+    localized_name: Optional[str] = None
+    localized_location: Optional[str] = None
+    localized_notes: Optional[str] = None
+    localized_specialization: Optional[str] = None
+    localized_qualification_or_reg: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -167,20 +173,24 @@ def _delete_service_contact_by_id(contact_id: int, db: Session) -> Dict[str, Any
 def get_service_contacts(
     category: Optional[str] = Query(None, description="Filter by service category"),
     search: Optional[str] = Query(None, description="Search by name, location, specialization, or notes"),
+    language: str = Query("en-IN", description="Response language code"),
     db: Session = Depends(get_db),
 ):
     """Return approved agricultural service contacts, optionally filtered by category or search query."""
-    return _list_approved_service_contacts(category=category, search=search, db=db)
+    contacts = _list_approved_service_contacts(category=category, search=search, db=db)
+    return [localize_service_contact(c, language) for c in contacts]
 
 
 @vet_directory_router.get("/contacts", response_model=List[ServiceContactOut])
 def list_help_directory_contacts(
     category: Optional[str] = Query(None, description="Filter by service category (e.g. Agronomist)"),
     search: Optional[str] = Query(None, description="Search by name, location, specialization, or notes"),
+    language: str = Query("en-IN", description="Response language code"),
     db: Session = Depends(get_db),
 ):
     """Return approved agricultural service contacts & verified agronomists for the public farmer directory."""
-    return _list_approved_service_contacts(category=category, search=search, db=db)
+    contacts = _list_approved_service_contacts(category=category, search=search, db=db)
+    return [localize_service_contact(c, language) for c in contacts]
 
 
 @router.post("/contacts", response_model=ServiceContactOut, status_code=201)
