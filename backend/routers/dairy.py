@@ -2076,6 +2076,7 @@ def _compute_member_advisory_and_incentive(
     db: Session,
     farmer_id: str,
     default_fid: Optional[str] = None,
+    lang: str = "en",
 ) -> Dict[str, Any]:
     member_logs = (
         db.query(models.DairyCollectionLog)
@@ -2089,6 +2090,7 @@ def _compute_member_advisory_and_incentive(
     return evaluate_member_dairy_analytics(
         member_logs,
         reference_date=_now_ist().date(),
+        lang=lang,
     )
 
 

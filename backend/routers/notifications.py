@@ -36,9 +36,10 @@ class ChecklistToggleRequest(BaseModel):
     is_completed: bool
 
 
-def _get_farmer_snf_health_alert(
+def _build_dairy_snf_alert(
     db: Session,
     current_user: Optional[Dict[str, Any]],
+    lang: str = "en",
 ) -> Optional[Dict[str, Any]]:
     """
     Compute the logged-in farmer's active Ksheera Dhare incentive summary + SNF/yield health alert
@@ -74,7 +75,7 @@ def _get_farmer_snf_health_alert(
         if not farmer_id:
             return None
 
-        analytics = dairy._compute_member_advisory_and_incentive(db, farmer_id)
+        analytics = dairy._compute_member_advisory_and_incentive(db, farmer_id, lang=lang)
         health_advisory = (analytics or {}).get("health_advisory") or {}
         if not health_advisory.get("days_analyzed"):
             return None
@@ -127,10 +128,14 @@ def _get_farmer_snf_health_alert(
         return None
 
 
+_get_farmer_snf_health_alert = _build_dairy_snf_alert
+
+
 @router.get("")
 @router.get("/")
 def get_notifications(
     category: Optional[str] = Query(None, description="training, subsidies, insurance, relief"),
+    lang: Optional[str] = Query("en", description="Response language: en, kn, hi, te, ta, mr"),
     db: Session = Depends(get_db),
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
@@ -233,7 +238,7 @@ def get_notifications(
             "doc_progress_pct": doc_progress_pct,
         })
 
-    dairy_snf_alert = _get_farmer_snf_health_alert(db, current_user)
+    dairy_snf_alert = _build_dairy_snf_alert(db, current_user, lang=lang or "en")
     unread_count = db.query(models.Notification).filter(models.Notification.is_read == False).count()
     if dairy_snf_alert and dairy_snf_alert.get("active"):
         unread_count += 1
@@ -253,7 +258,7 @@ def get_unread_count(
 ):
     """Quick lookup for header bell badge."""
     count = db.query(models.Notification).filter(models.Notification.is_read == False).count()
-    dairy_snf_alert = _get_farmer_snf_health_alert(db, current_user)
+    dairy_snf_alert = _build_dairy_snf_alert(db, current_user)
     if dairy_snf_alert and dairy_snf_alert.get("active"):
         count += 1
     return {"unread_count": count}

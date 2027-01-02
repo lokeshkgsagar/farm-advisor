@@ -555,7 +555,16 @@ export const scanApi = {
 }
 
 export const notificationApi = {
-  getAll: (category) => api.get('/notifications/', { params: category ? { category } : {} }),
+  getAll: (category = null, lang = null) => {
+    const params =
+      category && typeof category === 'object' && !Array.isArray(category)
+        ? category
+        : {
+            ...(category ? { category } : {}),
+            ...(lang ? { lang } : {}),
+          }
+    return api.get('/notifications/', { params })
+  },
   getUnreadCount: () => api.get('/notifications/unread-count'),
   markRead: (id) => api.post(`/notifications/${id}/read`),
   markAllRead: () => api.post('/notifications/mark-all-read'),

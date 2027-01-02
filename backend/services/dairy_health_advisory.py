@@ -489,17 +489,95 @@ def _format_pct(val: Optional[float]) -> str:
     return f"{val:.2f}"
 
 
-def _build_snf_health_checks() -> List[str]:
-    return [
+_SUPPORTED_ALERT_LANGS = ("en", "kn", "hi", "te", "ta", "mr")
+
+_LANG_ALIASES: Dict[str, str] = {
+    "en": "en",
+    "english": "en",
+    "eng": "en",
+    "kn": "kn",
+    "kannada": "kn",
+    "kanada": "kn",
+    "kannad": "kn",
+    "ಕನ್ನಡ": "kn",
+    "hi": "hi",
+    "hindi": "hi",
+    "hindhi": "hi",
+    "हिन्दी": "hi",
+    "हिंदी": "hi",
+    "te": "te",
+    "telugu": "te",
+    "telgu": "te",
+    "telagu": "te",
+    "తెలుగు": "te",
+    "ta": "ta",
+    "tamil": "ta",
+    "tamizh": "ta",
+    "thamil": "ta",
+    "தமிழ்": "ta",
+    "mr": "mr",
+    "marathi": "mr",
+    "marati": "mr",
+    "मराठी": "mr",
+}
+
+
+def _normalize_lang(lang: Optional[str]) -> str:
+    """Normalize language codes/names (e.g. 'kn-IN', 'Kannada') to en/kn/hi/te/ta/mr, defaulting to 'en'."""
+    if not lang:
+        return "en"
+    cleaned = str(lang).strip().lower()
+    if not cleaned:
+        return "en"
+    if cleaned in _LANG_ALIASES:
+        return _LANG_ALIASES[cleaned]
+    short = cleaned.replace("_", "-").split("-")[0]
+    if short in _SUPPORTED_ALERT_LANGS:
+        return short
+    return _LANG_ALIASES.get(short, "en")
+
+
+_SNF_HEALTH_CHECKS: Dict[str, List[str]] = {
+    "en": [
         "Subclinical mastitis & udder check: Perform a California Mastitis Test (CMT) on all 4 quarters and check for watery, clotted, or salty milk.",
         "Deworming status: Verify internal parasite / liver fluke deworming was completed within the last 90 days.",
         "Heat stress & water intake: Ensure cool, clean drinking water ad-libitum (70–90 L/day), shade, and shed ventilation to prevent feed-intake drops.",
         "Veterinary consultation: Call Pashu Sanjeevini Helpline 1962 or your local vet promptly if SNF stays below 8.5% for 3+ continuous days or yield keeps falling.",
-    ]
+    ],
+    "kn": [
+        "ರಹಸ್ಯ ಕೆಚ್ಚಲು ಬಾವು ಮತ್ತು ಕೆಚ್ಚಲು ಪರೀಕ್ಷೆ: ನಾಲ್ಕೂ ಮೊಲೆಗಳಿಗೆ California Mastitis Test (CMT) ಪರೀಕ್ಷೆ ಮಾಡಿ; ಹಾಲು ನೀರಾಗಿದೆಯೇ, ಹೆಪ್ಪುಗಟ್ಟಿದೆಯೇ ಅಥವಾ ಉಪ್ಪಾಗಿದೆಯೇ ಎಂದು ಪರಿಶೀಲಿಸಿ.",
+        "ಜಂತುಹುಳು ನಿವಾರಣೆ ಪರಿಶೀಲನೆ: ಕಳೆದ 90 ದಿನಗಳಲ್ಲಿ ಹೊಟ್ಟೆ ಹುಳು / ಲಿವರ್ ಫ್ಲೂಕ್ ಜಂತುಹುಳು ಔಷಧಿ ನೀಡಲಾಗಿದೆಯೇ ಎಂಬುದನ್ನು ಖಚಿತಪಡಿಸಿಕೊಳ್ಳಿ.",
+        "ಬಿಸಿಲಿನ ಒತ್ತಡ ಮತ್ತು ಕುಡಿಯುವ ನೀರು: ಮೇವು ಸೇವನೆ ಕಡಿಮೆಯಾಗದಂತೆ ದಿನಕ್ಕೆ 70–90 L ತಂಪಾದ ಶುದ್ಧ ನೀರು, ನೆರಳು ಮತ್ತು ಕೊಟ್ಟಿಗೆಯಲ್ಲಿ ಉತ್ತಮ ಗಾಳಿ-ಬೆಳಕು ಇರುವಂತೆ ನೋಡಿಕೊಳ್ಳಿ.",
+        "ಪಶುವೈದ್ಯರ ಸಲಹೆ: ಸತತ 3+ ದಿನಗಳವರೆಗೆ SNF 8.5% ಕ್ಕಿಂತ ಕಡಿಮೆಯಿದ್ದರೆ ಅಥವಾ ಹಾಲಿನ ಇಳುವರಿ ಇಳಿಯುತ್ತಿದ್ದರೆ ತಕ್ಷಣ ಪಶು ಸಂಜೀವಿನಿ ಸಹಾಯವಾಣಿ 1962 ಅಥವಾ ಸ್ಥಳೀಯ ಪಶುವೈದ್ಯರಿಗೆ ಕರೆ ಮಾಡಿ.",
+    ],
+    "hi": [
+        "सबक्लिनिकल थनैला (Mastitis) और अयन की जांच: चारों थनों पर California Mastitis Test (CMT) करें और जांचें कि दूध पतला, थक्केदार या नमकीन तो नहीं है।",
+        "कृमिनाशक (डीवर्मिंग) स्थिति: सुनिश्चित करें कि पिछले 90 दिनों के भीतर पेट के कीड़ों और लिवर फ्लूक की दवा दी गई है।",
+        "गर्मी का तनाव और पानी: चारे की खपत कम न हो इसके लिए पशु को दिन भर 70–90 L ठंडा व साफ पीने का पानी, छाया और शेड में अच्छी हवा दें।",
+        "पशु चिकित्सक से परामर्श: यदि लगातार 3+ दिनों तक SNF 8.5% से कम रहे या दूध उत्पादन लगातार घट रहा हो, तो तुरंत पशु संजीवनी हेल्पलाइन 1962 या नजदीकी पशु डॉक्टर को कॉल करें।",
+    ],
+    "te": [
+        "రహస్య పొదుగు వాపు (Mastitis) పరీక్ష: నాలుగు చనులకు California Mastitis Test (CMT) చేసి, పాలు నీళ్లలా, గడ్డలుగా లేదా ఉప్పగా ఉన్నాయో లేదో తనిఖీ చేయండి.",
+        "నట్టల నివారణ (డీవార్మింగ్) స్థితి: గత 90 రోజులలోపు కడుపులోని పురుగులు / లివర్ ఫ్లూక్ నట్టల మందు వేయించారా అని నిర్ధారించుకోండి.",
+        "వేడి ఒత్తిడి మరియు తాగునీరు: మేత తగ్గకుండా ఉండటానికి రోజూ 70–90 L చల్లని శుభ్రమైన తాగునీరు, నీడ మరియు పశువుల పాకలో మంచి గాలి ప్రసరణ ఉండేలా చూడండి.",
+        "పశువైద్య సంప్రదింపు: వరుసగా 3+ రోజులు SNF 8.5% కంటే తక్కువగా ఉన్నా లేదా పాల దిగుబడి తగ్గుతున్నా వెంటనే పశు సంజీవని హెల్ప్‌లైన్ 1962 కు లేదా స్థానిక పశువైద్యుడికి కాల్ చేయండి.",
+    ],
+    "ta": [
+        "மறைமுக மடிவீக்கப் பரிசோதனை (Mastitis): நான்கு காம்புகளிலும் California Mastitis Test (CMT) செய்து, பால் நீர்த்தோ, கட்டியாகவோ அல்லது உப்பாகவோ உள்ளதா எனச் சோதிக்கவும்.",
+        "குடற்புழு நீக்க நிலை: கடந்த 90 நாட்களுக்குள் குடற்புழு மற்றும் கல்லீரல் புழு நீக்க மருந்து (Deworming) கொடுக்கப்பட்டுள்ளதா என்பதை உறுதிப்படுத்தவும்.",
+        "வெப்ப அழுத்தம் மற்றும் குடிநீர்: தீவனம் உண்பது குறையாமல் இருக்க தினமும் 70–90 L குளிர்ந்த சுத்தமான குடிநீர், நிழல் மற்றும் கொட்டகையில் நல்ல காற்றோட்டம் கிடைக்கச் செய்யவும்.",
+        "கால்நடை மருத்துவர் ஆலோசனை: தொடர்ந்து 3+ நாட்களுக்கு SNF 8.5% க்குக் கீழ் இருந்தால் அல்லது பால் அளவு குறைந்துகொண்டே இருந்தால் உடனே பசு சஞ்சீவனி உதவி எண் 1962 அல்லது உள்ளூர் கால்நடை மருத்துவரை அழைக்கவும்.",
+    ],
+    "mr": [
+        "सुप्त कासदाह (Mastitis) व कासेची तपासणी: चारही सडांवर California Mastitis Test (CMT) करा आणि दूध पाणचट, गुठळ्यांचे किंवा खारट आहे का ते तपासा.",
+        "जंतनाशक (डीवर्मिंग) स्थिती: गेल्या 90 दिवसांत पोटातील जंत व लिव्हर फ्लूकसाठी जंतनाशक औषध दिले असल्याची खात्री करा.",
+        "उष्णतेचा ताण व पिण्याचे पाणी: चारा खाणे कमी होऊ नये म्हणून जनावरांना दररोज 70–90 L थंड व स्वच्छ पिण्याचे पाणी, सावली आणि गोठ्यात चांगली हवा खेळती ठेवा.",
+        "पशुवैद्यकीय सल्ला: सलग 3+ दिवसांपासून SNF 8.5% पेक्षा कमी राहिल्यास किंवा दूध उत्पादन सतत घटत असल्यास त्वरित पशु संजीवनी हेल्पलाइन 1962 किंवा स्थानिक पशुवैद्यकांना संपर्क साधा.",
+    ],
+}
 
-
-def _build_snf_nutrition_plan() -> List[Dict[str, str]]:
-    return [
+_SNF_NUTRITION_PLAN: Dict[str, List[Dict[str, str]]] = {
+    "en": [
         {
             "nutrient": "Energy (TDN)",
             "supplements": "Crushed maize grain + balanced compound cattle feed (e.g., KMF Nandini Gold / Bypass feed)",
@@ -520,7 +598,360 @@ def _build_snf_nutrition_plan() -> List[Dict[str, str]]:
             "supplements": "Yeast culture / probiotics + Sodium Bicarbonate buffer (under vet advice)",
             "dosage_hint": "10–20 g yeast + 50 g soda bicarb/day for rumen pH & SNF recovery",
         },
-    ]
+    ],
+    "kn": [
+        {
+            "nutrient": "ಶಕ್ತಿ (Energy / TDN)",
+            "supplements": "ನಚ್ಚು ಮಾಡಿದ ಮೆಕ್ಕೆಜೋಳ + ಸಮತೋಲಿತ ಸಂಯುಕ್ತ ಪಶು ಆಹಾರ (ಉದಾ., KMF Nandini Gold / ಬೈಪಾಸ್ ಫೀಡ್)",
+            "dosage_hint": "ದಿನಕ್ಕೆ 1–1.5 kg ಮೆಕ್ಕೆಜೋಳ ನಚ್ಚು + ಪ್ರತಿ ಲೀಟರ್ ಹಾಲಿಗೆ 400 g ಪಶು ಆಹಾರ",
+        },
+        {
+            "nutrient": "ಪ್ರೋಟೀನ್ (ಬೈಪಾಸ್ ಪ್ರೋಟೀನ್ ಮತ್ತು DCP)",
+            "supplements": "NDDB Samvriddhi SNF ಬೂಸ್ಟರ್, ಬೈಪಾಸ್ ಪ್ರೋಟೀನ್ ಆಹಾರ, ಹತ್ತಿಬೀಜ/ಶೇಂಗಾ ಹಿಂಡಿ + ಹಸಿರು ದ್ವಿದಳ ಮೇವು (ಲೂಸರ್ನ್ / ಬರ್ಸೀಮ್)",
+            "dosage_hint": "ದಿನಕ್ಕೆ 250 g NDDB Samvriddhi ಅಥವಾ 0.5–1 kg ಹಿಂಡಿ",
+        },
+        {
+            "nutrient": "ಖನಿಜಗಳು ಮತ್ತು ವಿಟಮಿನ್‌ಗಳು",
+            "supplements": "ಪ್ರದೇಶ-ನಿರ್ದಿಷ್ಟ ಖನಿಜ ಮಿಶ್ರಣ (ASMM, ಉದಾ., KMF Nandini ಖನಿಜ ಮಿಶ್ರಣ / ಚೀಲೇಟೆಡ್ Ca, P, Zn, Cu, Vit D3) + UMMB ಖನಿಜ ಇಟ್ಟಿಗೆ (ಲಿಕ್)",
+            "dosage_hint": "ದಿನಕ್ಕೆ 50 g ಖನಿಜ ಮಿಶ್ರಣ",
+        },
+        {
+            "nutrient": "ರೂಮೆನ್ ಬಫರ್ ಮತ್ತು ಪ್ರೋಬಯಾಟಿಕ್ಸ್",
+            "supplements": "ಯೀಸ್ಟ್ ಕಲ್ಚರ್ / ಪ್ರೋಬಯಾಟಿಕ್ಸ್ + ಸೋಡಿಯಂ ಬೈಕಾರ್ಬನೇಟ್ ಬಫರ್ (ಪಶುವೈದ್ಯರ ಸಲಹೆಯಂತೆ)",
+            "dosage_hint": "ರೂಮೆನ್ pH ಮತ್ತು SNF ಸುಧಾರಣೆಗೆ ದಿನಕ್ಕೆ 10–20 g ಯೀಸ್ಟ್ + 50 g ಸೋಡಾ ಬೈಕಾರ್ಬ್",
+        },
+    ],
+    "hi": [
+        {
+            "nutrient": "ऊर्जा (Energy / TDN)",
+            "supplements": "दला हुआ मक्का दाना + संतुलित मिश्रित पशु आहार (जैसे KMF Nandini Gold / बाईपास फीड)",
+            "dosage_hint": "1–1.5 kg दला मक्का प्रतिदिन + प्रति लीटर दूध के लिए 400 g दाना मिश्रण",
+        },
+        {
+            "nutrient": "प्रोटीन (बाईपास प्रोटीन और DCP)",
+            "supplements": "NDDB Samvriddhi SNF बूस्टर, बाईपास प्रोटीन आहार, बिनौला/मूंगफली खली + हरा दलहनी चारा (लूसर्न / बरसीम)",
+            "dosage_hint": "250 g प्रतिदिन NDDB Samvriddhi या 0.5–1 kg खली",
+        },
+        {
+            "nutrient": "खनिज और विटामिन (Minerals & Vitamins)",
+            "supplements": "क्षेत्र-विशिष्ट खनिज मिश्रण (ASMM, जैसे KMF Nandini मिनरल मिक्सचर / चीलेटेड Ca, P, Zn, Cu, Vit D3) + UMMB खनिज ईंट चाटने के लिए",
+            "dosage_hint": "50 g प्रतिदिन खनिज मिश्रण",
+        },
+        {
+            "nutrient": "रूमेन बफर और प्रोबायोटिक्स",
+            "supplements": "यीस्ट कल्चर / प्रोबायोटिक्स + सोडियम बाइकार्बोनेट बफर (पशु चिकित्सक की सलाह से)",
+            "dosage_hint": "रूमेन pH व SNF सुधार के लिए 10–20 g यीस्ट + 50 g सोडा बाईकार्ब प्रतिदिन",
+        },
+    ],
+    "te": [
+        {
+            "nutrient": "శక్తి (Energy / TDN)",
+            "supplements": "దంచిన మొక్కజొన్న గింజలు + సమతుల్య దాణా (ఉదా., KMF Nandini Gold / బైపాస్ ఫీడ్)",
+            "dosage_hint": "రోజుకు 1–1.5 kg దంచిన మొక్కజొన్న + లీటరు పాలకు 400 g సమతుల్య దాణా",
+        },
+        {
+            "nutrient": "ప్రోటీన్ (బైపాస్ ప్రోటీన్ & DCP)",
+            "supplements": "NDDB Samvriddhi SNF బూస్టర్, బైపాస్ ప్రోటీన్ దాణా, పత్తిగింజ/వేరుశనగ చెక్క + పచ్చి పప్పుజాతి మేత (లూసర్న్ / బెర్సీమ్)",
+            "dosage_hint": "రోజుకు 250 g NDDB Samvriddhi లేదా 0.5–1 kg చెక్క",
+        },
+        {
+            "nutrient": "ఖనిజాలు మరియు విటమిన్లు",
+            "supplements": "ప్రాంతీయ ఖనిజ మిశ్రమం (ASMM, ఉదా., KMF Nandini ఖనిజ మిశ్రమం / చిలేటెడ్ Ca, P, Zn, Cu, Vit D3) + UMMB ఖనిజ దిమ్మె",
+            "dosage_hint": "రోజుకు 50 g ఖనిజ మిశ్రమం",
+        },
+        {
+            "nutrient": "రూమెన్ బఫర్ & ప్రోబయోటిక్స్",
+            "supplements": "ఈస్ట్ కల్చర్ / ప్రోబయోటిక్స్ + సోడియం బైకార్బోనేట్ బఫర్ (పశువైద్యుడి సలహా మేరకు)",
+            "dosage_hint": "రూమెన్ pH మరియు SNF మెరుగుదలకు రోజుకు 10–20 g ఈస్ట్ + 50 g సోడా బైకార్బ్",
+        },
+    ],
+    "ta": [
+        {
+            "nutrient": "ஆற்றல் (Energy / TDN)",
+            "supplements": "உடைத்த மக்காச்சோள தானியம் + சமச்சீர் கலப்பு மாட்டுத் தீவனம் (உதா., KMF Nandini Gold / பைபாஸ் தீவனம்)",
+            "dosage_hint": "நாள் ஒன்றுக்கு 1–1.5 kg உடைத்த மக்காச்சோளம் + ஒரு லிட்டர் பாலுக்கு 400 g கலப்புத் தீவனம்",
+        },
+        {
+            "nutrient": "புரதம் (பைபாஸ் புரதம் & DCP)",
+            "supplements": "NDDB Samvriddhi SNF பூஸ்டர், பைபாஸ் புரதத் தீவனம், பருத்திக்கொட்டை/நிலக்கடலைப் புண்ணாக்கு + பசுமைப் பயறுவகைத் தீவனம் (லூசர்ன் / பெர்சீம்)",
+            "dosage_hint": "நாள் ஒன்றுக்கு 250 g NDDB Samvriddhi அல்லது 0.5–1 kg புண்ணாக்கு",
+        },
+        {
+            "nutrient": "தாது உப்புகள் மற்றும் வைட்டமின்கள்",
+            "supplements": "பகுதி-சார்ந்த தாது உப்பு கலவை (ASMM, உதா., KMF Nandini தாது உப்பு கலவை / கீலேட்டட் Ca, P, Zn, Cu, Vit D3) + UMMB தாது உப்புக் கட்டி",
+            "dosage_hint": "நாள் ஒன்றுக்கு 50 g தாது உப்பு கலவை",
+        },
+        {
+            "nutrient": "ரூமென் பஃபர் & புரோபயாடிக்ஸ்",
+            "supplements": "ஈஸ்ட் கல்ச்சர் / புரோபயாடிக்ஸ் + சோடியம் பைகார்பனேட் பஃபர் (கால்நடை மருத்துவர் ஆலோசனையுடன்)",
+            "dosage_hint": "ரூமென் pH மற்றும் SNF மீட்புக்கு நாள் ஒன்றுக்கு 10–20 g ஈஸ்ட் + 50 g சோடா பைகார்ப்",
+        },
+    ],
+    "mr": [
+        {
+            "nutrient": "ऊर्जा (Energy / TDN)",
+            "supplements": "भरडलेला मका + संतुलित पशुखाद्य (उदा., KMF Nandini Gold / बायपास फीड)",
+            "dosage_hint": "दररोज 1–1.5 kg मका भरडा + प्रति लिटर दुधासाठी 400 g पशुखाद्य",
+        },
+        {
+            "nutrient": "प्रथिने (बायपास प्रोटीन आणि DCP)",
+            "supplements": "NDDB Samvriddhi SNF बूस्टर, बायपास प्रोटीन खाद्य, सरकी/शेंगदाणा पेंड + हिरवा द्विदल चारा (लसूणघास / बरसीम)",
+            "dosage_hint": "दररोज 250 g NDDB Samvriddhi किंवा 0.5–1 kg पेंड",
+        },
+        {
+            "nutrient": "खनिजे आणि जीवनसत्त्वे (Minerals & Vitamins)",
+            "supplements": "क्षेत्र-विशिष्ट खनिज मिश्रण (ASMM, उदा., KMF Nandini मिनरल मिक्सचर / चिलेटेड Ca, P, Zn, Cu, Vit D3) + UMMB खनिज वीट (चाटण्यासाठी)",
+            "dosage_hint": "दररोज 50 g खनिज मिश्रण",
+        },
+        {
+            "nutrient": "रुमेन बफर आणि प्रोबायोटिक्स",
+            "supplements": "यीस्ट कल्चर / प्रोबायोटिक्स + सोडियम बायकार्बोनेट बफर (पशुवैद्यकांच्या सल्ल्याने)",
+            "dosage_hint": "रुमेन pH आणि SNF सुधारण्यासाठी दररोज 10–20 g यीस्ट + 50 g सोडा बायकार्ब",
+        },
+    ],
+}
+
+_SNF_HEADLINE_TEMPLATES: Dict[str, Dict[str, str]] = {
+    "en": {
+        "inactive": "All recent milk pours meet the {snf_thresh}% SNF threshold for Ksheera Dhare incentive.",
+        "days_and_yield": (
+            "Alert: Your cow's milk SNF has been below {snf_thresh}% for "
+            "{days} continuous days (avg {avg_str}%) and milk yield dropped "
+            "{drop_pct}% ({baseline} L -> {latest} L) "
+            "— check cattle health and improve nutrition."
+        ),
+        "days_only": (
+            "Alert: Your cow's milk SNF has been below {snf_thresh}% for "
+            "{days} continuous days (avg {avg_str}%) "
+            "— check cattle health and improve nutrition."
+        ),
+        "pours_and_yield": (
+            "Alert: Your cow's milk SNF has been below {snf_thresh}% for "
+            "{pours} consecutive pours (avg {avg_str}%) and milk yield dropped "
+            "{drop_pct}% ({baseline} L -> {latest} L)."
+        ),
+        "pours_only": (
+            "Alert: Your cow's milk SNF has been below {snf_thresh}% for "
+            "{pours} consecutive pours (avg {avg_str}%) "
+            "— check cattle health and improve nutrition."
+        ),
+        "single_and_yield": (
+            "Notice: Latest milk pour SNF is below {snf_thresh}% ({avg_str}%) "
+            "and milk yield dropped {drop_pct}% "
+            "({baseline} L -> {latest} L) — check cattle health and nutrition."
+        ),
+        "single_only": (
+            "Notice: Latest milk pour SNF is below {snf_thresh}% ({avg_str}%) "
+            "— check cattle nutrition to protect Ksheera Dhare incentive."
+        ),
+        "fallback": (
+            "Notice: {low_count} recent pour(s) fell below {snf_thresh}% SNF "
+            "— maintain balanced nutrition and mineral mixture to sustain Ksheera Dhare eligibility."
+        ),
+    },
+    "kn": {
+        "inactive": "ಇತ್ತೀಚಿನ ಎಲ್ಲಾ ಹಾಲಿನ ಪೂರೈಕೆಗಳು ಕ್ಷೀರ ಧಾರೆ ಪ್ರೋತ್ಸಾಹಧನಕ್ಕಾಗಿ {snf_thresh}% SNF ಮಿತಿಯನ್ನು ಪೂರೈಸಿವೆ.",
+        "days_and_yield": (
+            "ಎಚ್ಚರಿಕೆ: ನಿಮ್ಮ ಹಸುವಿನ ಹಾಲಿನ SNF ಸತತ {days} ದಿನಗಳಿಂದ {snf_thresh}% ಕ್ಕಿಂತ ಕಡಿಮೆಯಿದೆ "
+            "(ಸರಾಸರಿ {avg_str}%) ಮತ್ತು ಹಾಲಿನ ಇಳುವರಿ {drop_pct}% ಕುಸಿದಿದೆ ({baseline} L -> {latest} L) "
+            "— ಪಶು ಆರೋಗ್ಯ ಪರಿಶೀಲಿಸಿ ಮತ್ತು ಪೋಷಕಾಂಶ ಆಹಾರವನ್ನು ಸುಧಾರಿಸಿ."
+        ),
+        "days_only": (
+            "ಎಚ್ಚರಿಕೆ: ನಿಮ್ಮ ಹಸುವಿನ ಹಾಲಿನ SNF ಸತತ {days} ದಿನಗಳಿಂದ {snf_thresh}% ಕ್ಕಿಂತ ಕಡಿಮೆಯಿದೆ "
+            "(ಸರಾಸರಿ {avg_str}%) — ಪಶು ಆರೋಗ್ಯ ಪರಿಶೀಲಿಸಿ ಮತ್ತು ಪೋಷಕಾಂಶ ಆಹಾರವನ್ನು ಸುಧಾರಿಸಿ."
+        ),
+        "pours_and_yield": (
+            "ಎಚ್ಚರಿಕೆ: ನಿಮ್ಮ ಹಸುವಿನ ಹಾಲಿನ SNF ಸತತ {pours} ಪೂರೈಕೆಗಳಲ್ಲಿ {snf_thresh}% ಕ್ಕಿಂತ ಕಡಿಮೆಯಿದೆ "
+            "(ಸರಾಸರಿ {avg_str}%) ಮತ್ತು ಹಾಲಿನ ಇಳುವರಿ {drop_pct}% ಕುಸಿದಿದೆ ({baseline} L -> {latest} L)."
+        ),
+        "pours_only": (
+            "ಎಚ್ಚರಿಕೆ: ನಿಮ್ಮ ಹಸುವಿನ ಹಾಲಿನ SNF ಸತತ {pours} ಪೂರೈಕೆಗಳಲ್ಲಿ {snf_thresh}% ಕ್ಕಿಂತ ಕಡಿಮೆಯಿದೆ "
+            "(ಸರಾಸರಿ {avg_str}%) — ಪಶು ಆರೋಗ್ಯ ಪರಿಶೀಲಿಸಿ ಮತ್ತು ಪೋಷಕಾಂಶ ಆಹಾರವನ್ನು ಸುಧಾರಿಸಿ."
+        ),
+        "single_and_yield": (
+            "ಸೂಚನೆ: ಇತ್ತೀಚಿನ ಹಾಲಿನ SNF {snf_thresh}% ಕ್ಕಿಂತ ಕಡಿಮೆಯಿದೆ ({avg_str}%) "
+            "ಮತ್ತು ಹಾಲಿನ ಇಳುವರಿ {drop_pct}% ಕುಸಿದಿದೆ ({baseline} L -> {latest} L) "
+            "— ಪಶು ಆರೋಗ್ಯ ಮತ್ತು ಆಹಾರವನ್ನು ಪರಿಶೀಲಿಸಿ."
+        ),
+        "single_only": (
+            "ಸೂಚನೆ: ಇತ್ತೀಚಿನ ಹಾಲಿನ SNF {snf_thresh}% ಕ್ಕಿಂತ ಕಡಿಮೆಯಿದೆ ({avg_str}%) "
+            "— ಕ್ಷೀರ ಧಾರೆ ಪ್ರೋತ್ಸಾಹಧನವನ್ನು ಉಳಿಸಿಕೊಳ್ಳಲು ಪಶು ಆಹಾರವನ್ನು ಪರಿಶೀಲಿಸಿ."
+        ),
+        "fallback": (
+            "ಸೂಚನೆ: ಇತ್ತೀಚಿನ {low_count} ಹಾಲಿನ ಪೂರೈಕೆ(ಗಳು) {snf_thresh}% SNF ಗಿಂತ ಕಡಿಮೆ ದಾಖಲಾಗಿವೆ "
+            "— ಕ್ಷೀರ ಧಾರೆ ಅರ್ಹತೆಯನ್ನು ಕಾಪಾಡಿಕೊಳ್ಳಲು ಸಮತೋಲಿತ ಆಹಾರ ಮತ್ತು ಖನಿಜ ಮಿಶ್ರಣವನ್ನು ಮುಂದುವರಿಸಿ."
+        ),
+    },
+    "hi": {
+        "inactive": "हाल के सभी दूध संग्रह क्षीर धारे प्रोत्साहन के लिए {snf_thresh}% SNF मानक को पूरा करते हैं।",
+        "days_and_yield": (
+            "चेतावनी: आपकी गाय के दूध का SNF लगातार {days} दिनों से {snf_thresh}% से कम है "
+            "(औसत {avg_str}%) और दूध उत्पादन {drop_pct}% गिरा है ({baseline} L -> {latest} L) "
+            "— पशु स्वास्थ्य की जांच करें और पोषण सुधारें।"
+        ),
+        "days_only": (
+            "चेतावनी: आपकी गाय के दूध का SNF लगातार {days} दिनों से {snf_thresh}% से कम है "
+            "(औसत {avg_str}%) — पशु स्वास्थ्य की जांच करें और पोषण सुधारें।"
+        ),
+        "pours_and_yield": (
+            "चेतावनी: आपकी गाय के दूध का SNF लगातार {pours} संग्रहों में {snf_thresh}% से कम रहा है "
+            "(औसत {avg_str}%) और दूध उत्पादन {drop_pct}% गिरा है ({baseline} L -> {latest} L)।"
+        ),
+        "pours_only": (
+            "चेतावनी: आपकी गाय के दूध का SNF लगातार {pours} संग्रहों में {snf_thresh}% से कम रहा है "
+            "(औसत {avg_str}%) — पशु स्वास्थ्य की जांच करें और पोषण सुधारें।"
+        ),
+        "single_and_yield": (
+            "सूचना: ताज़ा दूध संग्रह का SNF {snf_thresh}% से कम ({avg_str}%) है "
+            "और दूध उत्पादन {drop_pct}% गिरा है ({baseline} L -> {latest} L) "
+            "— पशु स्वास्थ्य व आहार की जांच करें।"
+        ),
+        "single_only": (
+            "सूचना: ताज़ा दूध संग्रह का SNF {snf_thresh}% से कम ({avg_str}%) है "
+            "— क्षीर धारे प्रोत्साहन बचाने के लिए पशु आहार की जांच करें।"
+        ),
+        "fallback": (
+            "सूचना: हाल के {low_count} दूध संग्रह {snf_thresh}% SNF से कम रहे हैं "
+            "— क्षीर धारे पात्रता बनाए रखने के लिए संतुलित आहार और खनिज मिश्रण देते रहें।"
+        ),
+    },
+    "te": {
+        "inactive": "ఇటీవలి అన్ని పాల సేకరణలు క్షీర ధార ప్రోత్సాహకానికి అవసరమైన {snf_thresh}% SNF ప్రమాణాన్ని చేరుకున్నాయి.",
+        "days_and_yield": (
+            "హెచ్చరిక: మీ ఆవు పాల SNF వరుసగా {days} రోజులుగా {snf_thresh}% కంటే తక్కువగా ఉంది "
+            "(సగటు {avg_str}%) మరియు పాల దిగుబడి {drop_pct}% తగ్గింది ({baseline} L -> {latest} L) "
+            "— పశు ఆరోగ్యాన్ని తనిఖీ చేసి పోషకాహారాన్ని మెరుగుపరచండి."
+        ),
+        "days_only": (
+            "హెచ్చరిక: మీ ఆవు పాల SNF వరుసగా {days} రోజులుగా {snf_thresh}% కంటే తక్కువగా ఉంది "
+            "(సగటు {avg_str}%) — పశు ఆరోగ్యాన్ని తనిఖీ చేసి పోషకాహారాన్ని మెరుగుపరచండి."
+        ),
+        "pours_and_yield": (
+            "హెచ్చరిక: మీ ఆవు పాల SNF వరుసగా {pours} సేకరణలలో {snf_thresh}% కంటే తక్కువగా ఉంది "
+            "(సగటు {avg_str}%) మరియు పాల దిగుబడి {drop_pct}% తగ్గింది ({baseline} L -> {latest} L)."
+        ),
+        "pours_only": (
+            "హెచ్చరిక: మీ ఆవు పాల SNF వరుసగా {pours} సేకరణలలో {snf_thresh}% కంటే తక్కువగా ఉంది "
+            "(సగటు {avg_str}%) — పశు ఆరోగ్యాన్ని తనిఖీ చేసి పోషకాహారాన్ని మెరుగుపరచండి."
+        ),
+        "single_and_yield": (
+            "గమనిక: తాజా పాల సేకరణ SNF {snf_thresh}% కంటే తక్కువగా ఉంది ({avg_str}%) "
+            "మరియు పాల దిగుబడి {drop_pct}% తగ్గింది ({baseline} L -> {latest} L) "
+            "— పశు ఆరోగ్యం మరియు దాణాను తనిఖీ చేయండి."
+        ),
+        "single_only": (
+            "గమనిక: తాజా పాల సేకరణ SNF {snf_thresh}% కంటే తక్కువగా ఉంది ({avg_str}%) "
+            "— క్షీర ధార ప్రోత్సాహకాన్ని కాపాడుకోవడానికి పశువుల దాణాను తనిఖీ చేయండి."
+        ),
+        "fallback": (
+            "గమనిక: ఇటీవలి {low_count} పాల సేకరణ(లు) {snf_thresh}% SNF కంటే తక్కువగా నమోదయ్యాయి "
+            "— క్షీర ధార అర్హతను కొనసాగించడానికి సమతుల్య దాణా మరియు ఖనిజ మిశ్రమాన్ని అందించండి."
+        ),
+    },
+    "ta": {
+        "inactive": "சமீபத்திய அனைத்து பால் ஊற்றல்களும் க்ஷீர தாரா ஊக்கத்தொகைக்கான {snf_thresh}% SNF அளவைப் பூர்த்தி செய்கின்றன.",
+        "days_and_yield": (
+            "எச்சரிக்கை: உங்கள் பசுவின் பாலில் SNF தொடர்ந்து {days} நாட்களாக {snf_thresh}% க்கும் குறைவாக உள்ளது "
+            "(சராசரி {avg_str}%) மற்றும் பால் அளவு {drop_pct}% குறைந்துள்ளது ({baseline} L -> {latest} L) "
+            "— கால்நடை ஆரோக்கியத்தைச் சோதித்து ஊட்டச்சத்தை மேம்படுத்தவும்."
+        ),
+        "days_only": (
+            "எச்சரிக்கை: உங்கள் பசுவின் பாலில் SNF தொடர்ந்து {days} நாட்களாக {snf_thresh}% க்கும் குறைவாக உள்ளது "
+            "(சராசரி {avg_str}%) — கால்நடை ஆரோக்கியத்தைச் சோதித்து ஊட்டச்சத்தை மேம்படுத்தவும்."
+        ),
+        "pours_and_yield": (
+            "எச்சரிக்கை: உங்கள் பசுவின் பாலில் SNF தொடர்ந்து {pours} ஊற்றல்களாக {snf_thresh}% க்கும் குறைவாக உள்ளது "
+            "(சராசரி {avg_str}%) மற்றும் பால் அளவு {drop_pct}% குறைந்துள்ளது ({baseline} L -> {latest} L)."
+        ),
+        "pours_only": (
+            "எச்சரிக்கை: உங்கள் பசுவின் பாலில் SNF தொடர்ந்து {pours} ஊற்றல்களாக {snf_thresh}% க்கும் குறைவாக உள்ளது "
+            "(சராசரி {avg_str}%) — கால்நடை ஆரோக்கியத்தைச் சோதித்து ஊட்டச்சத்தை மேம்படுத்தவும்."
+        ),
+        "single_and_yield": (
+            "அறிவிப்பு: சமீபத்திய பால் ஊற்றலில் SNF {snf_thresh}% க்கும் குறைவாக உள்ளது ({avg_str}%) "
+            "மற்றும் பால் அளவு {drop_pct}% குறைந்துள்ளது ({baseline} L -> {latest} L) "
+            "— கால்நடை ஆரோக்கியம் மற்றும் தீவனத்தைச் சரிபார்க்கவும்."
+        ),
+        "single_only": (
+            "அறிவிப்பு: சமீபத்திய பால் ஊற்றலில் SNF {snf_thresh}% க்கும் குறைவாக உள்ளது ({avg_str}%) "
+            "— க்ஷீர தாரா ஊக்கத்தொகையைப் பாதுகாக்க கால்நடை தீவனத்தைச் சரிபார்க்கவும்."
+        ),
+        "fallback": (
+            "அறிவிப்பு: சமீபத்திய {low_count} பால் ஊற்றல்(கள்) {snf_thresh}% SNF க்கும் குறைவாகப் பதிவாகியுள்ளன "
+            "— க்ஷீர தாரா தகுதியைத் தக்கவைக்க சமச்சீர் தீவனம் மற்றும் தாது உப்பு கலவையைத் தொடர்ந்து வழங்கவும்."
+        ),
+    },
+    "mr": {
+        "inactive": "अलीकडील सर्व दूध पुरवठे क्षीर धारे प्रोत्साहनासाठी {snf_thresh}% SNF निकष पूर्ण करतात.",
+        "days_and_yield": (
+            "इशारा: तुमच्या गाईच्या दुधातील SNF सलग {days} दिवसांपासून {snf_thresh}% पेक्षा कमी आहे "
+            "(सरासरी {avg_str}%) आणि दूध उत्पादन {drop_pct}% घटले आहे ({baseline} L -> {latest} L) "
+            "— जनावरांचे आरोग्य तपासा आणि पोषण सुधारा."
+        ),
+        "days_only": (
+            "इशारा: तुमच्या गाईच्या दुधातील SNF सलग {days} दिवसांपासून {snf_thresh}% पेक्षा कमी आहे "
+            "(सरासरी {avg_str}%) — जनावरांचे आरोग्य तपासा आणि पोषण सुधारा."
+        ),
+        "pours_and_yield": (
+            "इशारा: तुमच्या गाईच्या दुधातील SNF सलग {pours} दूध संकलनांत {snf_thresh}% पेक्षा कमी आहे "
+            "(सरासरी {avg_str}%) आणि दूध उत्पादन {drop_pct}% घटले आहे ({baseline} L -> {latest} L)."
+        ),
+        "pours_only": (
+            "इशारा: तुमच्या गाईच्या दुधातील SNF सलग {pours} दूध संकलनांत {snf_thresh}% पेक्षा कमी आहे "
+            "(सरासरी {avg_str}%) — जनावरांचे आरोग्य तपासा आणि पोषण सुधारा."
+        ),
+        "single_and_yield": (
+            "सूचना: ताज्या दूध संकलनातील SNF {snf_thresh}% पेक्षा कमी ({avg_str}%) आहे "
+            "आणि दूध उत्पादन {drop_pct}% घटले आहे ({baseline} L -> {latest} L) "
+            "— जनावरांचे आरोग्य व आहार तपासा."
+        ),
+        "single_only": (
+            "सूचना: ताज्या दूध संकलनातील SNF {snf_thresh}% पेक्षा कमी ({avg_str}%) आहे "
+            "— क्षीर धारे प्रोत्साहन टिकवण्यासाठी जनावरांचा आहार तपासा."
+        ),
+        "fallback": (
+            "सूचना: अलीकडील {low_count} दूध संकलन(ने) {snf_thresh}% SNF पेक्षा कमी नोंदवली गेली आहेत "
+            "— क्षीर धारे पात्रता टिकवण्यासाठी संतुलित आहार आणि खनिज मिश्रण सुरू ठेवा."
+        ),
+    },
+}
+
+
+def _build_snf_health_checks(lang: str = "en") -> List[str]:
+    norm = _normalize_lang(lang)
+    return list(_SNF_HEALTH_CHECKS.get(norm, _SNF_HEALTH_CHECKS["en"]))
+
+
+def _build_snf_nutrition_plan(lang: str = "en") -> List[Dict[str, str]]:
+    norm = _normalize_lang(lang)
+    items = _SNF_NUTRITION_PLAN.get(norm, _SNF_NUTRITION_PLAN["en"])
+    return [dict(item) for item in items]
+
+
+def _build_snf_headline(
+    lang: str,
+    branch: str,
+    avg_str: str = "0.0",
+    consecutive_low_snf_days: int = 0,
+    consecutive_low_snf_pours: int = 0,
+    yield_drop_pct: float = 0.0,
+    baseline_yield_litres: float = 0.0,
+    latest_yield_litres: float = 0.0,
+    low_snf_pours_count: int = 0,
+) -> str:
+    norm = _normalize_lang(lang)
+    templates = _SNF_HEADLINE_TEMPLATES.get(norm, _SNF_HEADLINE_TEMPLATES["en"])
+    template = templates[branch]
+    return template.format(
+        snf_thresh=f"{MIN_INCENTIVE_SNF:.1f}",
+        days=consecutive_low_snf_days,
+        pours=consecutive_low_snf_pours,
+        avg_str=avg_str,
+        drop_pct=f"{yield_drop_pct:.1f}",
+        baseline=f"{baseline_yield_litres:.1f}",
+        latest=f"{latest_yield_litres:.1f}",
+        low_count=low_snf_pours_count,
+    )
 
 
 def compute_snf_health_alert(
@@ -529,12 +960,14 @@ def compute_snf_health_alert(
     last_30d_low_snf_count: Optional[int] = None,
     mtd_total_count: Optional[int] = None,
     last_30d_total_count: Optional[int] = None,
+    lang: str = "en",
 ) -> Dict[str, Any]:
     """
     Analyze verified pours chronologically (latest first) for continuous low-SNF days,
     consecutive low-SNF pours, and milk yield drops (>= 10%), returning a structured
     cattle health check + nutrient/supplement plan payload.
     """
+    norm_lang = _normalize_lang(lang)
     verified = normalize_and_sort_pours(pours)
     if not verified:
         return {
@@ -676,7 +1109,7 @@ def compute_snf_health_alert(
             "yield_drop_pct": yield_drop_pct,
             "latest_yield_litres": latest_yield_litres,
             "baseline_yield_litres": baseline_yield_litres,
-            "headline": f"All recent milk pours meet the {MIN_INCENTIVE_SNF:.1f}% SNF threshold for Ksheera Dhare incentive.",
+            "headline": _build_snf_headline(norm_lang, "inactive"),
             "health_checks": [],
             "nutrition_plan": [],
         }
@@ -690,46 +1123,31 @@ def compute_snf_health_alert(
 
     avg_str = _format_pct(streak_avg_snf)
     if consecutive_low_snf_days >= 2 and yield_drop_detected:
-        headline = (
-            f"Alert: Your cow's milk SNF has been below {MIN_INCENTIVE_SNF:.1f}% for "
-            f"{consecutive_low_snf_days} continuous days (avg {avg_str}%) and milk yield dropped "
-            f"{yield_drop_pct:.1f}% ({baseline_yield_litres:.1f} L -> {latest_yield_litres:.1f} L) "
-            "— check cattle health and improve nutrition."
-        )
+        branch = "days_and_yield"
     elif consecutive_low_snf_days >= 2:
-        headline = (
-            f"Alert: Your cow's milk SNF has been below {MIN_INCENTIVE_SNF:.1f}% for "
-            f"{consecutive_low_snf_days} continuous days (avg {avg_str}%) "
-            "— check cattle health and improve nutrition."
-        )
+        branch = "days_only"
     elif consecutive_low_snf_pours >= 2 and yield_drop_detected:
-        headline = (
-            f"Alert: Your cow's milk SNF has been below {MIN_INCENTIVE_SNF:.1f}% for "
-            f"{consecutive_low_snf_pours} consecutive pours (avg {avg_str}%) and milk yield dropped "
-            f"{yield_drop_pct:.1f}% ({baseline_yield_litres:.1f} L -> {latest_yield_litres:.1f} L)."
-        )
+        branch = "pours_and_yield"
     elif consecutive_low_snf_pours >= 2:
-        headline = (
-            f"Alert: Your cow's milk SNF has been below {MIN_INCENTIVE_SNF:.1f}% for "
-            f"{consecutive_low_snf_pours} consecutive pours (avg {avg_str}%) "
-            "— check cattle health and improve nutrition."
-        )
+        branch = "pours_only"
     elif consecutive_low_snf_pours == 1 and yield_drop_detected:
-        headline = (
-            f"Notice: Latest milk pour SNF is below {MIN_INCENTIVE_SNF:.1f}% ({avg_str}%) "
-            f"and milk yield dropped {yield_drop_pct:.1f}% "
-            f"({baseline_yield_litres:.1f} L -> {latest_yield_litres:.1f} L) — check cattle health and nutrition."
-        )
+        branch = "single_and_yield"
     elif consecutive_low_snf_pours == 1:
-        headline = (
-            f"Notice: Latest milk pour SNF is below {MIN_INCENTIVE_SNF:.1f}% ({avg_str}%) "
-            "— check cattle nutrition to protect Ksheera Dhare incentive."
-        )
+        branch = "single_only"
     else:
-        headline = (
-            f"Notice: {low_snf_pours_count} recent pour(s) fell below {MIN_INCENTIVE_SNF:.1f}% SNF "
-            "— maintain balanced nutrition and mineral mixture to sustain Ksheera Dhare eligibility."
-        )
+        branch = "fallback"
+
+    headline = _build_snf_headline(
+        lang=norm_lang,
+        branch=branch,
+        avg_str=avg_str,
+        consecutive_low_snf_days=consecutive_low_snf_days,
+        consecutive_low_snf_pours=consecutive_low_snf_pours,
+        yield_drop_pct=yield_drop_pct,
+        baseline_yield_litres=baseline_yield_litres,
+        latest_yield_litres=latest_yield_litres,
+        low_snf_pours_count=low_snf_pours_count,
+    )
 
     return {
         "active": True,
@@ -742,14 +1160,15 @@ def compute_snf_health_alert(
         "latest_yield_litres": latest_yield_litres,
         "baseline_yield_litres": baseline_yield_litres,
         "headline": headline,
-        "health_checks": _build_snf_health_checks(),
-        "nutrition_plan": _build_snf_nutrition_plan(),
+        "health_checks": _build_snf_health_checks(norm_lang),
+        "nutrition_plan": _build_snf_nutrition_plan(norm_lang),
     }
 
 
 def compute_incentive_summary(
     pours: Sequence[Any],
     reference_date: Optional[date] = None,
+    lang: str = "en",
 ) -> Dict[str, Any]:
     """
     Compute Ksheera Dhare (₹5/L when SNF >= 8.5%) earned vs. missed incentives
@@ -778,6 +1197,7 @@ def compute_incentive_summary(
         last_30d_low_snf_count=last_30d_summary["low_snf_pour_count"],
         mtd_total_count=len(mtd_pours),
         last_30d_total_count=len(last_30d_pours),
+        lang=lang,
     )
 
     return {
@@ -805,9 +1225,10 @@ def compute_incentive_summary(
 def evaluate_member_dairy_analytics(
     pours: Sequence[Any],
     reference_date: Optional[date] = None,
+    lang: str = "en",
 ) -> Dict[str, Any]:
     """Compute health_advisory, incentive_summary, and snf_health_alert for a member's verified pours."""
-    incentive_summary = compute_incentive_summary(pours, reference_date=reference_date)
+    incentive_summary = compute_incentive_summary(pours, reference_date=reference_date, lang=lang)
     return {
         "health_advisory": analyze_dairy_health(pours),
         "incentive_summary": incentive_summary,

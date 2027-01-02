@@ -267,3 +267,57 @@ def test_notifications_normal_snf_no_pours_and_non_farmer(notif_dairy_env):
     amcs_badge = client.get("/api/notifications/unread-count", headers=headers["amcs"])
     assert amcs_badge.status_code == 200
     assert amcs_badge.json()["unread_count"] == 1
+
+
+def _has_kannada_script(text: str) -> bool:
+    return any("\u0c80" <= ch <= "\u0cff" for ch in (text or ""))
+
+
+def test_notifications_dairy_snf_alert_kannada_localization_and_english_default(notif_dairy_env):
+    """
+    GET /api/notifications/?lang=kn returns Kannada script characters across headline,
+    every health_checks item, and nutrient/supplements/dosage_hint in nutrition_plan,
+    while GET /api/notifications/ (default) continues to return English.
+    """
+    client, headers = notif_dairy_env
+
+    # Default (English)
+    en_resp = client.get("/api/notifications/", headers=headers["farmer_low"])
+    assert en_resp.status_code == 200
+    en_alert = en_resp.json()["dairy_snf_alert"]
+    assert en_alert is not None
+    assert en_alert["active"] is True
+    assert "3 continuous days" in en_alert["headline"]
+    assert not _has_kannada_script(en_alert["headline"])
+    assert all(not _has_kannada_script(c) for c in en_alert["health_checks"])
+    assert all(
+        not _has_kannada_script(item["nutrient"])
+        and not _has_kannada_script(item["supplements"])
+        and not _has_kannada_script(item["dosage_hint"])
+        for item in en_alert["nutrition_plan"]
+    )
+
+    # Kannada (?lang=kn)
+    kn_resp = client.get("/api/notifications/?lang=kn", headers=headers["farmer_low"])
+    assert kn_resp.status_code == 200
+    kn_alert = kn_resp.json()["dairy_snf_alert"]
+    assert kn_alert is not None
+    assert kn_alert["active"] is True
+    assert _has_kannada_script(kn_alert["headline"])
+    assert "8.5%" in kn_alert["headline"]
+    assert "12.0 L -> 9.6 L" in kn_alert["headline"]
+
+    assert len(kn_alert["health_checks"]) == 4
+    for check in kn_alert["health_checks"]:
+        assert _has_kannada_script(check)
+    assert any("1962" in check for check in kn_alert["health_checks"])
+
+    assert len(kn_alert["nutrition_plan"]) == 4
+    for item in kn_alert["nutrition_plan"]:
+        assert {"nutrient", "supplements", "dosage_hint"} <= set(item.keys())
+        assert _has_kannada_script(item["nutrient"])
+        assert _has_kannada_script(item["supplements"])
+        assert _has_kannada_script(item["dosage_hint"])
+    plan_supplements = " ".join(item["supplements"] for item in kn_alert["nutrition_plan"])
+    assert "KMF Nandini" in plan_supplements
+    assert "NDDB Samvriddhi" in plan_supplements

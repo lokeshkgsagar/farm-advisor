@@ -71,6 +71,23 @@ const DRAWER_I18N = {
       medium: 'Medium',
       large: 'Large',
     },
+    snfCriticalBadge: 'CRITICAL SNF ALERT',
+    snfDropBadge: 'SNF DROP ALERT',
+    snfUnread: 'Unread',
+    snfAskVoice: 'Ask Voice',
+    snfFallbackHeadline: 'Milk SNF dropped below 8.5% — check cattle health and improve nutrition.',
+    snfContinuousDay: 'Continuous Day',
+    snfContinuousDays: 'Continuous Days',
+    snfConsecutivePour: 'Consecutive Pour',
+    snfConsecutivePours: 'Consecutive Pours',
+    snfAvgLabel: 'Avg SNF',
+    snfYieldLabel: 'Yield',
+    snfMissedLabel: 'Missed',
+    snfViewPlan: 'View Health Check & Supplement Plan',
+    snfCattleHealthTitle: 'Cattle Health Check',
+    snfNutritionPlanTitle: 'Nutrients & Supplements Plan',
+    snfNoActiveTitle: 'No Active Dairy SNF Alerts',
+    snfNoActiveDesc: 'Your recent milk pours meet the 8.5% SNF threshold for Ksheera Dhare incentive.',
   },
   hi: {
     title: 'योजना और राहत अलर्ट',
@@ -128,6 +145,23 @@ const DRAWER_I18N = {
       medium: 'मध्यम',
       large: 'बड़ा',
     },
+    snfCriticalBadge: 'गंभीर SNF चेतावनी',
+    snfDropBadge: 'SNF गिरावट अलर्ट',
+    snfUnread: 'अपठित',
+    snfAskVoice: 'आवाज़ से पूछें',
+    snfFallbackHeadline: 'दूध का SNF 8.5% से नीचे गिरा है — पशु स्वास्थ्य की जांच करें और पोषण सुधारें।',
+    snfContinuousDay: 'लगातार दिन',
+    snfContinuousDays: 'लगातार दिन',
+    snfConsecutivePour: 'लगातार संग्रह',
+    snfConsecutivePours: 'लगातार संग्रह',
+    snfAvgLabel: 'औसत SNF',
+    snfYieldLabel: 'उत्पादन',
+    snfMissedLabel: 'छूटा प्रोत्साहन',
+    snfViewPlan: 'स्वास्थ्य जांच व पूरक आहार योजना देखें',
+    snfCattleHealthTitle: 'पशु स्वास्थ्य जांच',
+    snfNutritionPlanTitle: 'पोषक तत्व व पूरक योजना',
+    snfNoActiveTitle: 'कोई सक्रिय डेयरी SNF अलर्ट नहीं',
+    snfNoActiveDesc: 'आपके हाल के दूध संग्रह क्षीर धारे प्रोत्साहन के 8.5% SNF मानक को पूरा करते हैं।',
   },
   kn: {
     title: 'ಯೋಜನೆ ಮತ್ತು ಪರಿಹಾರ ಅಧಿಸೂಚನೆಗಳು',
@@ -185,6 +219,23 @@ const DRAWER_I18N = {
       medium: 'ಮಧ್ಯಮ',
       large: 'ದೊಡ್ಡ ರೈತ',
     },
+    snfCriticalBadge: 'ತೀವ್ರ SNF ಎಚ್ಚರಿಕೆ',
+    snfDropBadge: 'SNF ಇಳಿಕೆ ಎಚ್ಚರಿಕೆ',
+    snfUnread: 'ಓದಿಲ್ಲ',
+    snfAskVoice: 'ಧ್ವನಿಯಲ್ಲಿ ಕೇಳಿ',
+    snfFallbackHeadline: 'ಹಾಲಿನ SNF 8.5% ಕ್ಕಿಂತ ಕಡಿಮೆಯಾಗಿದೆ — ಪಶು ಆರೋಗ್ಯ ಪರಿಶೀಲಿಸಿ ಮತ್ತು ಪೋಷಕಾಂಶ ಆಹಾರವನ್ನು ಸುಧಾರಿಸಿ.',
+    snfContinuousDay: 'ಸತತ ದಿನ',
+    snfContinuousDays: 'ಸತತ ದಿನಗಳು',
+    snfConsecutivePour: 'ಸತತ ಪೂರೈಕೆ',
+    snfConsecutivePours: 'ಸತತ ಪೂರೈಕೆಗಳು',
+    snfAvgLabel: 'ಸರಾಸರಿ SNF',
+    snfYieldLabel: 'ಇಳುವರಿ',
+    snfMissedLabel: 'ಕಳೆದುಕೊಂಡಿದ್ದು',
+    snfViewPlan: 'ಆರೋಗ್ಯ ತಪಾಸಣೆ ಮತ್ತು ಪೂರಕ ಆಹಾರ ಯೋಜನೆ ನೋಡಿ',
+    snfCattleHealthTitle: 'ಪಶು ಆರೋಗ್ಯ ತಪಾಸಣೆ',
+    snfNutritionPlanTitle: 'ಪೋಷಕಾಂಶ ಮತ್ತು ಪೂರಕ ಯೋಜನೆ',
+    snfNoActiveTitle: 'ಯಾವುದೇ ಸಕ್ರಿಯ ಹೈನು SNF ಎಚ್ಚರಿಕೆಗಳಿಲ್ಲ',
+    snfNoActiveDesc: 'ನಿಮ್ಮ ಇತ್ತೀಚಿನ ಹಾಲಿನ ಪೂರೈಕೆಗಳು ಕ್ಷೀರ ಧಾರೆ ಪ್ರೋತ್ಸಾಹಧನದ 8.5% SNF ಮಿತಿಯನ್ನು ಪೂರೈಸಿವೆ.',
   },
   te: {
     title: 'పథకాలు & సహాయక హెచ్చరికలు',
@@ -242,6 +293,23 @@ const DRAWER_I18N = {
       medium: 'Medium',
       large: 'Large',
     },
+    snfCriticalBadge: 'తీవ్ర SNF హెచ్చరిక',
+    snfDropBadge: 'SNF తగ్గుదల హెచ్చరిక',
+    snfUnread: 'చదవలేదు',
+    snfAskVoice: 'వాయిస్‌తో అడగండి',
+    snfFallbackHeadline: 'పాల SNF 8.5% కంటే తగ్గింది — పశు ఆరోగ్యాన్ని తనిఖీ చేసి పోషకాహారాన్ని మెరుగుపరచండి.',
+    snfContinuousDay: 'వరుస రోజు',
+    snfContinuousDays: 'వరుస రోజులు',
+    snfConsecutivePour: 'వరుస సేకరణ',
+    snfConsecutivePours: 'వరుస సేకరణలు',
+    snfAvgLabel: 'సగటు SNF',
+    snfYieldLabel: 'దిగుబడి',
+    snfMissedLabel: 'కోల్పోయిన మొత్తం',
+    snfViewPlan: 'ఆరోగ్య తనిఖీ & పోషక ప్రణాళిక చూడండి',
+    snfCattleHealthTitle: 'పశు ఆరోగ్య తనిఖీ',
+    snfNutritionPlanTitle: 'పోషకాలు & సప్లిమెంట్ల ప్రణాళిక',
+    snfNoActiveTitle: 'చురుకైన డెయిరీ SNF హెచ్చరికలు లేవు',
+    snfNoActiveDesc: 'మీ ఇటీవలి పాల సేకరణలు క్షీర ధార ప్రోత్సాహకం కోసం 8.5% SNF ప్రమాణాన్ని చేరుకున్నాయి.',
   },
   ta: {
     title: 'திட்டங்கள் & நிவாரண அறிவிப்புகள்',
@@ -299,6 +367,23 @@ const DRAWER_I18N = {
       medium: 'Medium',
       large: 'Large',
     },
+    snfCriticalBadge: 'தீவிர SNF எச்சரிக்கை',
+    snfDropBadge: 'SNF சரிவு எச்சரிக்கை',
+    snfUnread: 'படிக்காதது',
+    snfAskVoice: 'குரலில் கேட்க',
+    snfFallbackHeadline: 'பாலின் SNF 8.5% க்குக் கீழ் குறைந்துள்ளது — கால்நடை ஆரோக்கியத்தைச் சோதித்து ஊட்டச்சத்தை மேம்படுத்தவும்.',
+    snfContinuousDay: 'தொடர் நாள்',
+    snfContinuousDays: 'தொடர் நாட்கள்',
+    snfConsecutivePour: 'தொடர் ஊற்றல்',
+    snfConsecutivePours: 'தொடர் ஊற்றல்கள்',
+    snfAvgLabel: 'சராசரி SNF',
+    snfYieldLabel: 'அளவு',
+    snfMissedLabel: 'இழந்த தொகை',
+    snfViewPlan: 'ஆரோக்கிய பரிசோதனை & ஊட்டச்சத்து திட்டத்தைக் காண்க',
+    snfCattleHealthTitle: 'கால்நடை ஆரோக்கிய பரிசோதனை',
+    snfNutritionPlanTitle: 'ஊட்டச்சத்து & துணை உணவுத் திட்டம்',
+    snfNoActiveTitle: 'செயலில் உள்ள பால்வள SNF எச்சரிக்கைகள் இல்லை',
+    snfNoActiveDesc: 'உங்கள் சமீபத்திய பால் ஊற்றல்கள் க்ஷீர தாரா ஊக்கத்தொகைக்கான 8.5% SNF அளவைப் பூர்த்தி செய்கின்றன.',
   },
   mr: {
     title: 'योजना व मदत सूचना',
@@ -356,6 +441,23 @@ const DRAWER_I18N = {
       medium: 'Medium',
       large: 'Large',
     },
+    snfCriticalBadge: 'गंभीर SNF इशारा',
+    snfDropBadge: 'SNF घट इशारा',
+    snfUnread: 'न वाचलेले',
+    snfAskVoice: 'आवाजात विचारा',
+    snfFallbackHeadline: 'दुधातील SNF 8.5% पेक्षा कमी झाले आहे — जनावरांचे आरोग्य तपासा आणि पोषण सुधारा.',
+    snfContinuousDay: 'सलग दिवस',
+    snfContinuousDays: 'सलग दिवस',
+    snfConsecutivePour: 'सलग संकलन',
+    snfConsecutivePours: 'सलग संकलने',
+    snfAvgLabel: 'सरासरी SNF',
+    snfYieldLabel: 'उत्पादन',
+    snfMissedLabel: 'गमावलेले प्रोत्साहन',
+    snfViewPlan: 'आरोग्य तपासणी व पूरक आहार योजना पहा',
+    snfCattleHealthTitle: 'जनावरांची आरोग्य तपासणी',
+    snfNutritionPlanTitle: 'पोषकतत्त्वे व पूरक आहार योजना',
+    snfNoActiveTitle: 'सक्रिय दुग्ध SNF इशारे नाहीत',
+    snfNoActiveDesc: 'तुमची अलीकडील दूध संकलने क्षीर धारे प्रोत्साहनासाठी 8.5% SNF निकष पूर्ण करतात.',
   },
 }
 
@@ -419,7 +521,7 @@ export default function NotificationDrawer({
   useEffect(() => {
     if (!isOpen) return
     let cancelled = false
-    notificationApi.getAll()
+    notificationApi.getAll(null, lang)
       .then(res => {
         if (cancelled) return
         setDairySnfAlert(res?.data?.dairy_snf_alert || null)
@@ -428,7 +530,7 @@ export default function NotificationDrawer({
         if (!cancelled) setDairySnfAlert(null)
       })
     return () => { cancelled = true }
-  }, [isOpen, effectiveFarmerId, profileVersion])
+  }, [isOpen, effectiveFarmerId, profileVersion, lang])
 
   const handleSendCowInsuranceReminder = async (schemeCode = 'central-pashu-aadhaar-renewal', e = null) => {
     if (e) e.stopPropagation()
@@ -526,21 +628,78 @@ export default function NotificationDrawer({
     handleMarkSnfRead()
     const days = Number(dairySnfAlert.consecutive_low_snf_days || 0)
     const pours = Number(dairySnfAlert.consecutive_low_snf_pours || 0)
-    const avgSnf = dairySnfAlert.streak_avg_snf != null ? `${dairySnfAlert.streak_avg_snf}%` : 'below 8.5%'
-    const yieldText =
-      dairySnfAlert.yield_drop_detected && dairySnfAlert.baseline_yield_litres != null && dairySnfAlert.latest_yield_litres != null
-        ? ` Milk yield also dropped ${Number(dairySnfAlert.yield_drop_pct || 0).toFixed(1)}% from ${Number(dairySnfAlert.baseline_yield_litres).toFixed(1)} L to ${Number(dairySnfAlert.latest_yield_litres).toFixed(1)} L.`
-        : ''
+    const hasYieldDrop =
+      dairySnfAlert.yield_drop_detected &&
+      dairySnfAlert.baseline_yield_litres != null &&
+      dairySnfAlert.latest_yield_litres != null
+    const dropPct = Number(dairySnfAlert.yield_drop_pct || 0).toFixed(1)
+    const baselineL = hasYieldDrop ? Number(dairySnfAlert.baseline_yield_litres).toFixed(1) : ''
+    const latestL = hasYieldDrop ? Number(dairySnfAlert.latest_yield_litres).toFixed(1) : ''
     const missedRs = Number(dairySnfAlert.missed_incentive ?? dairySnfAlert.missed_incentive_rs ?? 0)
-    const missedText = missedRs > 0 ? ` Missed Ksheera Dhare incentive is Rs.${missedRs.toFixed(0)}.` : ''
+    const missedRounded = missedRs.toFixed(0)
     const supplementNames = (dairySnfAlert.nutrition_plan || [])
       .map(item => item?.nutrient)
       .filter(Boolean)
       .join(', ')
-    const prompt =
-      `My cow's milk SNF has been low (avg ${avgSnf}) for ${days > 0 ? `${days} continuous days` : `${pours} consecutive pours`}.` +
-      `${yieldText}${missedText}` +
-      `${supplementNames ? ` Recommend practical health checks and dosage for ${supplementNames}.` : ' What cattle health checks and supplements should I start to recover SNF and milk yield?'}`
+
+    let prompt
+    if (shortLang === 'kn') {
+      const avgSnf = dairySnfAlert.streak_avg_snf != null ? `${dairySnfAlert.streak_avg_snf}%` : '8.5% ಕ್ಕಿಂತ ಕಡಿಮೆ'
+      const duration = days > 0 ? `ಸತತ ${days} ದಿನಗಳಿಂದ` : `ಸತತ ${pours} ಪೂರೈಕೆಗಳಲ್ಲಿ`
+      const yieldText = hasYieldDrop ? ` ಹಾಲಿನ ಇಳುವರಿ ಕೂಡ ${dropPct}% ಕುಸಿದಿದೆ (${baselineL} L ನಿಂದ ${latestL} L ಗೆ).` : ''
+      const missedText = missedRs > 0 ? ` ಕಳೆದುಕೊಂಡ ಕ್ಷೀರ ಧಾರೆ ಪ್ರೋತ್ಸಾಹಧನ ₹${missedRounded}.` : ''
+      const askText = supplementNames
+        ? ` ${supplementNames} ಪೂರಕಗಳಿಗೆ ಪ್ರಾಯೋಗಿಕ ಆರೋಗ್ಯ ತಪಾಸಣೆ ಮತ್ತು ಪ್ರಮಾಣವನ್ನು ತಿಳಿಸಿ.`
+        : ' SNF ಮತ್ತು ಹಾಲಿನ ಇಳುವರಿ ಸುಧಾರಿಸಲು ಯಾವ ಪಶು ಆರೋಗ್ಯ ತಪಾಸಣೆ ಮತ್ತು ಪೂರಕ ಆಹಾರ ನೀಡಬೇಕು?'
+      prompt = `ನನ್ನ ಹಸುವಿನ ಹಾಲಿನ SNF ${duration} ಕಡಿಮೆಯಿದೆ (ಸರಾಸರಿ ${avgSnf}).${yieldText}${missedText}${askText}`
+    } else if (shortLang === 'hi') {
+      const avgSnf = dairySnfAlert.streak_avg_snf != null ? `${dairySnfAlert.streak_avg_snf}%` : '8.5% से कम'
+      const duration = days > 0 ? `लगातार ${days} दिनों से` : `लगातार ${pours} संग्रहों में`
+      const yieldText = hasYieldDrop ? ` दूध उत्पादन भी ${baselineL} L से घटकर ${latestL} L (${dropPct}% गिरावट) हो गया है।` : ''
+      const missedText = missedRs > 0 ? ` छूटा हुआ क्षीर धारे प्रोत्साहन ₹${missedRounded} है।` : ''
+      const askText = supplementNames
+        ? ` ${supplementNames} के लिए व्यावहारिक स्वास्थ्य जांच और खुराक बताएं।`
+        : ' SNF और दूध उत्पादन सुधारने के लिए कौन सी पशु स्वास्थ्य जांच और पूरक आहार शुरू करें?'
+      prompt = `मेरी गाय के दूध का SNF ${duration} कम है (औसत ${avgSnf})।${yieldText}${missedText}${askText}`
+    } else if (shortLang === 'te') {
+      const avgSnf = dairySnfAlert.streak_avg_snf != null ? `${dairySnfAlert.streak_avg_snf}%` : '8.5% కంటే తక్కువ'
+      const duration = days > 0 ? `వరుసగా ${days} రోజులుగా` : `వరుసగా ${pours} సేకరణలలో`
+      const yieldText = hasYieldDrop ? ` పాల దిగుబడి కూడా ${baselineL} L నుండి ${latestL} L కు (${dropPct}%) తగ్గింది.` : ''
+      const missedText = missedRs > 0 ? ` కోల్పోయిన క్షీర ధార ప్రోత్సాహకం ₹${missedRounded}.` : ''
+      const askText = supplementNames
+        ? ` ${supplementNames} కోసం ఆచరణాత్మక ఆరోగ్య తనిఖీలు మరియు మోతాదును సూచించండి.`
+        : ' SNF మరియు పాల దిగుబడిని మెరుగుపరచడానికి ఏ పశు ఆరోగ్య తనిఖీలు మరియు సప్లిమెంట్లు ప్రారంభించాలి?'
+      prompt = `నా ఆవు పాల SNF ${duration} తక్కువగా ఉంది (సగటు ${avgSnf}).${yieldText}${missedText}${askText}`
+    } else if (shortLang === 'ta') {
+      const avgSnf = dairySnfAlert.streak_avg_snf != null ? `${dairySnfAlert.streak_avg_snf}%` : '8.5% க்கும் கீழ்'
+      const duration = days > 0 ? `தொடர்ந்து ${days} நாட்களாக` : `தொடர்ந்து ${pours} ஊற்றல்களாக`
+      const yieldText = hasYieldDrop ? ` பால் அளவும் ${baselineL} L இலிருந்து ${latestL} L ஆக (${dropPct}%) குறைந்துள்ளது.` : ''
+      const missedText = missedRs > 0 ? ` இழந்த க்ஷீர தாரா ஊக்கத்தொகை ₹${missedRounded}.` : ''
+      const askText = supplementNames
+        ? ` ${supplementNames} ஆகியவற்றுக்கான நடைமுறை ஆரோக்கிய பரிசோதனை மற்றும் அளவைப் பரிந்துரைக்கவும்.`
+        : ' SNF மற்றும் பால் அளவை மீட்டெடுக்க என்ன கால்நடை ஆரோக்கிய பரிசோதனை மற்றும் துணை உணவுகளைத் தொடங்க வேண்டும்?'
+      prompt = `என் பசுவின் பாலில் SNF ${duration} குறைவாக உள்ளது (சராசரி ${avgSnf}).${yieldText}${missedText}${askText}`
+    } else if (shortLang === 'mr') {
+      const avgSnf = dairySnfAlert.streak_avg_snf != null ? `${dairySnfAlert.streak_avg_snf}%` : '8.5% पेक्षा कमी'
+      const duration = days > 0 ? `सलग ${days} दिवसांपासून` : `सलग ${pours} संकलनांत`
+      const yieldText = hasYieldDrop ? ` दूध उत्पादनही ${baselineL} L वरून ${latestL} L (${dropPct}% घट) झाले आहे.` : ''
+      const missedText = missedRs > 0 ? ` गमावलेले क्षीर धारे प्रोत्साहन ₹${missedRounded} आहे.` : ''
+      const askText = supplementNames
+        ? ` ${supplementNames} साठी व्यावहारिक आरोग्य तपासणी आणि प्रमाण सुचवा.`
+        : ' SNF आणि दूध उत्पादन सुधारण्यासाठी कोणती जनावरांची आरोग्य तपासणी व पूरक आहार सुरू करावा?'
+      prompt = `माझ्या गाईच्या दुधातील SNF ${duration} कमी आहे (सरासरी ${avgSnf}).${yieldText}${missedText}${askText}`
+    } else {
+      const avgSnf = dairySnfAlert.streak_avg_snf != null ? `${dairySnfAlert.streak_avg_snf}%` : 'below 8.5%'
+      const yieldText = hasYieldDrop
+        ? ` Milk yield also dropped ${dropPct}% from ${baselineL} L to ${latestL} L.`
+        : ''
+      const missedText = missedRs > 0 ? ` Missed Ksheera Dhare incentive is Rs.${missedRounded}.` : ''
+      prompt =
+        `My cow's milk SNF has been low (avg ${avgSnf}) for ${days > 0 ? `${days} continuous days` : `${pours} consecutive pours`}.` +
+        `${yieldText}${missedText}` +
+        `${supplementNames ? ` Recommend practical health checks and dosage for ${supplementNames}.` : ' What cattle health checks and supplements should I start to recover SNF and milk yield?'}`
+    }
+
     if (onClose) onClose()
     window.setTimeout(() => {
       window.dispatchEvent(new CustomEvent('farmAdvisor:voiceQuery', { detail: { prompt } }))
@@ -1070,12 +1229,12 @@ export default function NotificationDrawer({
                       ) : (
                         <AlertTriangle className="w-3 h-3" />
                       )}
-                      {isCritical ? 'CRITICAL SNF ALERT' : 'SNF DROP ALERT'}
+                      {isCritical ? labels.snfCriticalBadge : labels.snfDropBadge}
                     </span>
                     {isSnfAlertUnread && (
                       <span
                         className={`w-2 h-2 rounded-full ${isCritical ? 'bg-rose-600' : 'bg-amber-600'}`}
-                        title="Unread"
+                        title={labels.snfUnread}
                       />
                     )}
                   </div>
@@ -1089,14 +1248,13 @@ export default function NotificationDrawer({
                     }`}
                   >
                     <Volume2 className="w-3 h-3" />
-                    <span>Ask Voice</span>
+                    <span>{labels.snfAskVoice}</span>
                   </button>
                 </div>
 
                 {/* Headline */}
                 <p className="text-xs sm:text-[13px] font-bold leading-snug break-words">
-                  {dairySnfAlert.headline ||
-                    'Milk SNF dropped below 8.5% — check cattle health and improve nutrition.'}
+                  {dairySnfAlert.headline || labels.snfFallbackHeadline}
                 </p>
 
                 {/* Compact Stat Pills */}
@@ -1104,28 +1262,28 @@ export default function NotificationDrawer({
                   {days > 0 && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/90 border border-black/10 text-gray-900">
                       <Droplets className="w-3 h-3 text-rose-600 shrink-0" />
-                      <span>{days} Continuous Day{days === 1 ? '' : 's'}</span>
+                      <span>{days} {days === 1 ? labels.snfContinuousDay : labels.snfContinuousDays}</span>
                     </span>
                   )}
                   {pours > 0 && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/90 border border-black/10 text-gray-900">
-                      <span>{pours} Consecutive Pour{pours === 1 ? '' : 's'}</span>
+                      <span>{pours} {pours === 1 ? labels.snfConsecutivePour : labels.snfConsecutivePours}</span>
                     </span>
                   )}
                   {avgSnf != null && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/90 border border-black/10 text-gray-900">
-                      <span>Avg SNF: {Number(avgSnf).toFixed(1)}%</span>
+                      <span>{labels.snfAvgLabel}: {Number(avgSnf).toFixed(1)}%</span>
                     </span>
                   )}
                   {yieldDrop && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 border border-rose-300 text-rose-900">
                       <TrendingDown className="w-3 h-3 text-rose-700 shrink-0" />
-                      <span>Yield -{yieldDropPct.toFixed(1)}%</span>
+                      <span>{labels.snfYieldLabel} -{yieldDropPct.toFixed(1)}%</span>
                     </span>
                   )}
                   {missedRs > 0 && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/90 border border-rose-200 text-rose-800">
-                      <span>Missed: ₹{Number.isInteger(missedRs) ? missedRs.toLocaleString('en-IN') : missedRs.toFixed(2)}</span>
+                      <span>{labels.snfMissedLabel}: ₹{Number.isInteger(missedRs) ? missedRs.toLocaleString('en-IN') : missedRs.toFixed(2)}</span>
                     </span>
                   )}
                 </div>
@@ -1142,7 +1300,7 @@ export default function NotificationDrawer({
                       }}
                       className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/80 hover:bg-white text-[11px] font-bold text-gray-900 border border-black/10 transition-colors"
                     >
-                      <span>View Health Check &amp; Supplement Plan</span>
+                      <span>{labels.snfViewPlan}</span>
                       {snfDetailsExpanded ? (
                         <ChevronUp className="w-3.5 h-3.5 text-gray-600" />
                       ) : (
@@ -1160,7 +1318,7 @@ export default function NotificationDrawer({
                           <div className="bg-white/95 border border-black/10 rounded-xl p-2.5 space-y-1.5">
                             <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-gray-900">
                               <Stethoscope className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                              <span>Cattle Health Check</span>
+                              <span>{labels.snfCattleHealthTitle}</span>
                             </div>
                             <ul className="space-y-1.5">
                               {healthChecks.map((check, idx) => (
@@ -1180,7 +1338,7 @@ export default function NotificationDrawer({
                           <div className="bg-white/95 border border-black/10 rounded-xl p-2.5 space-y-1.5">
                             <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-gray-900">
                               <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                              <span>Nutrients &amp; Supplements Plan</span>
+                              <span>{labels.snfNutritionPlanTitle}</span>
                             </div>
                             <div className="space-y-1.5">
                               {nutritionPlan.map((item, idx) => (
@@ -1216,9 +1374,9 @@ export default function NotificationDrawer({
             !dairySnfAlert?.active && (
               <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-6 text-center space-y-2">
                 <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
-                <p className="text-sm font-bold text-emerald-950">No Active Dairy SNF Alerts</p>
+                <p className="text-sm font-bold text-emerald-950">{labels.snfNoActiveTitle}</p>
                 <p className="text-xs text-emerald-800">
-                  Your recent milk pours meet the 8.5% SNF threshold for Ksheera Dhare incentive.
+                  {labels.snfNoActiveDesc}
                 </p>
               </div>
             )
